@@ -128,7 +128,8 @@ private fun TGames(search: GameSearch, cube: Boolean, onChange: (Int) -> Unit) {
 @Composable
 fun CheckerDepthPicker(depth: Depth, games: Boolean, compact: Boolean = false, onChange: (Depth) -> Unit) {
     val version = versionOf(depth)
-    PlyOrTRoller(depth, games, { n -> onChange(Depth(n, version)) }, { onChange(Depth(4, MoveFilter.WIDE, GameSearch.tRoller(48, cube = false))) })
+    // A ply picked: Fast first (Standard and Pruned stay a tap away).
+    PlyOrTRoller(depth, games, { n -> onChange(Depth(n, if (n > 1) MoveFilter.FAST else MoveFilter.ALL)) }, { onChange(Depth(4, MoveFilter.WIDE, GameSearch.tRoller(48, cube = false))) })
     val search = depth.search
     if (search != null && GameSearch.isTRoller(search)) {
         TGames(search, cube = false) { n -> onChange(Depth(4, MoveFilter.WIDE, GameSearch.tRoller(n, false, GameSearch.gateOf(search)))) }
@@ -155,7 +156,7 @@ fun CheckerDepthPicker(depth: Depth, games: Boolean, compact: Boolean = false, o
 @Composable
 fun CubeDepthPicker(depth: Depth, games: Boolean, onChange: (Depth) -> Unit) {
     val fast = depth.filter == MoveFilter.FAST
-    PlyOrTRoller(depth, games, { n -> onChange(Depth(n, if (fast) MoveFilter.FAST else MoveFilter.ALL)) }, { onChange(Depth(3, MoveFilter.WIDE, GameSearch.tRoller(48, cube = true))) })
+    PlyOrTRoller(depth, games, { n -> onChange(Depth(n, if (n > 1) MoveFilter.FAST else MoveFilter.ALL)) }, { onChange(Depth(3, MoveFilter.WIDE, GameSearch.tRoller(48, cube = true))) })
     val search = depth.search
     if (search != null && GameSearch.isTRoller(search)) {
         TGames(search, cube = true) { n -> onChange(Depth(3, MoveFilter.WIDE, GameSearch.tRoller(n, true))) }

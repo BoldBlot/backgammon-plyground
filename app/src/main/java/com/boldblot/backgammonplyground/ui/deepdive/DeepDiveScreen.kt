@@ -233,9 +233,13 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit, onSettings: () -> 
                 val boardH = maxHeight * 0.74f
                 val boardW = minOf(boardH * 1.38f, maxWidth * 0.52f)
                 Row(Modifier.fillMaxSize().padding(6.dp)) {
+                    // The side panel holds everything but the play pickers, which stay under the board.
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         top()
-                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Panel(st, vm, chartCapture, gridCapture) }
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                            LegendExtras(st, vm, Modifier.padding(bottom = 4.dp))
+                            Panel(st, vm, chartCapture, gridCapture)
+                        }
                     }
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.width(boardW).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
@@ -247,8 +251,12 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit, onSettings: () -> 
                 Column(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
                     top()
                     DiveBoard(st, vm, colors, settings.mirrorBoard, Modifier.fillMaxWidth().aspectRatio(1.38f))
-                    Legend(st, vm, Modifier.padding(vertical = 4.dp))
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Panel(st, vm, chartCapture, gridCapture) }
+                    // Everything under the board scrolls together.
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                        Legend(st, vm, Modifier.padding(vertical = 4.dp))
+                        LegendExtras(st, vm)
+                        Panel(st, vm, chartCapture, gridCapture)
+                    }
                 }
             }
         }
@@ -308,7 +316,13 @@ private fun Legend(st: DeepDiveState, vm: DeepDiveViewModel, modifier: Modifier 
             }
         }
     }
-    // Near the board: every followed play's arrows, or only the best play of the version shown.
+}
+
+/** Show all / Show best and Best elsewhere: under the legend in portrait, at the top of the side panel in landscape. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LegendExtras(st: DeepDiveState, vm: DeepDiveViewModel, modifier: Modifier = Modifier) {
+    // Every followed play's arrows on the board, or only the best play of the version shown.
     if (st.hasResults && st.base.isChecker) Row(modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         FilterChip(selected = !st.bestOnly, onClick = { vm.setBestOnly(false) }, label = { Text("Show all") })
         FilterChip(selected = st.bestOnly, onClick = { vm.setBestOnly(true) }, label = { Text("Show best") })
@@ -322,7 +336,7 @@ private fun Legend(st: DeepDiveState, vm: DeepDiveViewModel, modifier: Modifier 
         for ((m, n) in missing.take(4)) androidx.compose.material3.AssistChip(
             enabled = free >= 0,
             onClick = { if (free >= 0) vm.setTracked(free, Tracked.Play(m)) },
-            label = { Text("${runCatching { MoveNotation.format(st.base.board, Player.HUMAN, m) }.getOrDefault("?")} ($n)", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelMedium) },
+            label = { Text("${st.playText(m)} ($n)", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelMedium) },
         )
     }
 }

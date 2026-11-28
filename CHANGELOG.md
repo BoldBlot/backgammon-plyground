@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.32 — 2026-11-28 (build 113, internal test)
+
+- A position of My positions: Delete is a trash bin again (the row stays on one line with long counts); the last quiz
+  answer, the quiz answers, the note, the favourite and the labels are back up, before the analysis.
+- Deep dive: a best play found in another version is named properly in Best elsewhere and the legend (it showed "?").
+- Deep dive: the values of the full pass after an initial pass lose their brackets and dashed underlines (they stayed).
+- Deep dive: changing the analysis keeps the initial pass's values; only the full pass runs again.
+- Deep dive: everything under the board scrolls together (portrait); in landscape only the play pickers stay under the
+  board, Show all / Show best and Best elsewhere are at the top of the side panel.
+- Depth pickers: picking 2-, 3- or 4-ply sets Fast; Standard and Pruned are a tap away.
+
 ## 0.9.31 — 2026-11-28 (build 112, internal test)
 
 - New errors, New marked and a position of My positions, Learned or a set: one layout. Portrait: everything under the

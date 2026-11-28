@@ -142,7 +142,21 @@ data class VersionResult(
     /** The step-up pass it was made in ([FINAL]: at the analysis level). */
     val stage: Int = FINAL,
 ) {
-    companion object { const val MAX_TRIES = 2; const val FINAL = Int.MAX_VALUE }
+    companion object {
+        const val MAX_TRIES = 2; const val FINAL = Int.MAX_VALUE
+
+        /**
+         * The pass a version is analyzed in next: the first of [stages] initial passes, the next one, or [FINAL] (the
+         * analysis level). [had]: the pass of its last analysis (null: none). Build 111 saved the full pass after an
+         * initial one as pass 1, not FINAL, so its values kept their brackets.
+         */
+        fun nextStage(had: Int?, stages: Int, compare: Boolean): Int = when {
+            compare -> FINAL
+            had == null -> if (stages > 0) 0 else FINAL
+            had < stages - 1 -> had + 1
+            else -> FINAL
+        }
+    }
 }
 
 /** Which cube actions a Deep dive on roll follows, and against what. */
@@ -343,8 +357,21 @@ data class DeepDiveState(
             }
         }
 
+    /**
+     * [m] written out: on the base position, or (a play only some versions can make, such as a best play found elsewhere)
+     * on the first version that can make it.
+     */
+    fun playText(m: Move): String {
+        val boards = listOf(base.board) + versions.map { it.position.board }
+        for (b in boards) {
+            val ok = runCatching { b.applyMove(Player.HUMAN, m) }.isSuccess
+            if (ok) return runCatching { MoveNotation.format(b, Player.HUMAN, m) }.getOrNull() ?: continue
+        }
+        return m.steps.joinToString(" ") { "${it.from + 1}/${it.to + 1}" }
+    }
+
     fun text(t: Tracked): String = when (t) {
-        is Tracked.Play -> MoveNotation.format(base.board, Player.HUMAN, t.move)
+        is Tracked.Play -> playText(t.move)
         is Tracked.Cube -> when {
             !base.doubled && t.kind == DecisionKind.TAKE -> "Double, take"
             !base.doubled && t.kind == DecisionKind.PASS -> "Double, pass"
@@ -458,8 +485,16 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
         val st = _state.value
         if (st.engine == engine && st.checkerDepth == checker && st.cubeDepth == cube) return
         stop()
-        _state.update { withLosses(it.copy(engine = engine, checkerDepth = checker, cubeDepth = cube, results = List(it.versions.size) { null }, passDone = 0)) }
-        if (_state.value.hasResults) ensure()
+        viewModelScope.launch {
+            // With an initial pass: its values stay (versions done at the old level count as initial, shown in brackets)
+            // and only the full pass runs again. Without one: every version again.
+            val initial = app.settings.settings.first().deepDiveInitial > 0
+            _state.update {
+                val kept = if (initial) it.results.map { r -> r?.takeIf { x -> x.analysis != null }?.copy(stage = 0) } else List(it.versions.size) { null }
+                withLosses(it.copy(engine = engine, checkerDepth = checker, cubeDepth = cube, results = kept, passDone = 0))
+            }
+            if (_state.value.hasResults) ensure()
+        }
     }
 
     /** The score change [d]'s range: from [from]-away down to [to]-away, and the money game. */
@@ -700,7 +735,7 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
                         val add = st0.missingBest()
                         val free = st0.tracked.indices.filter { st0.tracked[it] == null }
                         if (add.isNotEmpty() && free.isNotEmpty()) {
-                            AppLog.i("Deep dive: after the initial pass, following ${add.take(free.size).joinToString { MoveNotation.format(st0.base.board, Player.HUMAN, it.first) }}")
+                            AppLog.i("Deep dive: after the initial pass, following ${add.take(free.size).joinToString { st0.playText(it.first) }}")
                             _state.update { st -> withLosses(st.copy(tracked = st.tracked.toMutableList().also { l -> free.zip(add).forEach { (k, m) -> l[k] = Tracked.Play(m.first) } })) }
                         }
                     }
@@ -721,8 +756,7 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
                 val legal = legalIn(st, i)
                 val todo = st.versions.indices.count { needsWork(st, it, mode) }
                 val had = st.results.getOrNull(i)
-                val stage = if (mode.compare || had?.analysis == null) (if (mode.stages > 0 && !mode.compare) 0 else VersionResult.FINAL)
-                    else if (had.stage < mode.stages) had.stage + 1 else VersionResult.FINAL
+                val stage = VersionResult.nextStage(had?.takeIf { it.analysis != null }?.stage, mode.stages, mode.compare)
                 val stageIdx = stage.takeIf { it < mode.stages }
                 val label = stageIdx?.let { k -> mode.checker[k].label() }
                 // In the initial pass, only the versions it still has to analyze count.
@@ -763,7 +797,7 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
                 val add = _state.value.missingBest()
                 val free = _state.value.tracked.indices.filter { _state.value.tracked[it] == null }
                 if (add.isNotEmpty() && free.isNotEmpty()) {
-                    AppLog.i("Deep dive: following the best plays not followed: ${add.take(free.size).joinToString { "${MoveNotation.format(_state.value.base.board, Player.HUMAN, it.first)} (${it.second})" }}")
+                    AppLog.i("Deep dive: following the best plays not followed: ${add.take(free.size).joinToString { "${_state.value.playText(it.first)} (${it.second})" }}")
                     _state.update { st -> withLosses(st.copy(tracked = st.tracked.toMutableList().also { l -> free.zip(add).forEach { (k, m) -> l[k] = Tracked.Play(m.first) } }, passDone = 0)) }
                     _state.update { it.copy(running = false) }
                     job = null

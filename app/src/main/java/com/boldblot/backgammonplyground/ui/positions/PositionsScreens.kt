@@ -943,7 +943,6 @@ fun PositionDetailScreen(
                         Text("${at + 1} / ${BrowseList.ids.size}", style = MaterialTheme.typography.titleSmall)
                         IconButton(onClick = { onStep(BrowseList.ids[at + 1]) }, enabled = at < BrowseList.ids.size - 1) { Icon(Icons.AutoMirrored.Filled.NavigateNext, "Next") }
                     }
-                    val chipColors = com.boldblot.backgammonplyground.ui.components.negativeChipColors()
                     if (!inSet) {
                         // Learned: on for the positions in Learned. Turning it on sends the position there (out of the quiz and
                         // the folder counts); turning it off puts it back in My positions, in the folders it was in.
@@ -958,10 +957,8 @@ fun PositionDetailScreen(
                             leadingIcon = { Icon(Icons.Default.TaskAlt, null, Modifier.size(18.dp)) },
                             label = { Text("Learned", maxLines = 1, softWrap = false) },
                         )
-                        androidx.compose.material3.AssistChip(
-                            onClick = { removing = true }, label = { Text("Delete") }, colors = chipColors, border = null,
-                            leadingIcon = { Icon(Icons.Default.Delete, null, Modifier.size(androidx.compose.material3.AssistChipDefaults.IconSize)) },
-                        )
+                        // A bare trash bin (asked first), so the row stays on one line even with long counts.
+                        IconButton(onClick = { removing = true }) { Icon(Icons.Default.Delete, "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                     } else androidx.compose.material3.AssistChip(
                         onClick = { savingToMine = true }, label = { Text("Save") },
                         leadingIcon = { Icon(Icons.Default.BookmarkAdd, null, Modifier.size(androidx.compose.material3.AssistChipDefaults.IconSize)) },
@@ -990,6 +987,22 @@ fun PositionDetailScreen(
                     val i = ch.candidates.indexOfFirst { sp.board.applyMove(Player.HUMAN, it.move) == target }
                     if (i >= 0) selected = i else Toast.makeText(context, "That play is not in the analysis.", Toast.LENGTH_SHORT).show()
                 }
+                cur.entity.lastRight?.let {
+                    Text(
+                        "Last quiz answer: " + (cur.lastAnswer?.let { answerText(sp, it) + " · " } ?: "") + lastQuizText(cur) + lastAnswerErrorText(cur, LocalErrorUnit.current),
+                        style = MaterialTheme.typography.bodyMedium, color = verdictColor(lastVerdict(cur)),
+                        modifier = Modifier.padding(top = 2.dp).clickable(enabled = cur.lastAnswer?.move != null) { show(cur.lastAnswer?.move) },
+                    )
+                }
+                if (cur.entity.quizRight + cur.entity.quizWrong + cur.entity.quizNeutral > 0) {
+                    Text("Quiz answers: ${quizCountText(cur)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (cur.entity.note.isNotBlank()) Text(cur.entity.note, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+                if (favourite) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                    Icon(Icons.Default.Star, "Favourite", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Text(" Favourite", style = MaterialTheme.typography.labelMedium)
+                }
+                LabelTags(settings.visible(cur.labels), Modifier.padding(bottom = 4.dp)) { labelling = true }
                 // Analyzing (opened unanalyzed, again, deeper): a small row; the analysis stays.
                 if (analyzing) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -1036,22 +1049,6 @@ fun PositionDetailScreen(
                     if (!inSet) TextButton(onClick = { settingPlayed = true }) { Text(if (cur.played == null) "Set" else "Change") }
                 }
                 cur.answer?.let { Text("★ My answer: ${answerText(sp, it)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp)) }
-                cur.entity.lastRight?.let {
-                    Text(
-                        "Last quiz answer: " + (cur.lastAnswer?.let { answerText(sp, it) + " · " } ?: "") + lastQuizText(cur) + lastAnswerErrorText(cur, LocalErrorUnit.current),
-                        style = MaterialTheme.typography.bodyMedium, color = verdictColor(lastVerdict(cur)),
-                        modifier = Modifier.padding(top = 2.dp).clickable(enabled = cur.lastAnswer?.move != null) { show(cur.lastAnswer?.move) },
-                    )
-                }
-                if (cur.entity.quizRight + cur.entity.quizWrong + cur.entity.quizNeutral > 0) {
-                    Text("Quiz answers: ${quizCountText(cur)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (cur.entity.note.isNotBlank()) Text(cur.entity.note, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
-                if (favourite) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                    Icon(Icons.Default.Star, "Favourite", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                    Text(" Favourite", style = MaterialTheme.typography.labelMedium)
-                }
-                LabelTags(settings.visible(cur.labels), Modifier.padding(bottom = 4.dp)) { labelling = true }
             }
             if (maxWidth > maxHeight) {
                 // Landscape: the top row and the view chips stay; played / best and the details scroll; the board takes

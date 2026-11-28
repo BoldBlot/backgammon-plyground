@@ -250,4 +250,15 @@ class DeepDiveTest {
         val gone = Move(listOf(Step(20, 14), Step(14, 10)))
         assertTrue(com.boldblot.backgammonplyground.ui.positions.searchedDeeply(b, a, gone))
     }
+
+    /** Build 111: the full pass after an initial pass was saved as pass 1, so its values kept their brackets. */
+    @Test
+    fun theFullPassAfterTheInitialOneIsFinal() {
+        val R = com.boldblot.backgammonplyground.ui.deepdive.VersionResult
+        assertEquals(0, R.nextStage(null, 1, compare = false))
+        assertEquals(R.FINAL, R.nextStage(0, 1, compare = false))
+        assertEquals(R.FINAL, R.nextStage(null, 0, compare = false))
+        assertEquals(R.FINAL, R.nextStage(R.FINAL, 1, compare = false))
+        assertEquals(R.FINAL, R.nextStage(null, 1, compare = true))
+    }
 }
