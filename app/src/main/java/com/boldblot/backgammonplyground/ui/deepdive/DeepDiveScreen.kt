@@ -1149,7 +1149,9 @@ private fun SaveDialog(st: DeepDiveState, onDismiss: () -> Unit, onSave: (String
 
 
 /** [top] (the board card), a legend of the followed plays (colour, text), and [chart] scaled to the same width, on white. */
-private fun stackShare(top: android.graphics.Bitmap, legend: List<Pair<Int, String>>, chart: android.graphics.Bitmap): android.graphics.Bitmap {
+private fun stackShare(top: android.graphics.Bitmap, legend: List<Pair<Int, String>>, chartIn: android.graphics.Bitmap): android.graphics.Bitmap {
+    // A captured layer is a hardware bitmap, which a software canvas can't draw (build 112 crashed): copy it first.
+    val chart = if (chartIn.config == android.graphics.Bitmap.Config.HARDWARE) chartIn.copy(android.graphics.Bitmap.Config.ARGB_8888, false) else chartIn
     val w = top.width
     val text = w / 30f
     val pad = w / 30f

@@ -114,11 +114,11 @@ fun QuizStatsBody(app: PlyGroundApp, onOpenFolder: (Long) -> Unit, onOpenLabel: 
                     valueFormat = { fmt(it, 0) + "%" },
                 )
             }
-            // The rolling average: right per cent over the last 5 / 10 / 20 / 50 answers, at each answer.
-            if (answers.size >= 5) {
+            // The rolling average: right per cent over the last 10 / 20 / 50 / 100 answers, at each answer.
+            if (answers.size >= 10) {
                 Text("Rolling average", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 10.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(5, 10, 20, 50).forEach { n -> FilterChip(selected = window == n, onClick = { window = n }, label = { Text("Last $n") }) }
+                    listOf(10, 20, 50, 100).forEach { n -> FilterChip(selected = window == n, onClick = { window = n }, label = { Text("Last $n") }) }
                 }
                 // % good (answers right) or the average error (mEq lost per answer).
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -130,6 +130,7 @@ fun QuizStatsBody(app: PlyGroundApp, onOpenFolder: (Long) -> Unit, onOpenLabel: 
                     values = rolling.map { if (byError) it.second * 1000 else it.second * 100 },
                     labels = rolling.map { (i, _) -> "Answer ${i + 1} · " + dayFmt.format(Date(answers[i].at)) },
                     valueFormat = { if (byError) fmt(it, 1) + " mEq" else fmt(it, 0) + "%" },
+                    floorAt = 0.0, ceilingAt = if (byError) null else 100.0,
                 ) else Text("Needs more than $window answers in this period.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (points.isNotEmpty()) {

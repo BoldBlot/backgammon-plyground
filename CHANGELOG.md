@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.33 — 2026-11-28 (build 114, internal test)
+
+- Fixed: Deep dive closed the app when sharing the chart or the grid.
+- Quiz statistics, rolling average: over the last 10, 20, 50 or 100 answers; the axis never goes below 0 (or 0%) nor
+  above 100%.
+
 ## 0.9.32 — 2026-11-28 (build 113, internal test)
 
 - A position of My positions: Delete is a trash bin again (the row stays on one line with long counts); the last quiz

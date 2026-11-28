@@ -85,6 +85,10 @@ fun LineChart(
     modifier: Modifier = Modifier,
     reference: Double? = null,
     referenceLabel: String? = null,
+    /** The axis never goes below this (0 for errors and per cents)… */
+    floorAt: Double? = null,
+    /** …nor above this (100 for per cents). */
+    ceilingAt: Double? = null,
 ) {
     if (values.isEmpty()) return
     val color = ChartColors.series(0)
@@ -99,8 +103,8 @@ fun LineChart(
     val hi0 = maxOf(values.max(), reference ?: values.max())
     val span = (hi0 - lo0).takeIf { it > 1e-9 } ?: (abs(hi0) * 0.2 + 1.0)
     val step = niceStep(span, 4)
-    val lo = floor((lo0 - span * 0.05) / step) * step
-    val hi = ceil((hi0 + span * 0.05) / step) * step
+    val lo = (floor((lo0 - span * 0.05) / step) * step).let { v -> floorAt?.let { maxOf(v, it) } ?: v }
+    val hi = (ceil((hi0 + span * 0.05) / step) * step).let { v -> ceilingAt?.let { minOf(v, it) } ?: v }
 
     Box(modifier) {
         Canvas(
