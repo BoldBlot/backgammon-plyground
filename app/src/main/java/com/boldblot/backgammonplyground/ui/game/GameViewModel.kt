@@ -1421,7 +1421,7 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
                 Reanalysis(this, s.checkerCode, s.cubeCode, shortcut = true).decision(p.decision, p.matchLength, p.jacoby)
             }
             kotlinx.coroutines.withContext(com.boldblot.backgammonplyground.engine.EngineLabel("Match analysis: game ${p.gameNumber}, decision ${p.index}", owned = true)) {
-                kotlinx.coroutines.withContext(com.boldblot.backgammonplyground.engine.BackgroundRun) { if (engineService.twoSlots) engineService.runBackground(work) else engineService.run(block = work) }
+                kotlinx.coroutines.withContext(com.boldblot.backgammonplyground.engine.BackgroundRun()) { if (engineService.twoSlots) engineService.runBackground(work) else engineService.run(block = work) }
             }.also {
                 val ms = (android.os.SystemClock.elapsedRealtime() - started).toDouble()
                 analysisMillis = if (analysisMillis == 0.0) ms else analysisMillis * 0.8 + ms * 0.2

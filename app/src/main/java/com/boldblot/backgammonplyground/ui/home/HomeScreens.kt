@@ -1141,7 +1141,7 @@ fun SettingsScreen(
                     HorizontalDivider()
                 }
                 SettingsGroup.TRAINING -> TrainingSettings(s, ::update)
-                SettingsGroup.ANALYSIS -> AnalysisSettings(s, ::update, onSpeedTest)
+                SettingsGroup.ANALYSIS -> AnalysisSettings(app, s, ::update, onSpeedTest)
                 SettingsGroup.ENGINE -> EngineSettings(s, ::update)
                 SettingsGroup.PLAY -> PlaySettings(s, ::update)
                 SettingsGroup.DISPLAY -> DisplaySettings(s, ::update)
@@ -1689,7 +1689,7 @@ private fun NewAutofilterDialog(s: Settings, onDismiss: () -> Unit, onAdd: (name
 }
 
 @Composable
-private fun AnalysisSettings(s: Settings, update: (f: (Settings) -> Settings) -> Unit, onSpeedTest: () -> Unit) {
+private fun AnalysisSettings(app: PlyGroundApp, s: Settings, update: (f: (Settings) -> Settings) -> Unit, onSpeedTest: () -> Unit) {
     Text("Engine", style = MaterialTheme.typography.bodyMedium)
     EngineChips(s.analysisEngine, { e -> update { it.copy(analysisEngine = e) } }, Modifier.padding(vertical = 4.dp))
     Note(
@@ -1699,10 +1699,10 @@ private fun AnalysisSettings(s: Settings, update: (f: (Settings) -> Settings) ->
     Text("Unlimited games", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
     Text("Checker play depth", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
     CheckerDepthPicker(s.checkerDepth, false) { d -> update { it.copy(checkerPlies = d.plies, moveFilter = d.filter) } }
-    DepthEstimateBox(s, s.checkerDepth, cube = false, match = false, onSpeedTest)
+    DepthEstimateBox(app, s, s.checkerDepth, cube = false, match = false)
     Text("Cube decision depth", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
     CubeDepthPicker(s.cubeDepth, false) { d -> update { it.copy(cubePlies = d.plies, cubeFast = d.filter == MoveFilter.FAST) } }
-    DepthEstimateBox(s, s.cubeDepth, cube = true, match = false, onSpeedTest)
+    DepthEstimateBox(app, s, s.cubeDepth, cube = true, match = false)
     Note(
         "XG's ply numbering: 1-ply is the network alone, each further ply looks one roll deeper. Deeper is " +
             "stronger but slower; the speed test times each depth on this phone and recommends one.",
@@ -1711,10 +1711,10 @@ private fun AnalysisSettings(s: Settings, update: (f: (Settings) -> Settings) ->
     val games = s.analysisEngine == EngineKind.PURETD
     Text("Checker play depth", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
     CheckerDepthPicker(s.checkerDepth(true), games) { d -> update { it.copy(matchChecker = d.code) } }
-    DepthEstimateBox(s, s.checkerDepth(true), cube = false, match = true, onSpeedTest)
+    DepthEstimateBox(app, s, s.checkerDepth(true), cube = false, match = true)
     Text("Cube decision depth", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
     CubeDepthPicker(s.cubeDepth(true), games) { d -> update { it.copy(matchCube = d.code) } }
-    DepthEstimateBox(s, s.cubeDepth(true), cube = true, match = true, onSpeedTest)
+    DepthEstimateBox(app, s, s.cubeDepth(true), cube = true, match = true)
     if (games) Note(GAME_SEARCH_NOTE)
     Toggle("Played-out games only for close decisions", s.gamesOnErrorsOnly) { v -> update { it.copy(gamesOnErrorsOnly = v) } }
     if (s.gamesOnErrorsOnly) {
@@ -2307,24 +2307,38 @@ fun AboutScreen(
  * test, or a tap to run it; and the average gap to the top search (T-Roller 288) on the real-match benchmark, in mEq.
  */
 @Composable
-private fun DepthEstimateBox(s: Settings, depth: com.boldblot.backgammonplyground.core.Depth, cube: Boolean, match: Boolean, onSpeedTest: () -> Unit) {
+private fun DepthEstimateBox(app: PlyGroundApp, s: Settings, depth: com.boldblot.backgammonplyground.core.Depth, cube: Boolean, match: Boolean) {
     val t = estimateTime(s, depth, cube, match)
     val gap = com.boldblot.backgammonplyground.core.DepthAccuracy.gap(depth, cube)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var timing by androidx.compose.runtime.remember(depth.code, cube, match) { androidx.compose.runtime.mutableStateOf(false) }
+    var failed by androidx.compose.runtime.remember(depth.code, cube, match) { androidx.compose.runtime.mutableStateOf(false) }
+    // A tap times this level alone (the three reference positions) and keeps the result.
     androidx.compose.material3.Surface(
         shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).then(if (t == null) Modifier.clickable(onClick = onSpeedTest) else Modifier),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable(enabled = !timing) {
+            timing = true; failed = false
+            scope.launch {
+                try { timeDepth(app, depth, cube, match) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { failed = true; AppLog.error("Speed test, one level failed", e) }
+                finally { timing = false }
+            }
+        },
     ) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
             Text(
                 when {
-                    t != null -> (if (t.estimated) "≈ " else "") + "${formatMs(t.bestMs)} – ${formatMs(t.worstMs)} per analysis on this phone" +
-                        if (t.estimated) " (estimated from the speed test)" else ""
-                    s.speedTestTimes.isBlank() -> "Time per analysis: tap to run the speed test"
-                    else -> "Time per analysis: not timed by the speed test"
+                    timing -> "Timing this level on this phone…"
+                    failed -> "The timing failed: tap to try again"
+                    t != null && !t.estimated -> "${formatMs(t.bestMs)} – ${formatMs(t.worstMs)} per analysis on this phone (tap to time again)"
+                    t != null -> "≈ ${formatMs(t.bestMs)} – ${formatMs(t.worstMs)} per analysis (estimated): tap to time this level"
+                    else -> "Time per analysis: tap to time this level"
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = if (t == null && s.speedTestTimes.isBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                color = if (t == null || t.estimated) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             )
+            if (timing) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 2.dp))
             if (gap != null) Text(
                 if (gap.mEq < 0.005) "The top search (benchmark of real-match positions)"
                 else (if (gap.estimated) "≈ " else "") + "+%.2f mEq per decision against the top search (T-Roller 288) on hard real-match positions".format(java.util.Locale.US, gap.mEq),

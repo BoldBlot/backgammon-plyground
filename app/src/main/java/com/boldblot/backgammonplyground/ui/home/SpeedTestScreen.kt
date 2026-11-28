@@ -365,3 +365,23 @@ fun estimateTime(s: com.boldblot.backgammonplyground.data.Settings, depth: Depth
 }
 
 fun formatMs(ms: Double): String = fmt(ms)
+
+/**
+ * Times [depth] alone on the three reference positions (Settings → Analysis, a tap on the estimate box) and stores it with the
+ * speed test's times, replacing an earlier time of that level. Each position is stopped at 60 s. Returns the line logged.
+ */
+suspend fun timeDepth(app: PlyGroundApp, depth: Depth, cube: Boolean, match: Boolean): String {
+    val what = "${if (match) "match" else "unlimited"} ${if (cube) "cube" else "checker"} ${depth.label(cube)}"
+    val times = ReferencePositions.of(cube).map { r -> r.difficulty to timeOne(app, r.setup, match, depth.code, 60_000L, "$what, ${r.difficulty.label}") }
+    val line = "Speed test, one level: $what · " + times.joinToString(" · ") { (k, t) -> "${k.label} $t" }
+    AppLog.i(line)
+    if (times.none { it.second.capped }) {
+        val key = "${if (cube) 1 else 0},${if (match) 1 else 0},${depth.code}="
+        val entry = key + times.joinToString("/") { "%.0f".format(java.util.Locale.ROOT, it.second.ms) }
+        app.settings.update { s ->
+            val kept = s.speedTestTimes.split(';').filter { it.isNotBlank() && !it.startsWith(key) }
+            s.copy(speedTestTimes = (kept + entry).joinToString(";"))
+        }
+    }
+    return line
+}

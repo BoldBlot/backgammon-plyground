@@ -502,4 +502,7 @@ class EngineService(private val context: Context) {
 }
 
 /** Marks a coroutine as the match's background analysis in the main slot (one slot): [SearchEngine.gatesOnly] applies. */
-object BackgroundRun : kotlin.coroutines.AbstractCoroutineContextElement(BackgroundRun), kotlin.coroutines.CoroutineContext.Key<BackgroundRun>
+class BackgroundRun : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+    // The key is the companion: an object that is its own key reads itself as null while it is built (crash in build 108).
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<BackgroundRun>
+}

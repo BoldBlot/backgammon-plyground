@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.28 — 2026-11-28 (build 109, internal test)
+
+- Fixed: build 108 closed as soon as a game's background analysis started, and then at every start while that game was
+  saved.
+- Settings → Analysis: a tap on the time box under a depth times that exact level on this phone (the three reference
+  positions) and keeps the result; tap again to time it again. The full speed test is still under the button below.
+
 ## 0.9.27 — 2026-11-28 (build 108, internal test)
 
 - Deep dive: Settings → Deep dive → Step up analyzes every version at 1-ply first, then at 2-, 3- and 4-ply up to the
