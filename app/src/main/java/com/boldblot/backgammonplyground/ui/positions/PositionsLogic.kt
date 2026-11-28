@@ -155,7 +155,8 @@ fun comparePlays(p: StudyPosition, engine: EngineKind, plays: List<Move>, maxPli
 
 /** Whether analysis [a] has [move] searched as deeply as its best play. */
 fun searchedDeeply(p: StudyPosition, a: CheckerAnalysis, move: Move): Boolean {
-    val target = p.board.applyMove(Player.HUMAN, move)
+    // A play this position can't make (a Deep dive version that moved its checker away): nothing to deepen.
+    val target = runCatching { p.board.applyMove(Player.HUMAN, move) }.getOrNull() ?: return true
     val c = a.candidates.firstOrNull { p.board.applyMove(Player.HUMAN, it.move) == target } ?: return false
     return c.plies == a.candidates[0].plies
 }

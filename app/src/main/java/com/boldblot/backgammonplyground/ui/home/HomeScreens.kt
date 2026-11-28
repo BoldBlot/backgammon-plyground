@@ -1049,10 +1049,15 @@ private fun DeepDiveSettings(s: Settings, update: (f: (Settings) -> Settings) ->
         "After a run, the best plays of the versions that no colour slot follows go into the free slots (most often best " +
             "first) and are analyzed where needed. Off: they are listed under the legend as \"Best elsewhere\"; a tap follows one.",
     )
-    Toggle("Step up: 1-, 2-, 3-, 4-ply", s.deepDiveStaggered) { v -> update { it.copy(deepDiveStaggered = v) } }
+    Text("Initial pass", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(0 to "Off", 1 to "1-ply", 2 to "2-ply", 3 to "3-ply fast").forEach { (n, l) ->
+            FilterChip(selected = s.deepDiveInitial == n, onClick = { update { it.copy(deepDiveInitial = n) } }, label = { Text(l) })
+        }
+    }
     Note(
-        "Off: every version is analyzed at the analysis level, one after another. On: every version at 1-ply first, then at 2-, " +
-            "3- and 4-ply up to that level, so the whole chart is there early and sharpens with each pass.",
+        "Off: every version is analyzed at the analysis level, one after another. On: every version at this level first, so " +
+            "the whole chart is there early, then each at the analysis level.",
     )
     Toggle("Compare only the followed plays", s.deepDiveCompare) { v -> update { it.copy(deepDiveCompare = v) } }
     if (s.deepDiveCompare) {

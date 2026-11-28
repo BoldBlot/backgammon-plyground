@@ -238,6 +238,8 @@ data class Settings(
     val deepDiveAutoBest: Boolean = false,
     /** Deep dive: every version at 1-ply first, then 2-, 3-, 4-ply up to the analysis level (the chart fills early). */
     val deepDiveStaggered: Boolean = false,
+    /** Deep dive: an initial pass over every version before the analysis level: 0 off, 1 1-ply, 2 2-ply, 3 3-ply fast. */
+    val deepDiveInitial: Int = 0,
     /** Deep dive, the 2D board's "within" count: plays within this equity of the best. */
     val deepDiveClose: Float = 0.02f,
     /** Deep dive comparison: only the followed plays, ply by ply up to [deepDiveCompareMax], a play left once it loses [deepDiveCompareCut]. */
@@ -658,6 +660,7 @@ class SettingsStore(private val context: Context) {
         val deepDiveAutoBest = booleanPreferencesKey("deep_dive_auto_best")
         val deepDiveStaggered = booleanPreferencesKey("deep_dive_staggered")
         val deepDiveClose = floatPreferencesKey("deep_dive_close")
+        val deepDiveInitial = intPreferencesKey("deep_dive_initial")
         val deepDiveCompare = booleanPreferencesKey("deep_dive_compare")
         val deepDiveCompareMax = intPreferencesKey("deep_dive_compare_max")
         val deepDiveCompareCut = floatPreferencesKey("deep_dive_compare_cut")
@@ -819,6 +822,8 @@ class SettingsStore(private val context: Context) {
             deepDiveAutoBest = p[Keys.deepDiveAutoBest] ?: d.deepDiveAutoBest,
             deepDiveStaggered = p[Keys.deepDiveStaggered] ?: d.deepDiveStaggered,
             deepDiveClose = p[Keys.deepDiveClose] ?: d.deepDiveClose,
+            // Step up (build 108) on: the initial pass at 1-ply.
+            deepDiveInitial = p[Keys.deepDiveInitial] ?: if (p[Keys.deepDiveStaggered] == true) 1 else d.deepDiveInitial,
             deepDiveCompare = p[Keys.deepDiveCompare] ?: d.deepDiveCompare,
             deepDiveCompareMax = (p[Keys.deepDiveCompareMax] ?: d.deepDiveCompareMax).coerceIn(1, 4),
             deepDiveCompareCut = p[Keys.deepDiveCompareCut] ?: d.deepDiveCompareCut,
@@ -976,6 +981,7 @@ class SettingsStore(private val context: Context) {
             p[Keys.deepDiveAutoBest] = s.deepDiveAutoBest
             p[Keys.deepDiveStaggered] = s.deepDiveStaggered
             p[Keys.deepDiveClose] = s.deepDiveClose
+            p[Keys.deepDiveInitial] = s.deepDiveInitial
             p[Keys.deepDiveCompare] = s.deepDiveCompare
             p[Keys.deepDiveCompareMax] = s.deepDiveCompareMax
             p[Keys.deepDiveCompareCut] = s.deepDiveCompareCut

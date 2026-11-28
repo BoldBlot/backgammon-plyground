@@ -1132,7 +1132,7 @@ private fun Panels(st: GameUiState, m: MatchState, vm: GameViewModel) {
                     highlightIndex = null, selectedIndex = st.previewCandidate, detailed = true,
                     moverColor = boardColorsFor(st.settings).human, opponentColor = boardColorsFor(st.settings).cpu,
                     moverRim = boardColorsFor(st.settings).humanRim, opponentRim = boardColorsFor(st.settings).cpuRim,
-                    onSelect = { i, c -> vm.showHintPlay(i, arrowsFor(Player.HUMAN, c.move, ArrowColors.best)) },
+                    onSelect = { i, c -> if (st.previewCandidate == i) vm.clearHintPlay() else vm.showHintPlay(i, arrowsFor(Player.HUMAN, c.move, ArrowColors.best)) },
                 )
                 if (st.previewArrows.isNotEmpty()) TextButton(onClick = { vm.preview(null) }) { Text("Clear arrows") }
             }
@@ -1403,7 +1403,8 @@ private fun FeedbackCard(st: GameUiState, m: MatchState, vm: GameViewModel) {
                         detailed = true, moverColor = colors.human, opponentColor = colors.cpu, moverRim = colors.humanRim, opponentRim = colors.cpuRim,
                         onSelect = { i, c ->
                             val sev = XgRules.severity((a.bestEquity - c.equity) * factor)
-                            vm.preview(d.board, arrowsFor(Player.HUMAN, c.move, ArrowColors.forSeverity(sev)), i)
+                            if (st.previewCandidate == i) vm.clearHintPlay()
+                            else vm.preview(d.board, arrowsFor(Player.HUMAN, c.move, ArrowColors.forSeverity(sev)), i)
                         },
                     )
                     OutlinedButton(onClick = { showBoth() }) { Text("Played vs best") }

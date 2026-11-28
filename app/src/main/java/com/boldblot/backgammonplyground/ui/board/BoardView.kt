@@ -222,6 +222,8 @@ fun BoardView(
     dmp: Boolean = false,
     movable: Set<Int> = emptySet(),
     selected: Int? = null,
+    /** How many checkers of [selected] are picked (Deep dive's multi-tap): that many rings from the top. */
+    selectedCount: Int = 1,
     destinations: Set<Int> = emptySet(),
     lastCpuSteps: List<Step> = emptyList(),
     /** Points (CPU orientation) where [lastCpuSteps] hit, to cut its arrows there. */
@@ -359,7 +361,7 @@ fun BoardView(
             val cpu = arrowsFor(Player.CPU, com.boldblot.backgammonplyground.core.Move(lastCpuSteps), colors.lastMove)
             drawArrows(g, board, splitAtHits(cpu) { _, p -> p in lastCpuHits }, postMove = true)
         }
-        drawHighlights(g, colors, board, movable, selected, destinations, dragPlayer)
+        drawHighlights(g, colors, board, movable, selected, destinations, dragPlayer, selectedCount)
         if (pointLabels.isNotEmpty()) drawPointLabels(g, colors, pointLabels, measurer)
         if ((!crawford && !dmp) || cubeOffered) drawCube(g, colors, cube, cubeOffered, cubeAside, measurer)
         pips?.let { drawPips(g, colors, it, measurer) }
@@ -507,12 +509,19 @@ private fun DrawScope.drawHighlights(
     g: BoardGeometry, c: BoardColors, board: Board, movable: Set<Int>, selected: Int?, destinations: Set<Int>,
     /** Whose checkers [movable] marks (points in human orientation either way). */
     player: Int = Player.HUMAN,
+    selectedCount: Int = 1,
 ) {
     for (idx in movable) {
-        val center = if (idx == BAR) g.barCenter(player, (board.bar(player) - 1).coerceIn(0, 3))
-        else g.checkerCenter(idx, (board.count(player, if (player == Player.HUMAN) idx else 23 - idx) - 1).coerceIn(0, 4)) // top of the five drawn
         val sel = idx == selected
-        drawCircle(c.highlight, g.radius * 1.02f, center, style = Stroke(width = g.radius * if (sel) 0.28f else 0.13f), alpha = if (sel) 1f else 0.75f)
+        // The selected point rings each checker picked, from the top down (of the five drawn).
+        val n = if (sel) selectedCount.coerceAtLeast(1) else 1
+        val top = if (idx == BAR) (board.bar(player) - 1).coerceIn(0, 3) else (board.count(player, if (player == Player.HUMAN) idx else 23 - idx) - 1).coerceIn(0, 4)
+        for (k in 0 until n) {
+            val slot = top - k
+            if (slot < 0) break
+            val center = if (idx == BAR) g.barCenter(player, slot) else g.checkerCenter(idx, slot)
+            drawCircle(c.highlight, g.radius * 1.02f, center, style = Stroke(width = g.radius * if (sel) 0.28f else 0.13f), alpha = if (sel) 1f else 0.75f)
+        }
     }
     for (d in destinations) {
         if (d == OFF) {

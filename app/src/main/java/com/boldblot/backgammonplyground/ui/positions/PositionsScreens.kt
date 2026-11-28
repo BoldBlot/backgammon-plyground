@@ -932,7 +932,7 @@ fun PositionDetailScreen(
                         playedText = pc?.let { com.boldblot.backgammonplyground.core.MoveNotation.format(sp.board, Player.HUMAN, it.move) } ?: "not known",
                         playedError = err, playedSeverity = err?.let { XgRules.severity(it) } ?: com.boldblot.backgammonplyground.core.Severity.NONE,
                         bestText = com.boldblot.backgammonplyground.core.MoveNotation.format(sp.board, Player.HUMAN, best.move), bestEquity = best.equity.toFloat(),
-                        modifier = Modifier.padding(top = 4.dp),
+                        modifier = Modifier.padding(top = 4.dp), stacked = landscape,
                         onPlayed = playedIdx?.let { i -> { selected = i } }, onBest = { selected = 0 },
                     )
                 }
@@ -1017,7 +1017,7 @@ fun PositionDetailScreen(
                         CandidateList(
                             board = sp.board, player = Player.HUMAN, analysis = a.checker, factor = factorOf(sp),
                             highlightIndex = played?.takeIf { it >= 0 }, maxRows = 10, selectedIndex = selected, detailed = true,
-                            moverColor = colors.human, opponentColor = colors.cpu, moverRim = colors.humanRim, opponentRim = colors.cpuRim, onSelect = { i, _ -> selected = i },
+                            moverColor = colors.human, opponentColor = colors.cpu, moverRim = colors.humanRim, opponentRim = colors.cpuRim, onSelect = { i, _ -> selected = if (selected == i) null else i },
                             checkIndex = mine?.takeIf { it >= 0 }, playedLabel = "played",
                             onDeepen = { _, c ->
                                 if (c.plies == a.checker.candidates.first().plies) Toast.makeText(context, "That play is already searched to full depth.", Toast.LENGTH_SHORT).show()
@@ -1041,15 +1041,14 @@ fun PositionDetailScreen(
             }
             if (maxWidth > maxHeight) {
                 Row(Modifier.fillMaxSize().padding(6.dp)) {
+                    // The side panel holds everything but the board, so the board gets the full height.
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         ReviewViewChips(view, selMove != null, { view = it }, if (inSet) ({ savingToMine = true }) else null, Modifier.fillMaxWidth().padding(bottom = 4.dp))
+                        bar(true)
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { details() }
                     }
                     Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1.3f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { board(Modifier.aspectRatio(1.38f)) }
-                        bar(true)
-                    }
+                    Box(Modifier.weight(1.3f).fillMaxHeight(), contentAlignment = Alignment.Center) { board(Modifier.aspectRatio(1.38f)) }
                 }
             } else {
                 Column(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {

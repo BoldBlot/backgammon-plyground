@@ -526,7 +526,7 @@ private fun Results(st: PositionState, vm: PositionViewModel, colors: BoardColor
         Text("$who on roll · ${listOf(st.dice[0]!!, st.dice[1]!!).sortedDescending().joinToString("")}", style = MaterialTheme.typography.titleSmall)
         CandidateList(
             board = st.board, player = st.onRoll, analysis = a, factor = factor, highlightIndex = st.playIndex, playedLabel = "decision",
-            maxRows = 10, selectedIndex = st.selected, detailed = true,
+            maxRows = 10, selectedIndex = st.selected.takeIf { it >= 0 }, detailed = true,
             moverColor = if (st.onRoll == Player.HUMAN) colors.human else colors.cpu,
             opponentColor = if (st.onRoll == Player.HUMAN) colors.cpu else colors.human,
             moverRim = if (st.onRoll == Player.HUMAN) colors.humanRim else colors.cpuRim,

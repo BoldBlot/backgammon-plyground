@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.30 — 2026-11-28 (build 111, internal test)
+
+- Fixed: Deep dive closed the app when a change moved away a checker of a followed play (the play can't be made in some
+  versions).
+- Deep dive: Settings → Deep dive → Initial pass (Off, 1-ply, 2-ply, 3-ply fast) analyzes every version at that level
+  first; the line reads "Initial pass (2-ply): 3 of 12", then "Analyzing 3 of 12" at the analysis level. Step up on
+  becomes a 1-ply initial pass.
+- Deep dive: every checker picked with a multi-tap is ringed on the board, not only the top one.
+- Deep dive, a version's details: Save is a chip and Share an icon.
+- My positions, landscape: the played / best line (stacked), the arrows and Learned are in the side panel, so the board
+  takes the full height.
+- A second tap on the play shown closes its details (Analysis, a position of My positions, hints during play).
+
 ## 0.9.29 — 2026-11-28 (build 110, internal test)
 
 - The background analysis of a match plays T-Roller's games again: "games on a tap" (build 108) is gone, with the Play out

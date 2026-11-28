@@ -1693,6 +1693,9 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
         _state.update { it.copy(preview = null, previewArrows = arrows, previewCandidate = candidate) }
     }
 
+    /** A second tap on the play shown: its details close and the board shows the position again. */
+    fun clearHintPlay() = _state.update { it.copy(preview = null, previewArrows = emptyList(), previewCandidate = null) }
+
     fun closeHint() = _state.update { it.copy(hint = null, cubeHint = null, preview = null, previewArrows = emptyList(), previewCandidate = null) }
 
     fun dismissFeedback() {

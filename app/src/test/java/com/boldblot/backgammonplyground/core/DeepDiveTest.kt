@@ -241,4 +241,13 @@ class DeepDiveTest {
         assertEquals(DeepDive.CubeBest.DOUBLE_BEAVER, DeepDive.cubeBest(e(-0.3f, -0.2f, 1f), true, doubled = true))
         assertEquals(DeepDive.CubeBest.NO_DOUBLE, DeepDive.cubeBest(e(-0.3f, -0.2f, 1f), true))
     }
+
+    /** Build 109 crash: a followed play whose checker a version moved away ("no checker on 15"). */
+    @Test
+    fun aFollowedPlayIllegalInAVersionDoesNotThrow() {
+        val b = base()
+        val a = CheckerAnalysis(listOf(Candidate(move = move2414, equity = 0.30f, probs = emptyList(), plies = 1)), 0, 0.30f, 0.30f, 0.30f, 1, 1)
+        val gone = Move(listOf(Step(20, 14), Step(14, 10)))
+        assertTrue(com.boldblot.backgammonplyground.ui.positions.searchedDeeply(b, a, gone))
+    }
 }

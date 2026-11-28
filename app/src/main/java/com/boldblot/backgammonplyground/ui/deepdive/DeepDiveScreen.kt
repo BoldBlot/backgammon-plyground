@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -350,6 +351,7 @@ private fun DiveBoard(st: DeepDiveState, vm: DeepDiveViewModel, colors: BoardCol
         arrows = if (slot != null) emptyList() else arrows,
         movable = slot?.let { setOf(human(it.player, it.from)) } ?: emptySet(),
         selected = slot?.let { human(it.player, it.from) },
+        selectedCount = slot?.count ?: 1,
         destinations = slot?.let { sl -> sl.targets.filter { it != sl.from }.map { human(sl.player, it) }.toSet() } ?: emptySet(),
         dragPlayer = slot?.player ?: Player.HUMAN,
         onTap = if (setup && editDim?.checkers == true) vm::tapPoint else null,
@@ -552,7 +554,7 @@ private fun Results(st: DeepDiveState, vm: DeepDiveViewModel, chartCapture: com.
         val legal = st.losses.count { it.getOrNull(0) != Loss.Illegal }
         val best = st.versions.indices.count { st.focusBest(it) }
         Text(
-            if (st.running) "Analyzing${st.passLabel?.let { " ($it pass)" } ?: ""}: ${minOf(st.passDone + 1, st.passDone + st.passLeft)} of ${st.passDone + st.passLeft}"
+            if (st.running) (st.passLabel?.let { "Initial pass ($it)" } ?: "Analyzing") + ": ${minOf(st.passDone + 1, st.passDone + st.passLeft)} of ${st.passDone + st.passLeft}"
             else "${st.focusText} is best in $best of $legal versions" + if (legal < n) " (not legal in ${n - legal})" else "",
             style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
         )
@@ -672,10 +674,14 @@ private fun VersionDetails(st: DeepDiveState, vm: DeepDiveViewModel, i: Int, uni
             ) { saving = false }
             // The board shows this version (it is the one selected): its picture for Share.
             val capture = LocalDiveCapture.current
-            Row {
-                TextButton(onClick = { saving = true }) { Text("Save") }
+            // Save as the review's chip, Share as its icon.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.AssistChip(
+                    onClick = { saving = true }, label = { Text("Save") },
+                    leadingIcon = { Icon(Icons.Default.BookmarkAdd, null, Modifier.size(androidx.compose.material3.AssistChipDefaults.IconSize)) },
+                )
                 Box {
-                    TextButton(onClick = { sharing = true }) { Text("Share") }
+                    IconButton(onClick = { sharing = true }) { Icon(Icons.Default.Share, "Share") }
                     DropdownMenu(sharing, onDismissRequest = { sharing = false }) {
                         if (capture != null) com.boldblot.backgammonplyground.ui.review.SharePositionItems(v.position, st.results.getOrNull(i)?.analysis, null, null, capture) { sharing = false }
                     }

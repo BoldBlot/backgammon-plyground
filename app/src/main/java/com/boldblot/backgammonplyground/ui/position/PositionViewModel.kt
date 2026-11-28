@@ -277,7 +277,8 @@ class PositionViewModel(val app: PlyGroundApp) : ViewModel() {
         st.copy(cube = if (value <= 1) CubeState() else CubeState(value, if (owner == -1) Player.HUMAN else owner))
     }
 
-    fun select(i: Int) = _state.update { it.copy(selected = i) }
+    /** A tap on the play shown closes its details (-1: none open; the board keeps the best play's arrows). */
+    fun select(i: Int) = _state.update { it.copy(selected = if (it.selected == i) -1 else i) }
 
     /**
      * Loads a position from an XGID or a GNU Backgammon ID ([PositionIds]); returns why it could
@@ -347,7 +348,7 @@ class PositionViewModel(val app: PlyGroundApp) : ViewModel() {
         val p = study() ?: run { _state.update { it.copy(message = st.problem) }; return }
         val e = st.cubeEval
         val tracked: com.boldblot.backgammonplyground.core.DeepDive.Tracked? = when {
-            st.checker != null -> st.checker.candidates.getOrNull(st.selected)?.move?.takeIf { !it.isEmpty }
+            st.checker != null -> st.checker.candidates.getOrNull(st.selected.coerceAtLeast(0))?.move?.takeIf { !it.isEmpty }
                 ?.let { com.boldblot.backgammonplyground.core.DeepDive.Tracked.Play(it) }
             e != null -> com.boldblot.backgammonplyground.core.DeepDive.Tracked.Cube(
                 when {

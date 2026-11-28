@@ -622,11 +622,13 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
     /** How a run analyzes: [compare] (followed plays only), or [stages] step-up passes before the analysis level. */
     private data class Mode(val compare: Boolean = false, val stages: Int = 0, val checker: List<Depth> = emptyList(), val cube: List<Depth> = emptyList())
 
-    /** The step-up passes below [checker] / [cube]: 1-ply up to 4-ply (none for a level at or below it). */
-    private fun stagesFor(checker: Depth, cube: Depth, isChecker: Boolean): Pair<List<Depth>, List<Depth>> {
-        val top = if (isChecker) checker.plies else cube.plies
-        val ns = (1..minOf(4, top)).filter { n -> Depth(n) != (if (isChecker) checker else cube) }
-        return ns.map { Depth(it) } to ns.map { Depth(minOf(it, cube.plies)) }
+    /** The initial pass (Settings → Deep dive): one level below [checker] / [cube], or none when it isn't lower. */
+    private fun stagesFor(initial: Int, checker: Depth, cube: Depth, isChecker: Boolean): Pair<List<Depth>, List<Depth>> {
+        val d = when (initial) { 1 -> Depth(1); 2 -> Depth(2); 3 -> Depth(3, com.boldblot.backgammonplyground.core.MoveFilter.FAST); else -> return emptyList<Depth>() to emptyList() }
+        val top = if (isChecker) checker else cube
+        if (d.plies > top.plies || d == top || (d.plies == top.plies && top.filter == com.boldblot.backgammonplyground.core.MoveFilter.FAST)) return emptyList<Depth>() to emptyList()
+        val k = if (d.plies >= cube.plies) cube else d
+        return listOf(d) to listOf(k)
     }
 
     /** Analyzes, one by one, what the versions still need (a play added to the legend later is filled in). */
@@ -643,7 +645,7 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
                 val cube = st.cubeDepth ?: s.cubeDepth(match)
                 val mode = when {
                     s.deepDiveCompare && st.base.isChecker -> Mode(compare = true)
-                    s.deepDiveStaggered -> stagesFor(checker, cube, st.base.isChecker).let { (c, k) -> Mode(stages = c.size, checker = c, cube = k) }
+                    s.deepDiveInitial > 0 -> stagesFor(s.deepDiveInitial, checker, cube, st.base.isChecker).let { (c, k) -> Mode(stages = c.size, checker = c, cube = k) }
                     else -> Mode()
                 }
                 // The lowest pass first: every version at 1-ply before any at 2-ply.
@@ -655,7 +657,11 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
                 val stage = if (mode.compare || had?.analysis == null) (if (mode.stages > 0 && !mode.compare) 0 else VersionResult.FINAL)
                     else if (had.stage < mode.stages) had.stage + 1 else VersionResult.FINAL
                 val stageIdx = stage.takeIf { it < mode.stages }
-                _state.update { it.copy(passLeft = todo, passLabel = stageIdx?.let { k -> mode.checker[k].label() }) }
+                val label = stageIdx?.let { k -> mode.checker[k].label() }
+                // In the initial pass, only the versions it still has to analyze count.
+                val left = if (stageIdx == null) todo else st.versions.indices.count { j -> needsWork(st, j, mode) && (st.results.getOrNull(j)?.analysis == null || st.results[j]!!.stage < stageIdx) }
+                // A new pass (initial → full) counts from 1 again.
+                _state.update { it.copy(passLeft = left, passLabel = label, passDone = if (it.passLabel != label) 0 else it.passDone) }
                 app.work.put(com.boldblot.backgammonplyground.engine.WorkItem("deepdive", com.boldblot.backgammonplyground.engine.WorkKind.DEEP_DIVE, "Deep dive", todo, maxOf(todo, st.versions.size), stop = { AppLog.i("Deep dive stopped from Data and help"); stop() }))
                 val r = try {
                     val keep = legal.filterIsInstance<Tracked.Play>().map { it.move }
@@ -727,8 +733,8 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
         val c = st.results.getOrNull(i)?.analysis?.checker ?: return null
         val p = st.versions[i].position
         if (searchedDeeply(p, c, t.move)) return null
-        val target = p.board.applyMove(Player.HUMAN, t.move)
-        return c.candidates.firstOrNull { p.board.applyMove(Player.HUMAN, it.move) == target }?.plies
+        val target = runCatching { p.board.applyMove(Player.HUMAN, t.move) }.getOrNull() ?: return null
+        return c.candidates.firstOrNull { runCatching { p.board.applyMove(Player.HUMAN, it.move) }.getOrNull() == target }?.plies
     }
 
     /** "Deepen": searches followed play [k] of version [i] as deeply as the best play. */
