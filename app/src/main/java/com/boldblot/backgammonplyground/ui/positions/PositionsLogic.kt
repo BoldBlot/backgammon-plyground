@@ -90,10 +90,10 @@ fun positionAnalysis(p: StudyPosition, engine: EngineKind, checker: Depth, cube:
             val moves = keep.filter { !it.isEmpty }.distinctBy { p.board.applyMove(Player.HUMAN, it) }
             // The label says what was searched: without the games where they cannot be played, or stopped early.
             val a = deepenIn(c, p, c.analyzeChecker(p.board, p.ctx(), dice, moves.firstOrNull(), checker.code), moves.drop(1), checker.code)
-            PositionAnalysis(checker = a, label = "${engine.label} ${Depth.of(a.plies).label()}")
+            PositionAnalysis(checker = a, label = "${name.ifBlank { engine.label }} ${Depth.of(a.plies).label()}")
         } else {
             val e = cubeDecision(p.board, p.ctx(), cube.code)
-            PositionAnalysis(cube = e, label = "${engine.label} ${Depth.of(e.plies ?: cube.code).label(cube = true)}")
+            PositionAnalysis(cube = e, label = "${name.ifBlank { engine.label }} ${Depth.of(e.plies ?: cube.code).label(cube = true)}")
         }
     }
 
@@ -150,7 +150,7 @@ fun comparePlays(p: StudyPosition, engine: EngineKind, plays: List<Move>, maxPli
             sorted, -1, sorted.firstOrNull()?.equity ?: 0f, sorted.firstOrNull()?.equity ?: 0f, sorted.minOfOrNull { it.equity } ?: 0f,
             legalMoves = legal, plies = Depth(maxPlies).code, engine = engine.label,
         )
-        PositionAnalysis(checker = a, label = "${engine.label} ${Depth(maxPlies).label()}, followed plays only")
+        PositionAnalysis(checker = a, label = "${name.ifBlank { engine.label }} ${Depth(maxPlies).label()}, followed plays only")
     }
 
 /** Whether analysis [a] has [move] searched as deeply as its best play. */

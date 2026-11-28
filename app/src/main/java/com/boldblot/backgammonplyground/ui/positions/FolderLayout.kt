@@ -153,10 +153,10 @@ fun <T> SortChip(entries: List<T>, selected: T, label: (T) -> String, onSelect: 
 
 /** A white action button of the action bar (or the side column). */
 @Composable
-fun FolderAction(text: String, icon: ImageVector?, enabled: Boolean = true, onClick: () -> Unit) {
+fun FolderAction(text: String, icon: ImageVector?, enabled: Boolean = true, iconContent: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     AssistChip(
         onClick = onClick, enabled = enabled, label = { Text(text, maxLines = 1) }, colors = negativeChipColors(), border = null,
-        leadingIcon = icon?.let { { Icon(it, null, Modifier.size(AssistChipDefaults.IconSize)) } },
+        leadingIcon = iconContent ?: icon?.let { { Icon(it, null, Modifier.size(AssistChipDefaults.IconSize)) } },
     )
 }
 

@@ -54,6 +54,8 @@ data class DeepDiveRequest(
     val preset: List<Tracked> = emptyList(),
     /** The position's last analysis: the slots show their losses by it before the run. */
     val analysis: PositionAnalysis? = null,
+    /** A deep dive kept with a set (Match Library → Sets → Deep dive): opens on its results. */
+    val restore: DiveSave? = null,
     val id: Long = System.nanoTime(),
 ) {
     companion object {
@@ -449,12 +451,29 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
         // Cube decisions: every action followed, always in the same order and colours.
         val wanted = if (!p.isChecker) options else (listOf(request.tracked) + request.preset).map { t -> options.firstOrNull { same(p, it, t) } ?: t }
         val slots = wanted.fold(emptyList<Tracked>()) { acc, t -> if (acc.any { same(p, it, t) }) acc else acc + t }.take(DeepDive.MAX_TRACKED)
-        return DeepDiveState(
+        val fresh = DeepDiveState(
             base = p, options = (options + slots.filter { t -> options.none { same(p, it, t) } }), tracked = slots + List(DeepDive.MAX_TRACKED - slots.size) { null },
             engine = request.engine, checkerDepth = request.checker, cubeDepth = request.cube, baseAnalysis = request.analysis,
             dims = listOf(DimSetup(if (p.isChecker) DiveMode.CHECKERS else DiveMode.CUBE)),
         )
+        return request.restore?.let { restored(fresh, it) } ?: fresh
     }
+
+    /** [s] as the deep dive [r] kept with a set: its changes, followed decisions, analysis, versions and results. */
+    private fun restored(s: DeepDiveState, r: DiveSave): DeepDiveState? = runCatching {
+        val tracked = r.tracked.map { it?.tracked() }.take(DeepDive.MAX_TRACKED)
+        val dims = r.dims.map { it.dim() }
+        val s1 = s.copy(
+            tracked = tracked + List(DeepDive.MAX_TRACKED - tracked.size) { null },
+            options = s.options + tracked.filterNotNull().filter { t -> s.options.none { same(s.base, it, t) } },
+            dims = dims, engine = r.engineKind() ?: s.engine,
+            checkerDepth = r.checker?.let { Depth.of(it) } ?: s.checkerDepth, cubeDepth = r.cube?.let { Depth.of(it) } ?: s.cubeDepth,
+        )
+        val (versions, axes) = DeepDive.plan(s1.base, s1.changes)
+        val results = List(versions.size) { i -> r.results.getOrNull(i)?.result() }
+        AppLog.i("Deep dive: opened from a set, ${versions.size} versions, ${results.count { it?.analysis != null }} analyzed")
+        withLosses(s1.copy(versions = versions, axes = axes, results = results, selected = versions.indexOfFirst { it.isBase }.coerceAtLeast(0), primary = r.primary.coerceIn(0, (dims.size - 1).coerceAtLeast(0)), saved = true))
+    }.onFailure { AppLog.error("Deep dive: could not open the one kept with a set", it) }.getOrNull()
 
     /** Two plays are the same when they leave the same position. */
     private fun same(p: StudyPosition, a: Tracked, b: Tracked): Boolean = when {
@@ -901,6 +920,7 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
         viewModelScope.launch {
             val items = picked.map { PositionSeries.Item(st.versions[it].position, bottomDecides = true) }
             val setId = app.sets.create(name, items, fromMatch = false, bottomName = "", topName = "", matchLength = 0)
+            DiveSave.write(app, setId, DiveSave.of(st))
             val ids = app.sets.positionIds(setId)
             picked.forEachIndexed { k, i ->
                 val a = st.results.getOrNull(i)?.analysis ?: return@forEachIndexed

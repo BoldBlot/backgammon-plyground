@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -256,6 +257,8 @@ fun SetImportDialog(app: PlyGroundApp, pending: PendingSet, onDismiss: () -> Uni
  */
 @Composable
 fun SetScreen(app: PlyGroundApp, setId: Long, onBack: () -> Unit, onOpen: (Long) -> Unit, onQuiz: (SetQuizSpec) -> Unit) {
+    // A set saved from a deep dive keeps it: its Deep dive button opens it again with its analysis.
+    val diveKept = remember(setId) { com.boldblot.backgammonplyground.ui.deepdive.DiveSave.exists(app, setId) }
     val settings by app.settings.settings.collectAsState(initial = Settings())
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -330,6 +333,11 @@ fun SetScreen(app: PlyGroundApp, setId: Long, onBack: () -> Unit, onOpen: (Long)
                 if (progress != null) FolderAction("Stop analysis", Icons.Default.Stop) { app.setAnalysis.stop(setId) }
                 else if (rest > 0) FolderAction("Analyze the rest ($rest)", Icons.Default.Refresh) { analyze(l.filter { it.analysis == null }.map { it.id }) }
                 FolderAction("Save all to My positions", Icons.Default.Folder) { savingAll = true }
+                if (diveKept) FolderAction("Deep dive", null, iconContent = { com.boldblot.backgammonplyground.ui.components.DeepDiveIcon(null, Modifier.size(androidx.compose.material3.AssistChipDefaults.IconSize)) }) {
+                    val r = com.boldblot.backgammonplyground.ui.deepdive.DiveSave.read(app, setId)
+                    val t = r?.tracked?.firstNotNullOfOrNull { it?.tracked() }
+                    if (r != null && t != null) app.pendingDeepDive.value = com.boldblot.backgammonplyground.ui.deepdive.DeepDiveRequest(r.base(), t, restore = r)
+                }
                 FolderAction("Delete set", Icons.Default.Delete) { deleting = true }
             }
         },
@@ -396,6 +404,7 @@ fun SetScreen(app: PlyGroundApp, setId: Long, onBack: () -> Unit, onOpen: (Long)
                 scope.launch {
                     app.setAnalysis.stop(setId)
                     app.sets.delete(setId)
+                    com.boldblot.backgammonplyground.ui.deepdive.DiveSave.delete(app, setId)
                     Toast.makeText(context, "Set deleted.", Toast.LENGTH_SHORT).show()
                     onBack()
                 }

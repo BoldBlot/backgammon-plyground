@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.35 — 2026-11-28 (build 116, internal test)
+
+- Deep dive: the analysis is labelled with the network it ran on (it said 5L when the compact 4L was selected, in shared pictures too).
+- Deep dive saved as a set: the set keeps the whole deep dive; a Deep dive button in the set (beside Delete set) opens it again on its results, with the saved analysis. Sets saved before this build have no button.
+
 ## 0.9.34 — 2026-11-28 (build 115, internal test)
 
 - Deep dive, Share: the chart and the grid are drawn in the colours of the picture (no more dark chart under light text), with square corners.
