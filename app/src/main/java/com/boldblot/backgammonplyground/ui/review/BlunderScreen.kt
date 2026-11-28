@@ -394,29 +394,40 @@ private fun BlunderContent(st: BlunderState, b: SavedBlunder, vm: BlunderViewMod
                 ?.let { vm.app.pendingDeepDive.value = it }
         }
     }
+    val title = if (st.marked) "New marked" else "New errors"
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (maxWidth > maxHeight) {
+            // Landscape: the side panel holds the top row and the view chips (fixed), then played / best and the details
+            // (they scroll); the board takes the rest, with the arrows, Keep and Delete under it.
             val sideWidth = minOf(440.dp, maxWidth * 0.48f)
             Row(Modifier.fillMaxSize().padding(6.dp)) {
                 Column(Modifier.width(sideWidth).fillMaxHeight()) {
-                    TopRow(onBack, share, more, if (st.marked) "New marked" else "New errors")
+                    TopRow(onBack, share, more, title)
                     ReviewViewChips(st.view, b.decision.move != null, vm::setView, onSave, Modifier.fillMaxWidth().padding(bottom = 4.dp), onDeepDive = onDive)
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Detail(st, b, vm) }
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                        PlayedBest(st, b.decision, vm)
+                        Detail(st, b, vm)
+                    }
                 }
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Board(st, b.decision, Modifier.aspectRatio(1.38f).then(capture.modifier))
                     }
-                    Bar(st, b.decision, vm, onKeep, onRemove, onSave, landscape = true, onDive = onDive)
+                    NavRow(st, vm, onKeep, onRemove)
                 }
             }
         } else {
+            // Portrait: everything under the board scrolls together.
             Column(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
-                TopRow(onBack, share, more, if (st.marked) "New marked" else "New errors")
+                TopRow(onBack, share, more, title)
                 Board(st, b.decision, Modifier.fillMaxWidth().aspectRatio(1.38f).then(capture.modifier))
-                Bar(st, b.decision, vm, onKeep, onRemove, onSave, landscape = false, onDive = onDive)
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Detail(st, b, vm) }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    PlayedBest(st, b.decision, vm)
+                    NavRow(st, vm, onKeep, onRemove)
+                    ReviewViewChips(st.view, b.decision.move != null, vm::setView, onSave, Modifier.fillMaxWidth(), onDeepDive = onDive)
+                    Detail(st, b, vm)
+                }
             }
         }
     }
@@ -451,9 +462,9 @@ private fun Board(st: BlunderState, d: DecisionRecord, modifier: Modifier) {
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** The played / best line (a cube error or one not analyzed keeps it too, so nothing jumps). */
 @Composable
-private fun Bar(st: BlunderState, d: DecisionRecord, vm: BlunderViewModel, onKeep: () -> Unit, onRemove: () -> Unit, onSave: (() -> Unit)?, landscape: Boolean, onDive: (() -> Unit)? = null) {
+private fun PlayedBest(st: BlunderState, d: DecisionRecord, vm: BlunderViewModel) {
     val a = d.checker
     if (a != null && a.candidates.isNotEmpty()) {
         val played = a.candidates.getOrNull(a.playedIndex)
@@ -475,8 +486,12 @@ private fun Bar(st: BlunderState, d: DecisionRecord, vm: BlunderViewModel, onKee
             modifier = Modifier.padding(top = 4.dp),
         )
     }
-    // Keep files it into My positions as the automatic methods would (Settings → Sort into); Delete drops it.
-    // One row with the arrows: the two chips follow the count and the next arrow (they wrap on a narrow screen).
+}
+
+/** ‹ n / N ›, Keep (filed into My positions as Settings → Sort into says) and Delete. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NavRow(st: BlunderState, vm: BlunderViewModel, onKeep: () -> Unit, onRemove: () -> Unit) {
     FlowRow(
         Modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
@@ -497,7 +512,6 @@ private fun Bar(st: BlunderState, d: DecisionRecord, vm: BlunderViewModel, onKee
             onClick = onRemove, label = { Text("Delete") }, colors = colors, border = null,
             leadingIcon = { Icon(Icons.Default.Delete, null, Modifier.size(AssistChipDefaults.IconSize)) },
         )
-        if (!landscape) ReviewViewChips(st.view, d.move != null, vm::setView, onSave, onDeepDive = onDive)
     }
 }
 

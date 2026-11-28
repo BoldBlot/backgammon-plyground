@@ -1059,18 +1059,6 @@ private fun DeepDiveSettings(s: Settings, update: (f: (Settings) -> Settings) ->
         "Off: every version is analyzed at the analysis level, one after another. On: every version at this level first, so " +
             "the whole chart is there early, then each at the analysis level.",
     )
-    Toggle("Compare only the followed plays", s.deepDiveCompare) { v -> update { it.copy(deepDiveCompare = v) } }
-    if (s.deepDiveCompare) {
-        Text("Deepest level: ${s.deepDiveCompareMax}-ply", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
-        Slider(value = s.deepDiveCompareMax.toFloat(), valueRange = 1f..4f, steps = 2, onValueChange = { v -> update { it.copy(deepDiveCompareMax = Math.round(v).coerceIn(1, 4)) } })
-        Text("Not deepened once it loses ${"%.3f".format(java.util.Locale.US, s.deepDiveCompareCut)}", style = MaterialTheme.typography.bodyMedium)
-        Slider(value = s.deepDiveCompareCut, valueRange = 0.01f..0.3f, steps = 28, onValueChange = { v -> update { it.copy(deepDiveCompareCut = (Math.round(v * 100) / 100f).coerceIn(0.01f, 0.3f)) } })
-    }
-    Note(
-        "Checker play: no other plays are searched. The followed plays are valued at 1-ply, then one ply deeper at a time up to " +
-            "the deepest level; a play that loses more than this to the best followed play stops there (its depth is shown). " +
-            "Much faster; the best play overall may be one you do not follow.",
-    )
     Text("Close plays: within ${"%.3f".format(java.util.Locale.US, s.deepDiveClose)}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
     Slider(value = s.deepDiveClose, valueRange = 0.005f..0.1f, steps = 18, onValueChange = { v -> update { it.copy(deepDiveClose = (Math.round(v * 200) / 200f).coerceIn(0.005f, 0.1f)) } })
     Note("The grid of two changes can show, in each square, how many plays are within this of the best.")

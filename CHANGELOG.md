@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.9.31 — 2026-11-28 (build 112, internal test)
+
+- New errors, New marked and a position of My positions, Learned or a set: one layout. Portrait: everything under the
+  board scrolls together. Landscape: the top row and the view chips stay in the side panel, played / best and the details
+  scroll under them, and the board takes the rest with ‹ n / N ›, Keep and Delete (Learned and Delete; a set's position:
+  Save) under it. A position of My positions has no full-width bar any more, Delete is a chip, and its details start like
+  New errors' (what was played and its error, the context, the analysis), then what was played in the game, my answer,
+  the quiz lines, the note and the labels. Analyzing shows a small row and keeps the analysis.
+- Deep dive: Compare only the followed plays is on the Deep dive screen (its depth and cut-off beside it), no longer in
+  Settings.
+- Deep dive: a tap on a stack with every checker picked lets it go, so another checker or stack can be picked.
+- Deep dive: Best elsewhere shows once every version has a value, after the initial pass too (and with "Follow the best
+  plays automatically" they are followed then, before the full pass).
+- Deep dive: values not fully analyzed (the initial pass, a search stopped early, a play searched less deeply than the
+  best) are in brackets on the chart and underlined with a dashed line in the grid.
+- Deep dive: Back from a run goes to the setup with its changes and plays (asking to save results first); Back from the
+  setup leaves.
+- Deep dive: one change with two groups of checkers (A and B) shows the grid, A across and B down.
+- Deep dive: Share the chart / grid is one picture: the version shown (board, dice, arrows) with its plays, the followed
+  plays in their colours, then the chart or the grid.
+- Deep dive, cube on roll: All actions, Double / No double, or Take / Pass; Take / Pass shows the responder's error
+  against the other choice.
+
 ## 0.9.30 — 2026-11-28 (build 111, internal test)
 
 - Fixed: Deep dive closed the app when a change moved away a checker of a followed play (the play can't be made in some

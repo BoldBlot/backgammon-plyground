@@ -5,6 +5,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -156,9 +159,19 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit, onSettings: () -> 
             val title = "Deep dive: ${st.focusText} · " + st.dims.joinToString(" × ") { it.mode.label.lowercase() } +
                 " · " + com.boldblot.backgammonplyground.core.DeepDive.scoreLabel(st.base)
             com.boldblot.backgammonplyground.AppLog.i("Deep dive: share $what")
-            com.boldblot.backgammonplyground.ui.review.PositionShare.image(
-                context, com.boldblot.backgammonplyground.ui.review.PositionShare.withAnalysis(c.image().asAndroidBitmap(), title, emptyList(), null, unit0), "deep-dive-$what",
+            // One picture: the version shown (board, dice, arrows) with its plays, the followed plays in their colours,
+            // then the chart or the grid.
+            val v = st.versions.getOrNull(st.selected)
+            val a = st.results.getOrNull(st.selected)?.analysis
+            val lines = if (v != null && a != null) com.boldblot.backgammonplyground.ui.review.PositionShare.analysisLines(
+                v.position.board, Player.HUMAN, a.checker, a.cube, response = v.position.doubled, beavers = v.position.beavers,
+                playedIndex = null, playedKind = null, factor = com.boldblot.backgammonplyground.core.XgRules.errorFactor(v.position.setup.matchLength),
+            ) else emptyList()
+            val top = com.boldblot.backgammonplyground.ui.review.PositionShare.withAnalysis(
+                boardCapture.image().asAndroidBitmap(), title + (v?.let { " · ${it.label}" } ?: ""), lines, null, unit0, analysisLabel = a?.shownLabel?.ifBlank { null },
             )
+            val legend = st.tracked.withIndex().mapNotNull { (k, t) -> t?.let { st.colorOf(k).toArgb() to st.text(it) } }
+            com.boldblot.backgammonplyground.ui.review.PositionShare.image(context, stackShare(top, legend, c.image().asAndroidBitmap()), "deep-dive-$what")
         }
     }
     LaunchedEffect(st.message) {
@@ -166,18 +179,25 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit, onSettings: () -> 
         snackbar.showSnackbar(m, withDismissAction = true)
         vm.dismissMessage()
     }
-    val back = { if (st.hasResults && !st.saved) leaving = true else { vm.stop(); onBack() } }
+    // Back from a run (going or done) returns to the setup with its changes and plays; back from the setup leaves.
+    val back = {
+        when {
+            !st.hasResults -> { vm.stop(); onBack() }
+            st.saved || st.results.none { it?.analysis != null } -> vm.reset()
+            else -> leaving = true
+        }
+    }
     BackHandler(onBack = back)
     if (saving) SaveDialog(st, onDismiss = { saving = false; leaveAfterSave = false }) { name, which ->
-        vm.save(name, which) { saving = false; if (leaveAfterSave) onBack() }
+        vm.save(name, which) { saving = false; if (leaveAfterSave) vm.reset() }
     }
     if (leaving) {
         AlertDialog(
             onDismissRequest = { leaving = false },
-            title = { Text("Keep the results?") },
-            text = { Text("A deep dive is not kept unless you save it to a set in the Match Library.") },
+            title = { Text("Back to the setup: keep the results?") },
+            text = { Text("The changes and plays stay set up. The results are not kept unless you save them to a set in the Match Library.") },
             confirmButton = { TextButton(onClick = { leaving = false; leaveAfterSave = true; saving = true }) { Text("Save to a set…") } },
-            dismissButton = { TextButton(onClick = { leaving = false; vm.stop(); onBack() }) { Text("Discard") } },
+            dismissButton = { TextButton(onClick = { leaving = false; vm.reset() }) { Text("Discard") } },
         )
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalDiveCapture provides boardCapture) {
@@ -294,7 +314,8 @@ private fun Legend(st: DeepDiveState, vm: DeepDiveViewModel, modifier: Modifier 
         FilterChip(selected = st.bestOnly, onClick = { vm.setBestOnly(true) }, label = { Text("Show best") })
     }
     // Best plays of the versions that no slot follows: a tap follows one (in the next free slot).
-    val missing = if (st.hasResults && !st.running) st.missingBest() else emptyList()
+    // Shown once every version has a value: after the initial pass too, while the full pass runs.
+    val missing = if (st.hasResults && (!st.running || st.results.size == st.versions.size && st.results.all { it?.analysis != null })) st.missingBest() else emptyList()
     val free = st.tracked.indexOfFirst { it == null }
     if (missing.isNotEmpty()) FlowRow(modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text("Best elsewhere:", style = MaterialTheme.typography.labelMedium, modifier = Modifier.align(Alignment.CenterVertically))
@@ -444,6 +465,27 @@ private fun Setup(st: DeepDiveState, vm: DeepDiveViewModel) {
     }
     if (st.dims.size == 1) TextButton(onClick = vm::addDim) {
         Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Add a second change")
+    }
+    // Compare only the followed plays (moved here from Settings → Deep dive; the setting is the same).
+    if (st.base.isChecker) {
+        val s by vm.app.settings.settings.collectAsState(initial = com.boldblot.backgammonplyground.data.Settings())
+        val scope = rememberCoroutineScope()
+        fun update(f: (com.boldblot.backgammonplyground.data.Settings) -> com.boldblot.backgammonplyground.data.Settings) { scope.launch { vm.app.settings.update(f) } }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+            Text("Compare only the followed plays", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            androidx.compose.material3.Switch(checked = s.deepDiveCompare, onCheckedChange = { v -> update { it.copy(deepDiveCompare = v) } })
+        }
+        if (s.deepDiveCompare) {
+            Text("Deepest level: ${s.deepDiveCompareMax}-ply", style = MaterialTheme.typography.bodySmall)
+            androidx.compose.material3.Slider(value = s.deepDiveCompareMax.toFloat(), valueRange = 1f..4f, steps = 2, onValueChange = { v -> update { it.copy(deepDiveCompareMax = Math.round(v).coerceIn(1, 4)) } })
+            Text("Not deepened once it loses ${"%.3f".format(java.util.Locale.US, s.deepDiveCompareCut)}", style = MaterialTheme.typography.bodySmall)
+            androidx.compose.material3.Slider(value = s.deepDiveCompareCut, valueRange = 0.01f..0.3f, steps = 28, onValueChange = { v -> update { it.copy(deepDiveCompareCut = (Math.round(v * 100) / 100f).coerceIn(0.01f, 0.3f)) } })
+            Text(
+                "No other plays are searched: the followed plays go one ply deeper at a time up to the deepest level; a play that " +
+                    "loses more than this stops there. Much faster; the best play overall may be one you do not follow.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
     val problem = st.problem
     val tapHint = st.dims.any { it.checkers && it.slots.isEmpty() }
@@ -774,6 +816,10 @@ private fun ViewChips(st: DeepDiveState, vm: DeepDiveViewModel) {
             selected = st.gridMode == m, onClick = { vm.setGridMode(m) },
             label = { Text(if (m == GridMode.CLOSE) "Within ${String.format(java.util.Locale.US, "%.3f", st.closeWithin).removePrefix("0")}" else m.label) },
         )
+        // Cube on roll: follow one decision, its two choices each against the other.
+        if (!st.base.isChecker && !st.base.doubled) for (cv in CubeView.entries) FilterChip(
+            selected = st.cubeView == cv, onClick = { vm.setCubeView(cv) }, label = { Text(cv.label) },
+        )
         if (!st.base.isChecker && st.versions.any { it.position.setup.matchLength == 0 }) FilterChip(
             selected = st.beavers, onClick = { vm.setBeavers(!st.beavers) }, label = { Text("Beavers (unlimited)") },
         )
@@ -905,8 +951,8 @@ private fun LossChart(st: DeepDiveState, onSelect: (Int) -> Unit, unit: ErrorUni
                         val yy = y(value(j, k) ?: continue)
                         val r = (if (row[j] == st.selected) 5f else 3.5f).dp.toPx()
                         drawCircle(if (single) fillOf(l) else st.colorOf(k), r, Offset(x(j), yy))
-                        // [•]: this play was searched less deeply than the best there (outside the search's range).
-                        if (row[j]?.let { st.shallow(it, k) } == true) {
+                        // [•]: not fully analyzed there (searched less deeply than the best, the initial pass, or stopped early).
+                        if (row[j]?.let { st.partial(it, k) } == true) {
                             val br = measurer.measure("[   ]", TextStyle(color = if (single) ink else st.colorOf(k), fontSize = 11.sp, fontWeight = FontWeight.Bold))
                             drawText(br, topLeft = Offset(x(j) - br.size.width / 2, yy - br.size.height / 2))
                         }
@@ -990,7 +1036,18 @@ private fun BestGrid(st: DeepDiveState, onSelect: (Int) -> Unit) {
                                 .then(if (i != null) Modifier.clickable { onSelect(i) } else Modifier),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (text != null) Text(text, color = Color.White, fontSize = if (cell < 30.dp) 7.sp else 9.sp, maxLines = 1, fontFamily = FontFamily.Monospace)
+                            // A value not fully analyzed: underlined with a dashed line.
+                            val dashed = i != null && when (st.gridMode) { GridMode.LEAD -> st.leadPartial(i); GridMode.CLOSE -> st.versionPartial(i); else -> false }
+                            if (text != null) Text(
+                                text, color = Color.White, fontSize = if (cell < 30.dp) 7.sp else 9.sp, maxLines = 1, fontFamily = FontFamily.Monospace,
+                                modifier = if (!dashed) Modifier else Modifier.drawBehind {
+                                    val y = size.height - 0.5.dp.toPx()
+                                    drawLine(
+                                        Color.White, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx(),
+                                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx())),
+                                    )
+                                },
+                            )
                         }
                     }
                 }
@@ -1074,4 +1131,30 @@ private fun SaveDialog(st: DeepDiveState, onDismiss: () -> Unit, onSave: (String
         confirmButton = { TextButton(onClick = { onSave(name, which) }) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+
+/** [top] (the board card), a legend of the followed plays (colour, text), and [chart] scaled to the same width, on white. */
+private fun stackShare(top: android.graphics.Bitmap, legend: List<Pair<Int, String>>, chart: android.graphics.Bitmap): android.graphics.Bitmap {
+    val w = top.width
+    val text = w / 30f
+    val pad = w / 30f
+    val row = text * 1.5f
+    val legendH = if (legend.isEmpty()) 0f else pad + legend.size * row
+    val scale = w.toFloat() / chart.width
+    val chartH = chart.height * scale
+    val out = android.graphics.Bitmap.createBitmap(w, (top.height + legendH + chartH + pad).toInt(), android.graphics.Bitmap.Config.ARGB_8888)
+    val c = android.graphics.Canvas(out)
+    c.drawColor(android.graphics.Color.WHITE)
+    c.drawBitmap(top, 0f, 0f, null)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = text; color = android.graphics.Color.rgb(0x22, 0x22, 0x22) }
+    val dot = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    legend.forEachIndexed { i, (colour, label) ->
+        val y = top.height + pad + i * row + text
+        dot.color = colour
+        c.drawCircle(pad + text * 0.4f, y - text * 0.35f, text * 0.4f, dot)
+        c.drawText(label, pad + text * 1.3f, y, paint)
+    }
+    c.drawBitmap(chart, null, android.graphics.RectF(0f, top.height + legendH, w.toFloat(), top.height + legendH + chartH), null)
+    return out
 }
