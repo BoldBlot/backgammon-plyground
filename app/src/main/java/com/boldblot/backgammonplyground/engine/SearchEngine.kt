@@ -50,6 +50,13 @@ abstract class SearchEngine : AnalysisEngine {
      */
     @Volatile var gamesOnErrorsOnly: Boolean = false
 
+    /**
+     * Background analysis with T-Roller (Settings → Advanced engine settings): the search stops at the T-Roller gate, before
+     * its played-out games (checker play keeps its 4-ply values, a cube decision its 3-ply ones); the games are played on a
+     * tap in the review ("Play out").
+     */
+    @Volatile var gatesOnly: Boolean = false
+
     /** With [gamesOnErrorsOnly]: the largest equity gap (normalized) between the best and the second play that is played out. */
     @Volatile var gamesGap: Float = DEFAULT_GAMES_GAP
 
@@ -187,6 +194,24 @@ abstract class SearchEngine : AnalysisEngine {
 
     private fun plays(n: Int) = if (n == 1) "1 play" else "$n plays"
 
+    /**
+     * [move] alone valued as the last stage of a ranking at [plies] (a [Depth] code) values its plays: the plies (4-ply for
+     * T-Roller), then the games and the blend where the search has them. For a play added to an analysis made already (Deep
+     * dive, a play set later): no new ranking of every play. Null when stopped.
+     */
+    fun valuePlay(board: Board, ctx: CubeContext, move: Move, plies: Int): Candidate? {
+        val code = codeFor(plies, ctx, cube = false)
+        val d = Depth.of(code)
+        val s = d.search
+        val post = board.applyMove(ctx.onRoll, move)
+        val n = s?.plies ?: d.plies
+        val e = deeper(board, ctx, listOf(post), n, "$n-ply on 1 play")?.firstOrNull() ?: return null
+        if (s == null || s.games == 0 || post.off(ctx.onRoll) >= 15) return Candidate(move, e.equity, e.probs, code)
+        val g = gameValues(ctx, listOf(post), s) ?: return if (monitor?.stop == true) null else Candidate(move, e.equity, e.probs, code)
+        val eq = if (s.blend > 0f) (1 - s.blend) * e.equity + s.blend * g.first[0] else g.first[0]
+        return Candidate(move, eq, e.probs, if (g.second < s.games) code + Depth.INCOMPLETE else code)
+    }
+
     /** Leaves the ranking cache alone: the bar must not cost the deep ranking done ahead of a move. */
     override fun bestPlayChances(board: Board, ctx: CubeContext, d1: Int, d2: Int): List<Float>? =
         rank(board, ctx, d1, d2, 0, null).candidates.firstOrNull()?.probs
@@ -253,6 +278,8 @@ abstract class SearchEngine : AnalysisEngine {
                 val keep = (byEq.filter { eq[it] >= best - st.second }.take(st.third) + (if (n == 0) byEq.take(MIN_SEARCHED) else emptyList()) +
                     listOfNotNull(playedIdx.takeIf { it >= 0 })).distinct()
                 if (blend > 0f && st.first == 0 && !ranDeep) break
+                // Background, gate only: the plays stay at the plies searched; the games wait for a tap.
+                if (gatesOnly && blend > 0f && st.first == 0) break
                 last = keep
                 if (keep.size <= 1) { if (st.first > 0) ranDeep = false; continue }
                 if (st.first > 0) ranDeep = true

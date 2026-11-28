@@ -338,7 +338,7 @@ class MainActivity : ComponentActivity() {
                 val id = entry.arguments?.getLong("id") ?: 0L
                 val marked = entry.arguments?.getBoolean("marked") ?: false
                 val vm: BlunderViewModel = viewModel(key = "blunder-$id-$marked", factory = factory { BlunderViewModel(app, id, marked) })
-                BlunderScreen(vm, onBack = { nav.popBackStack() })
+                BlunderScreen(vm, onBack = { nav.popBackStack() }, onSettings = { nav.navigate("settings/POSITIONS") })
             }
             composable("deepdive") {
                 val req = app.deepDive
@@ -347,7 +347,7 @@ class MainActivity : ComponentActivity() {
                 } else {
                     val vm: com.boldblot.backgammonplyground.ui.deepdive.DeepDiveViewModel =
                         viewModel(key = "deepdive-${req.id}", factory = factory { com.boldblot.backgammonplyground.ui.deepdive.DeepDiveViewModel(app, req) })
-                    com.boldblot.backgammonplyground.ui.deepdive.DeepDiveScreen(vm, onBack = { nav.popBackStack() })
+                    com.boldblot.backgammonplyground.ui.deepdive.DeepDiveScreen(vm, onBack = { nav.popBackStack() }, onSettings = { nav.navigate("settings/DEEP_DIVE") })
                 }
             }
             composable("position") {
@@ -361,6 +361,7 @@ class MainActivity : ComponentActivity() {
                     onNewErrors = { nav.navigate("errors") },
                     onNewMarked = { nav.navigate("errors/marked") },
                     onLearned = { nav.navigate("learned") },
+                    onSettings = { nav.navigate("settings/POSITIONS") },
                 )
             }
             composable("learned") {

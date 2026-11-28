@@ -121,6 +121,8 @@ class PlyGroundApp : Application() {
                 engine.analysisLimitMs = it.analysisLimit * 1000L
                 engine.playLimitMs = it.playLimit * 1000L
                 engine.gamesOnErrorsOnly = it.gamesOnErrorsOnly
+                engine.backgroundGatesOnly = it.backgroundGatesOnly
+                com.boldblot.backgammonplyground.engine.GpuGames.load = it.gpuLoad
                 engine.gamesGap = it.gamesGap
             }
         }

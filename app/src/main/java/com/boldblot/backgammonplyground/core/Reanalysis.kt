@@ -28,6 +28,23 @@ class Reanalysis(
         fun isUnanalyzedCpu(d: DecisionRecord): Boolean = d.player == Player.CPU && !d.auto && d.checker == null && d.cubeEval == null
     }
 
+    object PlayOut {
+        /**
+         * Whether [d] (a match decision) stopped at the T-Roller gate in the background: the depth asked for is a T-Roller
+         * search ([checker], [cube]) and its analysis has no played-out games.
+         */
+        fun wanted(d: DecisionRecord, matchLength: Int, checker: Depth, cube: Depth): Boolean {
+            if (matchLength <= 0 || d.auto) return false
+            fun tr(x: Depth) = x.search?.let { GameSearch.isTRoller(it) } == true
+            val c = d.checker
+            return when {
+                c != null && c.candidates.size > 1 -> tr(checker) && Depth.of(c.candidates[0].plies).search == null
+                d.cubeEval != null -> tr(cube) && d.cubeEval.cubeAvailable && Depth.of(d.cubeEval.plies ?: return false).search == null
+                else -> false
+            }
+        }
+    }
+
     /** Whether "analyze again" redoes [d] ([cpu]: the computer's decisions too). */
     fun wanted(d: DecisionRecord, cpu: Boolean): Boolean = !d.auto && (cpu || d.player == Player.HUMAN)
 

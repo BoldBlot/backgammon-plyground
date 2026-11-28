@@ -1528,7 +1528,7 @@ private fun GameOverDialog(
                     }
                     if (analysisLeft > 0) {
                         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = com.boldblot.backgammonplyground.ui.components.BackgroundSpinner)
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(

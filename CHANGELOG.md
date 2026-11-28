@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.9.27 — 2026-11-28 (build 108, internal test)
+
+- Deep dive: Settings → Deep dive → Step up analyzes every version at 1-ply first, then at 2-, 3- and 4-ply up to the
+  analysis level, so the whole chart is there early and sharpens with each pass ("Analyzing (2-ply pass): 3 of 12").
+- Deep dive: Compare only the followed plays (Settings → Deep dive): no other plays are searched; the followed plays go one
+  ply deeper at a time up to the deepest level chosen, and a play that loses more than the cut-off stops deepening.
+- Deep dive: a play followed after the run is valued on its own at the analysis level instead of analyzing every play of
+  each version again, which is much faster. "Analyzing x of y" counts only the versions in the current pass.
+- Deep dive: the score change reaches up to 25-away whatever the match length (a longer match is made where needed).
+- Deep dive: chips above the chart pick which followed play the board's numbers, the red band and "best in" are about;
+  Loss to best or Equity on the chart; Show all or Show best (only the best play's arrows) under the board.
+- Deep dive, two changes: the axes are named (You / Opp before a score, A / B for groups of checkers); the squares can show
+  the best play's lead over the next play ("+.034") or the number of plays within 0.02 of the best (adjustable in Settings
+  → Deep dive).
+- Deep dive, cube decisions: the grid takes the best action's colour from the doubler's view, the same for a double and
+  for a take: No double, Double/take, Double/pass and a fourth colour, green, for Too good; with a key under it. Unlimited
+  games can count beavers (a Beavers chip).
+- Deep dive: a ⋯ menu with Share the chart, Share the grid (two changes) and Settings (straight to Deep dive). The version
+  shown lists win, gammon and backgammon chances for each side under each play, and has Save (to My positions) and Share.
+- Deep dive: the checker instruction mentions tapping the stack again to move more of its checkers.
+- My positions, a position: Set my answer, Note, Folders, Labels and Favourite moved to the ⋯ menu with Analyze again and
+  Settings; Deep dive is an icon on the bar, Remove a trash bin, Learned stays a chip. A position of a set has the same
+  menu with Save to My positions.
+- My positions: Settings in the ⋯ menu (straight to the My positions section).
+- New errors and New marked: Analyze again and Settings in a ⋯ menu.
+- Quiz: Favourite is a star beside Learned, with the trash bin next to it, so the row stays on one line. The play made in
+  the game is a chip: a tap shows it on the board. Your earlier answers to the position are listed with how often you gave
+  each (recorded from this build on); a tap shows that play. A long press on a play deepens it on answered cards too.
+- Quiz summary: the average error of the original decisions beside yours.
+- Quiz statistics: a rolling average of right answers over the last 5, 10, 20 or 50; the answers-per-day dates are written
+  upwards so they no longer overlap.
+- Settings → Analysis: under each depth, the time per analysis on this phone (best to worst reference position) from the
+  speed test, or a tap to run it, and the average gap in mEq to the top search (T-Roller 288) on the real-match benchmark
+  (estimates marked ≈). The speed test now keeps its timings for this.
+- Background analysis of a match with T-Roller stops at the T-Roller gate, before the played-out games (Advanced engine
+  settings, on by default): checker plays keep their 4-ply values, cube decisions their 3-ply ones. In the review, Play
+  out on such a decision plays its games. The quiz, Analyze Position and Deep dive keep the full search.
+- GPU load limit (Advanced engine settings, 30 to 100%): below 100% the GPU pauses after each step of the games so the
+  screen does not stutter.
+- Spinning wheels: white for an analysis you wait for, yellow for background analysis.
+- Cube tables: the coloured error pill sits only on the decision made; the other lines show their difference in grey
+  (a right pass no longer shows a pill on Take).
+
 ## 0.9.26 — 2026-11-26 (build 107, internal test)
 
 - Engine speed test rewritten: it times six reference positions from real matches (an easy, an average and a hard checker

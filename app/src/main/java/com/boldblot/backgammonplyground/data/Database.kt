@@ -155,6 +155,8 @@ data class QuizAnswerEntity(
     val cube: Boolean,
     /** A match position (otherwise money). */
     val match: Boolean,
+    /** The answer given ([com.boldblot.backgammonplyground.core.MyAnswer] as JSON); null before 0.9.27. */
+    val answer: String? = null,
 )
 
 /** A position and a folder it is in, for the quiz statistics. */
@@ -356,6 +358,9 @@ interface PositionDao {
     @Query("SELECT * FROM quiz_answers ORDER BY at")
     suspend fun quizAnswers(): List<QuizAnswerEntity>
 
+    @Query("SELECT * FROM quiz_answers WHERE positionId = :id ORDER BY at")
+    suspend fun quizAnswersOf(id: Long): List<QuizAnswerEntity>
+
     @Query("SELECT pc.positionId AS positionId, c.name AS name, pc.categoryId AS categoryId FROM position_categories pc JOIN categories c ON c.id = pc.categoryId")
     suspend fun folderLinks(): List<FolderLink>
 
@@ -545,12 +550,12 @@ interface SetDao {
         PositionEntity::class, CategoryEntity::class, PositionCategoryEntity::class, QuizAnswerEntity::class,
         PositionSetEntity::class, SetPositionEntity::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5, spec = QuizCountsMigration::class), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10),
-        AutoMigration(from = 10, to = 11), AutoMigration(from = 11, to = 12),
+        AutoMigration(from = 10, to = 11), AutoMigration(from = 11, to = 12), AutoMigration(from = 12, to = 13),
     ],
 )
 abstract class AppDatabase : RoomDatabase() {

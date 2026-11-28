@@ -102,6 +102,13 @@ private fun SearchEngine.deepenIn(c: MatchController, p: StudyPosition, start: C
     var a = start
     for (m in moves) {
         if (searchedDeeply(p, a, m)) continue
+        // The play alone at the best play's depth (its stages and games as the ranking would value it), not a new ranking of
+        // every play: much faster for a play added later. Without a usable depth on the best, the ranking as before.
+        val want = a.candidates.firstOrNull()?.plies?.takeIf { it < Depth.INCOMPLETE }
+        val one = if (want != null) { val t0 = System.nanoTime(); valuePlay(p.board, p.ctx(), m, want)?.also {
+            com.boldblot.backgammonplyground.AppLog.i("Play valued alone at ${Depth.of(want).label()} in ${(System.nanoTime() - t0) / 1_000_000} ms (${p.xgid})")
+        } } else null
+        if (one != null) { a = a.withCandidate(p.board, Player.HUMAN, one); continue }
         val other = c.analyzeChecker(p.board, p.ctx(), p.dice!!, m, plies)
         other.candidates.getOrNull(other.playedIndex)?.let { a = a.withCandidate(p.board, Player.HUMAN, it) }
     }
@@ -117,6 +124,33 @@ fun deepenPlays(p: StudyPosition, pa: PositionAnalysis, checker: Depth, cube: De
             val c = MatchController(this, DiceSource.secure(), AnalysisSettings(plies = checker.code, cubePlies = cube.code))
             pa.copy(checker = deepenIn(c, p, a, moves.filter { !it.isEmpty }.distinctBy { p.board.applyMove(Player.HUMAN, it) }, a.plies))
         }
+    }
+
+/**
+ * Deep dive's comparison: only [plays] valued, at 1-ply and then a ply deeper at a time up to [maxPlies]; a play that loses
+ * more than [cut] to the best of them is not deepened (it keeps the depth it had). No other play is searched.
+ */
+fun comparePlays(p: StudyPosition, engine: EngineKind, plays: List<Move>, maxPlies: Int, cut: Float): SearchEngine.() -> PositionAnalysis =
+    {
+        val ctx = p.ctx()
+        val dice = p.dice!!
+        val moves = plays.filter { !it.isEmpty }.distinctBy { p.board.applyMove(Player.HUMAN, it) }
+        var cands = moves.mapNotNull { valuePlay(p.board, ctx, it, Depth(1).code) }
+        for (n in 2..maxPlies) {
+            if (cands.isEmpty()) break
+            val best = cands.maxOf { it.equity }
+            cands = cands.map { c ->
+                if (best - c.equity > cut || Depth.of(c.plies).plies < n - 1) c else valuePlay(p.board, ctx, c.move, Depth(n).code) ?: c
+            }
+        }
+        // Deeper plays first (their values on the deeper scale), each group by equity, as a ranking orders them.
+        val sorted = cands.sortedWith(compareByDescending<com.boldblot.backgammonplyground.core.Candidate> { it.plies }.thenByDescending { it.equity })
+        val legal = com.boldblot.backgammonplyground.core.MoveGenerator.legalMoves(p.board, Player.HUMAN, dice.d1, dice.d2).size
+        val a = CheckerAnalysis(
+            sorted, -1, sorted.firstOrNull()?.equity ?: 0f, sorted.firstOrNull()?.equity ?: 0f, sorted.minOfOrNull { it.equity } ?: 0f,
+            legalMoves = legal, plies = Depth(maxPlies).code, engine = engine.label,
+        )
+        PositionAnalysis(checker = a, label = "${engine.label} ${Depth(maxPlies).label()}, followed plays only")
     }
 
 /** Whether analysis [a] has [move] searched as deeply as its best play. */

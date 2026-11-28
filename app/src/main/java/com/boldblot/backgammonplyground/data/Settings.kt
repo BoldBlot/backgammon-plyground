@@ -228,12 +228,22 @@ data class Settings(
     val gpuGames: Boolean = false,
     /** During a game the GPU games belong to the background analysis (Advanced engine settings, 0.9.22). */
     val gpuBackground: Boolean = false,
+    /** The GPU load limit for T-Roller games, per cent of the time the GPU may be busy (100: no limit). */
+    val gpuLoad: Int = 100,
     /** How long an analysis may take (ms, the welcome screen's budget): the speed test recommends the best search within it. */
     val analysisBudget: Int = 1000,
     /** The analysis budget was asked (welcome screen, 0.9.21): an update from an older version shows it once. */
     val budgetAsked: Boolean = false,
     /** Settings → Deep dive: after a run, the best plays no slot follows go into the free slots. */
     val deepDiveAutoBest: Boolean = false,
+    /** Deep dive: every version at 1-ply first, then 2-, 3-, 4-ply up to the analysis level (the chart fills early). */
+    val deepDiveStaggered: Boolean = false,
+    /** Deep dive, the 2D board's "within" count: plays within this equity of the best. */
+    val deepDiveClose: Float = 0.02f,
+    /** Deep dive comparison: only the followed plays, ply by ply up to [deepDiveCompareMax], a play left once it loses [deepDiveCompareCut]. */
+    val deepDiveCompare: Boolean = false,
+    val deepDiveCompareMax: Int = 3,
+    val deepDiveCompareCut: Float = 0.1f,
     /**
      * The last GPU check: "fma tile|key" when a setting passed ("0 48|..."), "none|key" when none did, "" never run. The key
      * ([gpuCheckKey]) is the GPU code, net, Android build and phone: the check must be run again when any of them changes.
@@ -266,6 +276,8 @@ data class Settings(
      * meaning, its key is the old one), or for every decision.
      */
     val gamesOnErrorsOnly: Boolean = true,
+    /** Background analysis with T-Roller stops at the gate (before the games); the games are played on a tap in the review. */
+    val backgroundGatesOnly: Boolean = true,
     /** The largest equity gap between the best and the second play that [gamesOnErrorsOnly] still plays out. */
     val gamesGap: Float = 0.005f,
     /** The quiz analyzes a position again, when it comes up, if its analysis is below the standard of Settings → Analysis (build 86). */
@@ -402,6 +414,8 @@ data class Settings(
     /** The last finished speed test: when (0 = never) and what it recommended ("checker play 3-ply, pruned, cube decisions 3-ply"). */
     val speedTestAt: Long = 0L,
     val speedTestResult: String = "",
+    /** The speed test's timings: "c,m,code=easy/average/hard" (ms) per level measured, ";" between (c, m: 1 or 0). */
+    val speedTestTimes: String = "",
     /** Landscape: the side column (players, Undo / Done, menus) right of the board instead of left. */
     val railRight: Boolean = false,
     /** Landscape: Undo on the board and Done by the dice, instead of as chips in the side column. */
@@ -564,19 +578,24 @@ fun gpuCheckKey(net: PureTdNet): String =
     "g${com.boldblot.backgammonplyground.BuildConfig.GPU_CODE}/${net.name}/${android.os.Build.VERSION.INCREMENTAL}/${android.os.Build.MODEL}"
 
 /**
- * The GPU code of builds 102 to 106 (the fingerprint without the JNI bridge, 0.9.26). Their checks were keyed by the build
- * number (102-104) or by the older fingerprint that included the bridge (g699d23e2258d, 105-106): still valid while the GPU
- * code is this one.
+ * The GPU code of builds 102 to 107 (the fingerprint without the JNI bridge, 0.9.26). Their checks were keyed by the build
+ * number (102-104), by the older fingerprint that included the bridge (g699d23e2258d, 105-106) or by this one (107).
  */
-private const val GPU_CODE_102_106 = "17056f7bc687"
+private const val GPU_CODE_102_107 = "17056f7bc687"
 
-/** Whether a stored check [key] is valid now ([gpuCheckKey], or a key of builds 102-106 while the GPU code is unchanged). */
+/**
+ * GPU code that plays the games exactly as [GPU_CODE_102_107] does, so its checks stay valid: 0.9.27 only added the GPU load
+ * limit's pauses between steps (same values, same timings per step).
+ */
+private val GPU_CODE_SAME_GAMES = setOf(GPU_CODE_102_107, "3f23f7f327da")
+
+/** Whether a stored check [key] is valid now ([gpuCheckKey], or a key of builds 102-107 while the games are unchanged). */
 fun gpuCheckValid(key: String, net: PureTdNet): Boolean {
     if (key == gpuCheckKey(net)) return true
-    if (com.boldblot.backgammonplyground.BuildConfig.GPU_CODE != GPU_CODE_102_106) return false
+    if (com.boldblot.backgammonplyground.BuildConfig.GPU_CODE !in GPU_CODE_SAME_GAMES) return false
     if (key.substringAfter('/') != gpuCheckKey(net).substringAfter('/')) return false
     val first = key.substringBefore('/')
-    return first == "g699d23e2258d" || first.toIntOrNull() in 102..104
+    return first == "g699d23e2258d" || first == "g$GPU_CODE_102_107" || first.toIntOrNull() in 102..104
 }
 
 /** Why the GPU games are off although they are switched on: null when they can run ([gpuSetting] not null) or are off. */
@@ -634,8 +653,14 @@ class SettingsStore(private val context: Context) {
         val cubeFast = booleanPreferencesKey("cube_fast")
         val gpuGames = booleanPreferencesKey("gpu_games")
         val gpuBackground = booleanPreferencesKey("gpu_background")
+        val gpuLoad = intPreferencesKey("gpu_load")
         val analysisBudget = intPreferencesKey("analysis_budget")
         val deepDiveAutoBest = booleanPreferencesKey("deep_dive_auto_best")
+        val deepDiveStaggered = booleanPreferencesKey("deep_dive_staggered")
+        val deepDiveClose = floatPreferencesKey("deep_dive_close")
+        val deepDiveCompare = booleanPreferencesKey("deep_dive_compare")
+        val deepDiveCompareMax = intPreferencesKey("deep_dive_compare_max")
+        val deepDiveCompareCut = floatPreferencesKey("deep_dive_compare_cut")
         val budgetAsked = booleanPreferencesKey("budget_asked")
         val gpuCheck = stringPreferencesKey("gpu_check")
         val matchChecker = intPreferencesKey("match_checker_depth")
@@ -649,6 +674,7 @@ class SettingsStore(private val context: Context) {
         val analysisLimit = intPreferencesKey("analysis_limit_seconds")
         val playLimit = intPreferencesKey("play_limit_seconds")
         val gamesOnErrorsOnly = booleanPreferencesKey("games_on_errors_only")
+        val backgroundGatesOnly = booleanPreferencesKey("background_gates_only")
         val gamesGap = floatPreferencesKey("games_gap")
         val quizReanalyze = booleanPreferencesKey("quiz_reanalyze")
         val quizLookAhead = intPreferencesKey("quiz_look_ahead")
@@ -733,6 +759,7 @@ class SettingsStore(private val context: Context) {
         val quizLabels = booleanPreferencesKey("quiz_labels")
         val speedTestAt = longPreferencesKey("speed_test_at")
         val speedTestResult = stringPreferencesKey("speed_test_result")
+        val speedTestTimes = stringPreferencesKey("speed_test_times")
         val railRight = booleanPreferencesKey("rail_right")
         // "side_move_buttons" (0.7.11–0.7.12, side column instead of on the board) is retired: don't reuse it.
         val onBoardMoveButtons = booleanPreferencesKey("board_move_buttons")
@@ -787,8 +814,14 @@ class SettingsStore(private val context: Context) {
             cubeFast = p[Keys.cubeFast] ?: d.cubeFast,
             gpuGames = p[Keys.gpuGames] ?: d.gpuGames,
             gpuBackground = p[Keys.gpuBackground] ?: d.gpuBackground,
+            gpuLoad = (p[Keys.gpuLoad] ?: d.gpuLoad).coerceIn(30, 100),
             analysisBudget = p[Keys.analysisBudget] ?: d.analysisBudget,
             deepDiveAutoBest = p[Keys.deepDiveAutoBest] ?: d.deepDiveAutoBest,
+            deepDiveStaggered = p[Keys.deepDiveStaggered] ?: d.deepDiveStaggered,
+            deepDiveClose = p[Keys.deepDiveClose] ?: d.deepDiveClose,
+            deepDiveCompare = p[Keys.deepDiveCompare] ?: d.deepDiveCompare,
+            deepDiveCompareMax = (p[Keys.deepDiveCompareMax] ?: d.deepDiveCompareMax).coerceIn(1, 4),
+            deepDiveCompareCut = p[Keys.deepDiveCompareCut] ?: d.deepDiveCompareCut,
             budgetAsked = p[Keys.budgetAsked] ?: d.budgetAsked,
             gpuCheck = p[Keys.gpuCheck] ?: d.gpuCheck,
             matchChecker = successorCode(p[Keys.matchChecker] ?: d.matchChecker),
@@ -802,6 +835,7 @@ class SettingsStore(private val context: Context) {
             analysisLimit = (p[Keys.analysisLimit] ?: d.analysisLimit).coerceIn(1, 3600),
             playLimit = (p[Keys.playLimit] ?: d.playLimit).coerceIn(1, 3600),
             gamesOnErrorsOnly = p[Keys.gamesOnErrorsOnly] ?: d.gamesOnErrorsOnly,
+            backgroundGatesOnly = p[Keys.backgroundGatesOnly] ?: d.backgroundGatesOnly,
             gamesGap = p[Keys.gamesGap] ?: d.gamesGap,
             quizReanalyze = p[Keys.quizReanalyze] ?: d.quizReanalyze,
             quizLookAhead = p[Keys.quizLookAhead] ?: d.quizLookAhead,
@@ -885,6 +919,7 @@ class SettingsStore(private val context: Context) {
             quizLabels = p[Keys.quizLabels] ?: d.quizLabels,
             speedTestAt = p[Keys.speedTestAt] ?: d.speedTestAt,
             speedTestResult = p[Keys.speedTestResult] ?: d.speedTestResult,
+            speedTestTimes = p[Keys.speedTestTimes] ?: d.speedTestTimes,
             railRight = p[Keys.railRight] ?: d.railRight,
             onBoardMoveButtons = p[Keys.onBoardMoveButtons] ?: d.onBoardMoveButtons,
             libraryMax = p[Keys.libraryMax] ?: d.libraryMax,
@@ -936,8 +971,14 @@ class SettingsStore(private val context: Context) {
             p[Keys.cubeFast] = s.cubeFast
             p[Keys.gpuGames] = s.gpuGames
             p[Keys.gpuBackground] = s.gpuBackground
+            p[Keys.gpuLoad] = s.gpuLoad
             p[Keys.analysisBudget] = s.analysisBudget
             p[Keys.deepDiveAutoBest] = s.deepDiveAutoBest
+            p[Keys.deepDiveStaggered] = s.deepDiveStaggered
+            p[Keys.deepDiveClose] = s.deepDiveClose
+            p[Keys.deepDiveCompare] = s.deepDiveCompare
+            p[Keys.deepDiveCompareMax] = s.deepDiveCompareMax
+            p[Keys.deepDiveCompareCut] = s.deepDiveCompareCut
             p[Keys.budgetAsked] = s.budgetAsked
             p[Keys.gpuCheck] = s.gpuCheck
             p[Keys.matchChecker] = s.matchChecker
@@ -951,6 +992,7 @@ class SettingsStore(private val context: Context) {
             p[Keys.analysisLimit] = s.analysisLimit
             p[Keys.playLimit] = s.playLimit
             p[Keys.gamesOnErrorsOnly] = s.gamesOnErrorsOnly
+            p[Keys.backgroundGatesOnly] = s.backgroundGatesOnly
             p[Keys.gamesGap] = s.gamesGap
             p[Keys.quizReanalyze] = s.quizReanalyze
             p[Keys.quizLookAhead] = s.quizLookAhead
@@ -1028,6 +1070,7 @@ class SettingsStore(private val context: Context) {
             p[Keys.quizLabels] = s.quizLabels
             p[Keys.speedTestAt] = s.speedTestAt
             p[Keys.speedTestResult] = s.speedTestResult
+            p[Keys.speedTestTimes] = s.speedTestTimes
             p[Keys.railRight] = s.railRight
             p[Keys.onBoardMoveButtons] = s.onBoardMoveButtons
             p[Keys.libraryMax] = s.libraryMax

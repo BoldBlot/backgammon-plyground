@@ -23,6 +23,11 @@ import kotlin.math.sqrt
  * moves) runs while another's rows are on the GPU.
  */
 internal class GpuGames(ptdHandle: Long, private val vk: Long, private val threads: Int, private val lanes: Int = 2) {
+    companion object {
+        /** The GPU load limit, per cent (Settings → Advanced engine settings; 100: no pauses). */
+        @Volatile var load: Int = 100
+    }
+
     private val h0 = PureTdNative.nativeShare(ptdHandle, 1).also { check(it != 0L) { "PureTD handle for the GPU games failed" } }
     private val met0 = MatchEquityTable()
     private val laneSet = Array(lanes) { Lane(maxOf(1, threads / lanes)) }
@@ -133,6 +138,10 @@ internal class GpuGames(ptdHandle: Long, private val vk: Long, private val threa
                 val k1 = System.nanoTime()
                 val out = VkGamesNative.nativeStep(vk, st, wt, dice, n) ?: return false
                 val k2 = System.nanoTime()
+                // The GPU load limit (Settings): a pause after each step, so the GPU is busy [load] per cent of the time and the
+                // screen keeps its frames.
+                val load = GpuGames.load
+                if (load in 1..99) Thread.sleep(((k2 - k1) / 1e6 * (100 - load) / load).toLong().coerceAtMost(200))
                 // After the roll: its luck, the move.
                 parallel(n) { k, i ->
                     val x = active[i]; val met = mets[k]; val o0 = 205 * i

@@ -51,6 +51,23 @@ object QuizStats {
     const val MIN_FOLDER = 3
     const val MISSED_SHOWN = 10
 
+    /**
+     * The rolling share right over the last [window] answers of [answers] (oldest first): (index of the answer, share
+     * 0..1) for every answer from the [window]-th on.
+     */
+    fun rolling(answers: List<QuizAnswer>, window: Int): List<Pair<Int, Double>> {
+        if (window <= 0 || answers.size < window) return emptyList()
+        var right = answers.take(window).count { it.verdict == QuizAnswer.Verdict.RIGHT }
+        val out = ArrayList<Pair<Int, Double>>(answers.size - window + 1)
+        out += (window - 1) to right.toDouble() / window
+        for (i in window until answers.size) {
+            if (answers[i].verdict == QuizAnswer.Verdict.RIGHT) right++
+            if (answers[i - window].verdict == QuizAnswer.Verdict.RIGHT) right--
+            out += i to right.toDouble() / window
+        }
+        return out
+    }
+
     private fun tally(a: List<QuizAnswer>) = QuizTally(
         a.size, a.count { it.verdict == QuizAnswer.Verdict.RIGHT }, a.count { it.verdict == QuizAnswer.Verdict.NEUTRAL },
     )

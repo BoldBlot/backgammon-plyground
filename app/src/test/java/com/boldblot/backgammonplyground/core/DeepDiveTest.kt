@@ -73,6 +73,18 @@ class DeepDiveTest {
     }
 
     @Test
+    fun scoreRangeReachesBeyondTheMatchLength() {
+        // A 7-point match, you 5-away: the opponent's score from 11-away makes an 11-point match, you still 5-away.
+        val v = DeepDive.versions(base(), Change.Score(Player.CPU, from = 11, to = 7, money = false))
+        assertEquals(listOf("11a", "10a", "9a", "8a", "7a"), v.map { it.short })
+        assertEquals(11, v[0].position.setup.matchLength)
+        assertEquals(listOf(6, 0), v[0].position.setup.score)
+        assertEquals("You 5-away, opponent 11-away", v[0].label)
+        assertEquals(7, v[4].position.setup.matchLength)
+        assertTrue(v[4].isBase)
+    }
+
+    @Test
     fun cubeVersionsOnlyWhereTheDecisionExists() {
         assertEquals(7, DeepDive.versions(base(), Change.Cube).size)
         val take = DeepDive.versions(base(dice = null, doubled = true), Change.Cube)
@@ -216,5 +228,17 @@ class DeepDiveTest {
         val v = DeepDive.versions(base(), both)
         assertEquals(1, v.size)
         assertEquals(listOf(6, 6), v[0].position.setup.score)
+    }
+
+    @Test
+    fun cubeBestHasFourColoursAndTheBeaver() {
+        fun e(nd: Float, dt: Float, dp: Float) = CubeEval(nd, dt, dp, maxOf(nd, minOf(dt, dp)), false, false, false, true, emptyList())
+        assertEquals(DeepDive.CubeBest.NO_DOUBLE, DeepDive.cubeBest(e(0.3f, 0.2f, 1f), false))
+        assertEquals(DeepDive.CubeBest.DOUBLE_TAKE, DeepDive.cubeBest(e(0.3f, 0.5f, 1f), false))
+        // Double/pass best: not coloured as Double/take.
+        assertEquals(DeepDive.CubeBest.DOUBLE_PASS, DeepDive.cubeBest(e(0.8f, 1.3f, 1f), false))
+        assertEquals(DeepDive.CubeBest.TOO_GOOD, DeepDive.cubeBest(e(1.2f, 1.5f, 1f), false))
+        assertEquals(DeepDive.CubeBest.DOUBLE_BEAVER, DeepDive.cubeBest(e(-0.3f, -0.2f, 1f), true, doubled = true))
+        assertEquals(DeepDive.CubeBest.NO_DOUBLE, DeepDive.cubeBest(e(-0.3f, -0.2f, 1f), true))
     }
 }

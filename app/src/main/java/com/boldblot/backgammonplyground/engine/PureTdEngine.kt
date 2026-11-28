@@ -100,6 +100,8 @@ class PureTdEngine(
         if (!base.cubeAvailable) return null
         val margin = minOf(kotlin.math.abs(base.afterDouble - base.noDouble), kotlin.math.abs(base.doubleTake - base.doublePass))
         if (margin > GameSearch.CUBE_CLEAR) return null
+        // Background, gate only: the 3-ply check stands; the games are played on a tap in the review.
+        if (gatesOnly && GameSearch.isTRoller(search)) return null
         val me = ctx.onRoll
         val gpuR = if (search.d && gpu != null) {
             val s0 = state(board, me, 0)

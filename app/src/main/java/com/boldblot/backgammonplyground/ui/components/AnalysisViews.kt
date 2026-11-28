@@ -515,17 +515,29 @@ fun CubeTable(
                 playedAnswer == DecisionKind.PASS -> 2
                 else -> answerRow
             }
-            CubeRow("No double", eval.noDouble, eval.noDouble - optimal, factor, mine == DecisionKind.NO_DOUBLE, played == DecisionKind.NO_DOUBLE, mineLabel)
-            CubeRow("Double, take", eval.doubleTake, eval.doubleTake - optimal, factor, doubled && answerRow == 1, playedDouble && playedRow == 1, mineLabel)
-            CubeRow("Double, pass", eval.doublePass, eval.doublePass - optimal, factor, doubled && answerRow == 2, playedDouble && playedRow == 2, mineLabel)
-            if (beaver) CubeRow("Double, beaver", 2 * eval.doubleTake, 2 * eval.doubleTake - optimal, factor, doubled && answerRow == 3, playedDouble && playedRow == 3, mineLabel)
+            // The decision made (my answer, else played, else the decision recorded): only its row carries the error pill.
+            val made: Int? = when {
+                mine == DecisionKind.NO_DOUBLE -> 0
+                mine == DecisionKind.DOUBLE -> answerRow
+                played == DecisionKind.NO_DOUBLE -> 0
+                played == DecisionKind.DOUBLE -> playedRow
+                kind == DecisionKind.NO_DOUBLE -> 0
+                kind == DecisionKind.DOUBLE -> answerRow
+                else -> null
+            }
+            CubeRow("No double", eval.noDouble, eval.noDouble - optimal, factor, mine == DecisionKind.NO_DOUBLE, played == DecisionKind.NO_DOUBLE, mineLabel, pill = made == null || made == 0)
+            CubeRow("Double, take", eval.doubleTake, eval.doubleTake - optimal, factor, doubled && answerRow == 1, playedDouble && playedRow == 1, mineLabel, pill = made == null || made == 1)
+            CubeRow("Double, pass", eval.doublePass, eval.doublePass - optimal, factor, doubled && answerRow == 2, playedDouble && playedRow == 2, mineLabel, pill = made == null || made == 2)
+            if (beaver) CubeRow("Double, beaver", 2 * eval.doubleTake, 2 * eval.doubleTake - optimal, factor, doubled && answerRow == 3, playedDouble && playedRow == 3, mineLabel, pill = made == null || made == 3)
             Text("Best: $best", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
         } else {
             val (take, pass, beaver) = DecisionMath.responseEquities(eval, beavers || kind == DecisionKind.BEAVER)
             val best = maxOf(take, pass, beaver ?: take)
-            CubeRow("Take", take, take - best, factor, mine == DecisionKind.TAKE, played == DecisionKind.TAKE, mineLabel)
-            CubeRow("Pass", pass, pass - best, factor, mine == DecisionKind.PASS, played == DecisionKind.PASS, mineLabel)
-            if (beaver != null) CubeRow("Beaver", beaver, beaver - best, factor, mine == DecisionKind.BEAVER, played == DecisionKind.BEAVER, mineLabel)
+            // The answer made: only its row carries the error pill (a pass that is right shows no pill on Take).
+            val made = (mine ?: played ?: kind)?.takeIf { it == DecisionKind.TAKE || it == DecisionKind.PASS || it == DecisionKind.BEAVER }
+            CubeRow("Take", take, take - best, factor, mine == DecisionKind.TAKE, played == DecisionKind.TAKE, mineLabel, pill = made == null || made == DecisionKind.TAKE)
+            CubeRow("Pass", pass, pass - best, factor, mine == DecisionKind.PASS, played == DecisionKind.PASS, mineLabel, pill = made == null || made == DecisionKind.PASS)
+            if (beaver != null) CubeRow("Beaver", beaver, beaver - best, factor, mine == DecisionKind.BEAVER, played == DecisionKind.BEAVER, mineLabel, pill = made == null || made == DecisionKind.BEAVER)
             val bestName = when {
                 beaver != null && beaver > take && beaver >= pass -> "Beaver"
                 take >= pass -> "Take"
@@ -558,7 +570,11 @@ fun CubeTable(
 }
 
 @Composable
-private fun CubeRow(label: String, equity: Float, diff: Float, factor: Float, mine: Boolean = false, played: Boolean = false, mineLabel: String = "my answer") {
+private fun CubeRow(
+    label: String, equity: Float, diff: Float, factor: Float, mine: Boolean = false, played: Boolean = false, mineLabel: String = "my answer",
+    /** The error as a coloured pill (the decision made, or none known); otherwise the difference in plain grey. */
+    pill: Boolean = true,
+) {
     val sev = XgRules.severity(-diff * factor)
     Row(
         Modifier.fillMaxWidth().let { if (mine) it.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f), RoundedCornerShape(6.dp)) else it },
@@ -569,7 +585,10 @@ private fun CubeRow(label: String, equity: Float, diff: Float, factor: Float, mi
         if (played) Tag("played")
         Text(eq(equity), Modifier.width(70.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
         Box(Modifier.width(76.dp), contentAlignment = Alignment.CenterEnd) {
-            if (diff < -0.0005f) ErrorPill(errText(diff), sev, style = MaterialTheme.typography.bodySmall, mono = true)
+            if (diff < -0.0005f) {
+                if (pill) ErrorPill(errText(diff), sev, style = MaterialTheme.typography.bodySmall, mono = true)
+                else Text(errText(diff), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

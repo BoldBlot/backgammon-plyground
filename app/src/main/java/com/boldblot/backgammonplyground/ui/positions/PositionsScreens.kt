@@ -176,7 +176,7 @@ private const val IMPORT_FORMATS =
 @Composable
 fun MyPositionsScreen(
     app: PlyGroundApp, onBack: () -> Unit, onCategory: (Long?) -> Unit, onQuiz: (List<Long>) -> Unit, onNewErrors: () -> Unit, onNewMarked: () -> Unit,
-    onLearned: () -> Unit = {},
+    onLearned: () -> Unit = {}, onSettings: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -231,6 +231,10 @@ fun MyPositionsScreen(
                             DropdownMenuItem(text = { Text("Import XGID…") }, onClick = { menu = false; importingId = true })
                             DropdownMenuItem(text = { Text("Import a file…") }, onClick = { menu = false; pick.launch(arrayOf("*/*")) })
                             DropdownMenuItem(text = { Text("Export…") }, enabled = total > 0, onClick = { menu = false; exporting = true })
+                            DropdownMenuItem(
+                                text = { Text("Settings") }, leadingIcon = { Icon(Icons.Default.Settings, null) },
+                                onClick = { menu = false; onSettings() },
+                            )
                         }
                     }
                 },
@@ -820,6 +824,14 @@ fun PositionDetailScreen(
                         IconButton(onClick = { onStep(BrowseList.ids[at - 1]) }, enabled = at > 0) { Icon(Icons.AutoMirrored.Filled.NavigateBefore, "Previous") }
                         IconButton(onClick = { onStep(BrowseList.ids[at + 1]) }, enabled = at < BrowseList.ids.size - 1) { Icon(Icons.AutoMirrored.Filled.NavigateNext, "Next") }
                     }
+                    // Deep dive stays on the bar (the rest is in the ⋯ menu).
+                    IconButton(enabled = p != null, onClick = {
+                        p?.let { cur ->
+                            val req = com.boldblot.backgammonplyground.ui.deepdive.DeepDiveRequest.preset(cur.position, cur.analysis, cur.played, cur.lastAnswer)
+                            if (req != null) app.pendingDeepDive.value = req
+                            else Toast.makeText(context, "Analyzing the position; try again when it is done.", Toast.LENGTH_SHORT).show()
+                        }
+                    }) { com.boldblot.backgammonplyground.ui.components.DeepDiveIcon("Deep dive") }
                     // Share: the XGID, the board, or the board with the top 5 / the cube actions.
                     Box {
                         IconButton(onClick = { sharing = true }, enabled = p != null) { Icon(Icons.Default.Share, "Share") }
@@ -840,20 +852,31 @@ fun PositionDetailScreen(
                             }
                         }
                     }
+                    // Remove (My positions): the trash bin, asked first.
+                    if (!inSet) IconButton(onClick = { removing = true }, enabled = p != null) { Icon(Icons.Default.Delete, "Remove") }
+                    // The favourite state for the ⋯ menu's star.
+                    val favourite by produceState(false, p?.id, refresh) { value = p?.let { if (inSet) false else app.positions.isFavourite(it.id) } ?: false }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Deep dive…") }, enabled = p != null,
-                                leadingIcon = { com.boldblot.backgammonplyground.ui.components.DeepDiveIcon(null) },
-                                onClick = {
-                                    menu = false
-                                    p?.let { cur ->
-                                        val req = com.boldblot.backgammonplyground.ui.deepdive.DeepDiveRequest.preset(cur.position, cur.analysis, cur.played, cur.lastAnswer)
-                                        if (req != null) app.pendingDeepDive.value = req
-                                        else Toast.makeText(context, "Analyzing the position; try again when it is done.", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
+                            if (!inSet) {
+                                DropdownMenuItem(
+                                    text = { Text("Set my answer") }, enabled = p?.analysis != null,
+                                    leadingIcon = { Icon(Icons.Default.Check, null) }, onClick = { menu = false; answering = true },
+                                )
+                                DropdownMenuItem(text = { Text("Note") }, leadingIcon = { Icon(Icons.Default.Edit, null) }, onClick = { menu = false; noting = true })
+                                DropdownMenuItem(text = { Text("Folders") }, leadingIcon = { Icon(Icons.Default.Folder, null) }, onClick = { menu = false; filing = true })
+                                DropdownMenuItem(text = { Text("Labels") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null) }, onClick = { menu = false; labelling = true })
+                                // The star: in Favourites, which keeps it out of Learned.
+                                DropdownMenuItem(
+                                    text = { Text(if (favourite) "Favourite (on)" else "Favourite") },
+                                    leadingIcon = { Icon(if (favourite) Icons.Default.Star else Icons.Default.StarBorder, null) },
+                                    onClick = { menu = false; p?.let { cur -> scope.launch { app.positions.setFavourite(cur.id, !favourite); refresh++ } } },
+                                )
+                            } else DropdownMenuItem(
+                                text = { Text("Save to My positions") }, enabled = p != null,
+                                leadingIcon = { Icon(Icons.Default.Folder, null) },
+                                onClick = { menu = false; savingToMine = true },
                             )
                             DropdownMenuItem(
                                 text = { Text("Analyze again") }, enabled = p != null && !analyzing,
@@ -865,12 +888,6 @@ fun PositionDetailScreen(
                                 leadingIcon = { Icon(Icons.Default.Settings, null) },
                                 onClick = { menu = false; onSettings() },
                             )
-                            if (inSet) DropdownMenuItem(
-                                text = { Text("Save to My positions") }, enabled = p != null,
-                                leadingIcon = { Icon(Icons.Default.Folder, null) },
-                                onClick = { menu = false; savingToMine = true },
-                            )
-                            else DropdownMenuItem(text = { Text("Remove") }, onClick = { menu = false; removing = true })
                         }
                     }
                 },
@@ -930,36 +947,10 @@ fun PositionDetailScreen(
                 if (cur.entity.quizRight + cur.entity.quizWrong + cur.entity.quizNeutral > 0) {
                     Text("Quiz answers: ${quizCountText(cur)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                // Chips on one line (they wrap to a second row only with a very large font). A set's position has none of them.
+                // Learned stays a chip (the other actions are in the ⋯ menu). A set's position has none.
                 if (!inSet) FlowRow(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(
-                        selected = false, onClick = { answering = true }, enabled = a != null,
-                        leadingIcon = { Icon(Icons.Default.Check, null, Modifier.size(18.dp)) },
-                        label = { Text("Set my answer", maxLines = 1, softWrap = false) },
-                    )
-                    FilterChip(
-                        selected = false, onClick = { noting = true },
-                        leadingIcon = { Icon(Icons.Default.Edit, null, Modifier.size(18.dp)) },
-                        label = { Text("Note", maxLines = 1, softWrap = false) },
-                    )
-                    FilterChip(
-                        selected = false, onClick = { filing = true },
-                        leadingIcon = { Icon(Icons.Default.Folder, null, Modifier.size(18.dp)) },
-                        label = { Text("Folders", maxLines = 1, softWrap = false) },
-                    )
-                    FilterChip(
-                        selected = false, onClick = { labelling = true },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null, Modifier.size(18.dp)) },
-                        label = { Text("Labels", maxLines = 1, softWrap = false) },
-                    )
-                    // The star: in Favourites, which keeps it out of Learned.
                     val favourite by produceState(false, cur.id, refresh) { value = app.positions.isFavourite(cur.id) }
-                    FilterChip(
-                        selected = favourite,
-                        onClick = { scope.launch { app.positions.setFavourite(cur.id, !favourite); refresh++ } },
-                        leadingIcon = { Icon(if (favourite) Icons.Default.Star else Icons.Default.StarBorder, null, Modifier.size(18.dp)) },
-                        label = { Text("Favourite", maxLines = 1, softWrap = false) },
-                    )
+                    if (favourite) Icon(Icons.Default.Star, "Favourite", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.CenterVertically))
                     // Learned: on for the positions in Learned. Turning it on sends the position there (out of the quiz and
                     // the folder counts); turning it off puts it back in My positions, in the folders it was in.
                     val learned = cur.entity.learnedAt != null
@@ -1354,7 +1345,14 @@ private fun QuizSummary(st: QuizState, vm: QuizViewModel, onBack: () -> Unit, on
                 if (st.stoppedEarly) " (finished early)." else ".",
         )
         Text("Right: ${st.right} of ${st.answered}" + if (st.neutral > 0) " · neutral: ${st.neutral} · missed: ${st.answered - st.right - st.neutral}" else "")
-        if (st.answered > 0) Text("Average error: ${errWithUnit(st.totalError.toDouble() / st.answered, LocalErrorUnit.current)}")
+        if (st.answered > 0) {
+            // Beside it, what the original decisions (played in the game) lost on the same cards, where known.
+            val original = st.history.mapNotNull { c -> c.position.played?.let { answerError(c.position.position, c.result.analysis, it) }?.div(factorOf(c.position.position)) }
+            Text(
+                "Average error: ${errWithUnit(st.totalError.toDouble() / st.answered, LocalErrorUnit.current)}" +
+                    if (original.isNotEmpty()) " · original decisions: ${errWithUnit(original.average(), LocalErrorUnit.current)}" + (if (original.size < st.answered) " (${original.size} known)" else "") else "",
+            )
+        }
         val manual = st.deleted - st.learned
         // The Learned chip always moves a position to Learned; the balance threshold may delete it instead (Settings).
         val byHand = st.history.count { it.result.learnedByHand }
@@ -1593,7 +1591,6 @@ private fun QuizResultCard(
                     com.boldblot.backgammonplyground.ui.deepdive.DeepDiveRequest.preset(p, r.analysis, sp.played, sp.lastAnswer)?.let { vm.app.pendingDeepDive.value = it }
                 }, icon) { com.boldblot.backgammonplyground.ui.components.DeepDiveIcon("Deep dive") }
                 if (st.detached || (!r.deleted && r.removed == null)) IconButton(onClick = { filing = true }, icon) { Icon(Icons.Default.Folder, if (st.detached) "Save to My positions" else "Move to folder") }
-                if (!st.detached && !readOnly && !r.deleted && r.removed == null) IconButton(onClick = vm::deleteCurrent, icon) { Icon(Icons.Default.Delete, "Delete from My positions") }
                 if (!readOnly) Button(onClick = vm::next, Modifier.padding(start = 4.dp), contentPadding = PaddingValues(horizontal = 18.dp)) { Text("Next", maxLines = 1, softWrap = false) }
             }
             // The trend against the last answer to this position (or the original play), then Learned and Favourite.
@@ -1605,11 +1602,16 @@ private fun QuizResultCard(
                         leadingIcon = { Icon(Icons.Default.TaskAlt, null, Modifier.size(18.dp)) },
                         label = { Text("Learned", maxLines = 1, softWrap = false) },
                     )
-                    FilterChip(
-                        selected = r.favourite, onClick = vm::toggleFavourite,
-                        leadingIcon = { Icon(if (r.favourite) Icons.Default.Star else Icons.Default.StarBorder, null, Modifier.size(18.dp)) },
-                        label = { Text("Favourite", maxLines = 1, softWrap = false) },
-                    )
+                    // Favourite as a bare star, the trash bin beside it: the row stays on one line.
+                    IconButton(onClick = vm::toggleFavourite, Modifier.size(36.dp)) {
+                        Icon(
+                            if (r.favourite) Icons.Default.Star else Icons.Default.StarBorder, if (r.favourite) "Favourite (on)" else "Favourite",
+                            tint = if (r.favourite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (!st.detached && !readOnly && !r.deleted && r.removed == null) IconButton(onClick = vm::deleteCurrent, Modifier.size(36.dp)) {
+                    Icon(Icons.Default.Delete, "Delete from My positions", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             val you = r.youText ?: r.cubeAnswer?.label ?: decisionText(p, r.move, r.cube)
@@ -1623,6 +1625,26 @@ private fun QuizResultCard(
                 )
             }
             if (r.counts != null) Text("This position: ${r.counts}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // Every answer given to it before, with how often; a tap shows that play on the board and in the list.
+            val earlier by produceState<List<Pair<com.boldblot.backgammonplyground.data.QuizAnswerEntity, MyAnswer?>>>(emptyList(), sp.id, r) {
+                value = if (st.detached && st.setQuiz) emptyList() else vm.app.positions.answersOf(sp.id)
+            }
+            if (earlier.isNotEmpty()) {
+                val groups = earlier.groupBy { (_, a) -> a?.let { decisionText(p, it.move, it.cube) } }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    Text("Your answers:", style = MaterialTheme.typography.labelMedium)
+                    for ((text, list) in groups.entries.sortedByDescending { it.value.size }) {
+                        val a = list.first().second
+                        val v = runCatching { QuizVerdict.valueOf(list.last().first.verdict) }.getOrDefault(QuizVerdict.NEUTRAL)
+                        val idx = a?.move?.let { m -> r.analysis.checker?.candidates?.indexOfFirst { p.board.applyMove(Player.HUMAN, it.move) == p.board.applyMove(Player.HUMAN, m) }?.takeIf { it >= 0 } }
+                        androidx.compose.material3.AssistChip(
+                            onClick = { idx?.let { vm.selectCandidate(it) } }, enabled = text != null,
+                            label = { Text((text ?: "earlier (not recorded)") + " ×${list.size}", style = MaterialTheme.typography.labelMedium, color = if (text != null) verdictColor(v) else MaterialTheme.colorScheme.onSurfaceVariant) },
+                            modifier = Modifier.height(30.dp),
+                        )
+                    }
+                }
+            }
             if (r.learnedByHand) {
                 Text("Moved to Learned.", style = MaterialTheme.typography.bodyMedium, color = ArrowColors.best)
             } else if (r.deleted) {
@@ -1651,7 +1673,18 @@ private fun QuizResultCard(
                     }
                 }
             }
-            if (r.played != null) Text("In the game: ${r.played}", style = MaterialTheme.typography.bodyMedium)
+            // What was played in the game, as a chip: a tap shows that play on the board and in the list.
+            if (r.played != null) {
+                val gameIndex = sp.played?.move?.let { m -> r.analysis.checker?.candidates?.indexOfFirst { p.board.applyMove(Player.HUMAN, it.move) == p.board.applyMove(Player.HUMAN, m) }?.takeIf { it >= 0 } }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("In the game: ", style = MaterialTheme.typography.bodyMedium)
+                    androidx.compose.material3.AssistChip(
+                        onClick = { gameIndex?.let { vm.selectCandidate(it) } }, enabled = gameIndex != null,
+                        label = { Text(r.played, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)) },
+                        modifier = Modifier.height(30.dp),
+                    )
+                }
+            }
             val best = r.bestText ?: r.bestCubeAnswer?.label ?: decisionText(p, r.bestMove, r.bestCube)
             val checker = r.analysis.checker?.takeIf { it.candidates.isNotEmpty() }
             val playedMove = r.move
@@ -1704,7 +1737,7 @@ private fun QuizResultCard(
                     detailed = true,
                     moverColor = colors.human, opponentColor = colors.cpu, moverRim = colors.humanRim, opponentRim = colors.cpuRim,
                     onSelect = { i, _ -> vm.selectCandidate(if (st.candidate == i) null else i) },
-                    onDeepen = if (readOnly) null else { i, _ -> vm.deepenCandidate(i) },
+                    onDeepen = { i, _ -> vm.deepenCandidate(i) },
                 )
             }
         }

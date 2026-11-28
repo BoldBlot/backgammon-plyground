@@ -425,6 +425,35 @@ class ReviewViewModel(
 
     fun stopReanalysis() { reanalysis?.cancel() }
 
+    /** "Play out": the decision shown, stopped at the T-Roller gate in the background, analyzed with its games (kept with the game). */
+    fun playOut() {
+        val s = _state.value
+        val match = s.match ?: return
+        val (idx, d) = s.decisions.getOrNull(s.position) ?: return
+        val gi = s.gameIndex
+        if (reanalysis?.isActive == true) return
+        val checker = s.settings.checkerDepth(true)
+        val cube = s.settings.cubeDepth(true)
+        reanalysis = viewModelScope.launch {
+            _state.update { it.copy(message = "Playing out the games…") }
+            val t0 = System.currentTimeMillis()
+            val re = com.boldblot.backgammonplyground.core.Reanalysis(app.engine.of(s.settings.analysisEngine), checker.code, cube.code)
+            val d2 = runCatching {
+                kotlinx.coroutines.withContext(com.boldblot.backgammonplyground.engine.EngineLabel("Review: play out game ${gi + 1}, decision ${idx + 1}", owned = true)) {
+                    app.engine.run(s.settings.analysisEngine, com.boldblot.backgammonplyground.engine.Waiting.ANALYSIS) { re.decision(d, match.length, match.jacoby) }
+                }
+            }.getOrElse { e ->
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                com.boldblot.backgammonplyground.AppLog.error("Review: play out failed", e); _state.update { it.copy(message = "Analysis failed: ${e.message}") }; return@launch
+            }
+            com.boldblot.backgammonplyground.AppLog.i("Review: played out game ${gi + 1} decision ${idx + 1} (${checker.label()} / ${cube.label(cube = true)}) in ${System.currentTimeMillis() - t0} ms")
+            val (e, g) = _state.value.games[gi]
+            val g2 = g.copy(decisions = g.decisions.toMutableList().also { it[idx] = d2 })
+            val e2 = app.repository.saveReanalyzedGame(e, g2, match.length)
+            _state.update { st -> st.copy(games = st.games.toMutableList().also { it[gi] = e2 to g2 }, message = null) }
+        }
+    }
+
     /** A long press on play [i] of the decision shown: that play searched to the analysis's full depth, kept with the game. */
     fun deepenCandidate(i: Int) {
         val s = _state.value
@@ -972,6 +1001,14 @@ private fun DecisionAnalysis(st: ReviewState, vm: ReviewViewModel, d: DecisionRe
                 }
             }
             return@Column
+        }
+        // Stopped at the T-Roller gate in the background: Play out runs its games (on a tap only).
+        val len = st.match?.length ?: 0
+        if (com.boldblot.backgammonplyground.core.Reanalysis.PlayOut.wanted(d, len, st.settings.checkerDepth(true), st.settings.cubeDepth(true))) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Analyzed to the T-Roller gate in the background.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                TextButton(onClick = vm::playOut, enabled = st.progress == null) { Text("Play out") }
+            }
         }
         when {
             d.checker != null && d.checker.candidates.isNotEmpty() -> CandidateList(

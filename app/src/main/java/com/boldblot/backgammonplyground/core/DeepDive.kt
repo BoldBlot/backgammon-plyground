@@ -15,6 +15,9 @@ object DeepDive {
     /** Below this a loss counts as none: the tracked decision is (equal) best. */
     const val TIE = 0.0005f
 
+    /** The highest away a score change offers, whatever the match length (the version's match is made longer). */
+    const val MAX_AWAY = 25
+
     /** A decision followed through the versions. */
     sealed interface Tracked {
         /** A play of the bottom player (their numbering). */
@@ -236,14 +239,16 @@ object DeepDive {
         fun away(p: StudyPosition, who: Int) = p.setup.matchLength - p.setup.score[who]
         val out = ArrayList<Step>()
         fun add(away: Int, crawford: Boolean?, short: String) {
-            val score = s.score.toMutableList().also { it[player] = n - away }
-            val aways = listOf(n - score[Player.HUMAN], n - score[Player.CPU])
+            // Beyond the match length: a longer match, the other player as many away as now.
+            val len = maxOf(n, away)
+            val score = s.score.toMutableList().also { it[player] = len - away; it[other] = len - (n - s.score[other]) }
+            val aways = listOf(len - score[Player.HUMAN], len - score[Player.CPU])
             val tag = when {
                 aways.min() != 1 || aways.max() == 1 -> ""
                 crawford == true || (crawford == null && s.crawford) -> ", Crawford"
                 else -> ", post-Crawford"
             }
-            val isBase = score == s.score && (crawford == null || crawford == s.crawford)
+            val isBase = len == n && score == s.score && (crawford == null || crawford == s.crawford)
             val check: (StudyPosition) -> Boolean = when (crawford) {
                 // 1-away in the Crawford game: the other player must not be 1-away too.
                 true -> { v -> v.setup.crawford && away(v, other) > 1 }
@@ -252,11 +257,15 @@ object DeepDive {
             }
             out += Step("You ${aways[0]}-away, opponent ${aways[1]}-away$tag", short, isBase, emptyList(), check) { p ->
                 if (p.setup.matchLength == 0) return@Step null
-                val sc = p.setup.score.toMutableList().also { it[player] = n - away }
-                p.copy(setup = p.setup.copy(score = sc, crawford = crawford ?: p.setup.crawford))
+                // The other player's away as in [p] (another change may have moved it); the match as long as needed.
+                val m = p.setup.matchLength
+                val otherAway = m - p.setup.score[other]
+                val l = maxOf(m, away, otherAway)
+                val sc = p.setup.score.toMutableList().also { it[player] = l - away; it[other] = l - otherAway }
+                p.copy(setup = p.setup.copy(matchLength = l, score = sc, crawford = crawford ?: p.setup.crawford))
             }
         }
-        val from = (if (change.from <= 0) n else change.from).coerceIn(1, n)
+        val from = (if (change.from <= 0) n else change.from).coerceIn(1, MAX_AWAY)
         val to = change.to.coerceIn(1, from)
         for (away in from downTo to) {
             if (away > 1) { if (change.pre) add(away, null, "${away}a") }
@@ -327,6 +336,27 @@ object DeepDive {
         DecisionKind.DOUBLE, DecisionKind.NO_DOUBLE ->
             if (!eval.cubeAvailable) null else DecisionMath.doubleError(eval, doubled = kind == DecisionKind.DOUBLE, beavers = beavers)
         else -> DecisionMath.takeError(eval, kind, beavers)
+        }
+    }
+
+    /** The best cube action of a version, the doubler's view (also for a take decision, so the chart is the same). */
+    enum class CubeBest(val label: String) {
+        NO_DOUBLE("No double"), DOUBLE_TAKE("Double, take"), DOUBLE_PASS("Double, pass"), TOO_GOOD("Too good"), DOUBLE_BEAVER("Double, beaver")
+    }
+
+    /**
+     * [eval]'s best action: too good when not doubling beats Double/pass and the pass is right. [beavers] with [doubled] (a
+     * take decision): a take worth less than nothing to the doubler is a beaver (on roll, the beaver makes No double best).
+     */
+    fun cubeBest(eval: CubeEval, beavers: Boolean, doubled: Boolean = false): CubeBest? {
+        if (!eval.cubeAvailable) return null
+        val after = DecisionMath.afterDouble(eval, beavers)
+        return when {
+            doubled && beavers && eval.doubleTake < 0f && eval.doubleTake < eval.doublePass -> CubeBest.DOUBLE_BEAVER
+            eval.noDouble >= after && eval.doublePass < eval.doubleTake && eval.noDouble > eval.doublePass -> CubeBest.TOO_GOOD
+            eval.noDouble >= after -> CubeBest.NO_DOUBLE
+            eval.doubleTake <= eval.doublePass -> CubeBest.DOUBLE_TAKE
+            else -> CubeBest.DOUBLE_PASS
         }
     }
 

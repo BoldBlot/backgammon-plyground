@@ -84,7 +84,7 @@ fun AnalysisNowSection(app: PlyGroundApp) {
 @Composable
 private fun WorkRow(text: String, onStop: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = BackgroundSpinner)
         Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(start = 10.dp))
         if (onStop != null) TextButton(onClick = onStop) { Text("Stop") }
     }

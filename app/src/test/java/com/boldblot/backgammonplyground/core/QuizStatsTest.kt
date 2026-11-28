@@ -84,4 +84,13 @@ class QuizStatsTest {
         val r = QuizStats.report(all, listOf(1L to "Hard"), 0, now = t0 + 5000, zone = zone, folderIds = mapOf("Hard" to 7L))
         assertEquals(7L, r.folders.single().id)
     }
+
+    @Test fun rolling_average_over_the_last_answers() {
+        val R = QuizAnswer.Verdict.RIGHT; val W = QuizAnswer.Verdict.WRONG
+        val list = listOf(R, W, R, R, W).mapIndexed { i, v -> QuizAnswer(i.toLong(), i.toLong(), v, 0f, false, false) }
+        val r = QuizStats.rolling(list, 2)
+        assertEquals(listOf(1, 2, 3, 4), r.map { it.first })
+        assertEquals(listOf(0.5, 0.5, 1.0, 0.5), r.map { it.second })
+        assertEquals(emptyList<Pair<Int, Double>>(), QuizStats.rolling(list, 6))
+    }
 }

@@ -37,6 +37,8 @@ import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.AssistChip
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Card
@@ -212,6 +214,8 @@ data class BlunderState(
     /** Analyzing the shown blunder again. */
     val analyzing: Boolean = false,
     val message: String? = null,
+    /** New Marked (positions marked while playing), not New errors. */
+    val marked: Boolean = false,
 ) {
     val current: SavedBlunder? get() = blunders.getOrNull(index)
     /** The shown decision's size as last analyzed (analyzing again can change it). */
@@ -221,7 +225,7 @@ data class BlunderState(
 
 class BlunderViewModel(val app: PlyGroundApp, private val startId: Long, private val marked: Boolean = false) : ViewModel() {
 
-    private val _state = MutableStateFlow(BlunderState())
+    private val _state = MutableStateFlow(BlunderState(marked = marked))
     val state: StateFlow<BlunderState> = _state.asStateFlow()
 
     init {
@@ -313,7 +317,7 @@ class BlunderViewModel(val app: PlyGroundApp, private val startId: Long, private
 }
 
 @Composable
-fun BlunderScreen(vm: BlunderViewModel, onBack: () -> Unit) {
+fun BlunderScreen(vm: BlunderViewModel, onBack: () -> Unit, onSettings: () -> Unit = {}) {
     val st by vm.state.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     var removed by remember { mutableStateOf<BlunderEntity?>(null) }
@@ -335,15 +339,34 @@ fun BlunderScreen(vm: BlunderViewModel, onBack: () -> Unit) {
                 Text("No new errors left.")
                 TextButton(onClick = onBack) { Text("Back") }
             }
-            else -> BlunderContent(st, b, vm, onBack, onRemove)
+            else -> BlunderContent(st, b, vm, onBack, onRemove, onSettings)
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
 }
 
 @Composable
-private fun BlunderContent(st: BlunderState, b: SavedBlunder, vm: BlunderViewModel, onBack: () -> Unit, onRemove: () -> Unit) {
+private fun BlunderContent(st: BlunderState, b: SavedBlunder, vm: BlunderViewModel, onBack: () -> Unit, onRemove: () -> Unit, onSettings: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
+    var ask by remember { mutableStateOf(false) }
+    if (ask) ReanalyzeDialog(st.settings, gameNumber = null, onDismiss = { ask = false }, match = (st.current?.entity?.matchLength ?: 0) > 0, onStart = { ask = false; vm.reanalyze(it) })
+    // The ⋯ menu: Analyze again and Settings (My positions, where Keep's sorting is set).
+    val more: @Composable () -> Unit = {
+        var open by remember { mutableStateOf(false) }
+        Box {
+            IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "More") }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text("Analyze again") }, enabled = !st.analyzing, leadingIcon = { Icon(Icons.Default.Refresh, null) },
+                    onClick = { open = false; ask = true },
+                )
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text("Settings") }, leadingIcon = { Icon(Icons.Default.Settings, null) },
+                    onClick = { open = false; onSettings() },
+                )
+            }
+        }
+    }
     val jacoby by produceState(true, b.entity.matchId) { value = vm.app.repository.match(b.entity.matchId)?.jacoby ?: true }
     val study = remember(b, jacoby) { StudyPosition.of(b.decision, b.entity.matchLength, jacoby) }
     if (saving && study != null) SaveToPositionsDialog(
@@ -376,7 +399,7 @@ private fun BlunderContent(st: BlunderState, b: SavedBlunder, vm: BlunderViewMod
             val sideWidth = minOf(440.dp, maxWidth * 0.48f)
             Row(Modifier.fillMaxSize().padding(6.dp)) {
                 Column(Modifier.width(sideWidth).fillMaxHeight()) {
-                    TopRow(onBack, share)
+                    TopRow(onBack, share, more, if (st.marked) "New marked" else "New errors")
                     ReviewViewChips(st.view, b.decision.move != null, vm::setView, onSave, Modifier.fillMaxWidth().padding(bottom = 4.dp), onDeepDive = onDive)
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Detail(st, b, vm) }
                 }
@@ -390,7 +413,7 @@ private fun BlunderContent(st: BlunderState, b: SavedBlunder, vm: BlunderViewMod
             }
         } else {
             Column(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
-                TopRow(onBack, share)
+                TopRow(onBack, share, more, if (st.marked) "New marked" else "New errors")
                 Board(st, b.decision, Modifier.fillMaxWidth().aspectRatio(1.38f).then(capture.modifier))
                 Bar(st, b.decision, vm, onKeep, onRemove, onSave, landscape = false, onDive = onDive)
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Detail(st, b, vm) }
@@ -400,11 +423,12 @@ private fun BlunderContent(st: BlunderState, b: SavedBlunder, vm: BlunderViewMod
 }
 
 @Composable
-private fun TopRow(onBack: () -> Unit, share: @Composable () -> Unit) {
+private fun TopRow(onBack: () -> Unit, share: @Composable () -> Unit, more: @Composable () -> Unit, title: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-        Text("New errors", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         share()
+        more()
     }
 }
 
@@ -490,19 +514,13 @@ private fun Detail(st: BlunderState, b: SavedBlunder, vm: BlunderViewModel) {
             SeverityBadge(st.severity, b.entity.error, factor = st.factor)
         }
         BlunderContext(b, colors, MaterialTheme.typography.labelMedium)
-        var ask by remember { mutableStateOf(false) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { ask = true }, enabled = !st.analyzing) {
-                Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Analyze again")
-            }
+        // Analyze again is in the ⋯ menu; its progress and message show here.
+        if (st.analyzing || st.message != null) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
             if (st.analyzing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             st.message?.let {
-                Text(it, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f).clickable(onClick = vm::dismissMessage))
+                Text("  $it", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f).clickable(onClick = vm::dismissMessage))
             }
         }
-        if (ask) ReanalyzeDialog(st.settings, gameNumber = null, onDismiss = { ask = false }, match = (st.current?.entity?.matchLength ?: 0) > 0, onStart = { ask = false; vm.reanalyze(it) })
         Spacer(Modifier.height(4.dp))
         when {
             d.checker != null && d.checker.candidates.isNotEmpty() -> CandidateList(

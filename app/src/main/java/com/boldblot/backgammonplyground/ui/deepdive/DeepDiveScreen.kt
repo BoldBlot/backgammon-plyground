@@ -37,6 +37,11 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.ui.graphics.asAndroidBitmap
+import kotlinx.coroutines.launch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -130,7 +135,7 @@ private fun boardText(l: Loss?, unit: ErrorUnit): String = when (l) {
 }
 
 @Composable
-fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit) {
+fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit, onSettings: () -> Unit = {}) {
     val st by vm.state.collectAsState()
     val settings by vm.app.settings.settings.collectAsState(initial = Settings())
     val colors = boardColorsFor(settings)
@@ -138,6 +143,23 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     var leaveAfterSave by remember { mutableStateOf(false) }
+    // The chart and the grid draw through these, for Share.
+    val chartCapture = com.boldblot.backgammonplyground.ui.review.rememberBoardCapture()
+    val boardCapture = com.boldblot.backgammonplyground.ui.review.rememberBoardCapture()
+    val gridCapture = com.boldblot.backgammonplyground.ui.review.rememberBoardCapture()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val unit0 = LocalErrorUnit.current
+    fun share(c: com.boldblot.backgammonplyground.ui.review.BoardCapture, what: String) {
+        scope.launch {
+            val title = "Deep dive: ${st.focusText} · " + st.dims.joinToString(" × ") { it.mode.label.lowercase() } +
+                " · " + com.boldblot.backgammonplyground.core.DeepDive.scoreLabel(st.base)
+            com.boldblot.backgammonplyground.AppLog.i("Deep dive: share $what")
+            com.boldblot.backgammonplyground.ui.review.PositionShare.image(
+                context, com.boldblot.backgammonplyground.ui.review.PositionShare.withAnalysis(c.image().asAndroidBitmap(), title, emptyList(), null, unit0), "deep-dive-$what",
+            )
+        }
+    }
     LaunchedEffect(st.message) {
         val m = st.message ?: return@LaunchedEffect
         snackbar.showSnackbar(m, withDismissAction = true)
@@ -157,6 +179,7 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { leaving = false; vm.stop(); onBack() }) { Text("Discard") } },
         )
     }
+    androidx.compose.runtime.CompositionLocalProvider(LocalDiveCapture provides boardCapture) {
     Box(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val top: @Composable () -> Unit = {
@@ -164,6 +187,24 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit) {
                     IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                     Text("Deep dive", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     if (st.hasResults && !st.running) TextButton(onClick = { saving = true }) { Text("Save to set") }
+                    var menu by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
+                        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                            if (st.hasResults) DropdownMenuItem(
+                                text = { Text(if (st.secondary != null) "Share the chart (one slice)…" else "Share the chart…") },
+                                leadingIcon = { Icon(Icons.Default.Share, null) }, onClick = { menu = false; share(chartCapture, "chart") },
+                            )
+                            if (st.hasResults && st.secondary != null) DropdownMenuItem(
+                                text = { Text("Share the grid…") }, leadingIcon = { Icon(Icons.Default.Share, null) },
+                                onClick = { menu = false; share(gridCapture, "grid") },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Settings") }, leadingIcon = { Icon(Icons.Default.Settings, null) },
+                                onClick = { menu = false; onSettings() },
+                            )
+                        }
+                    }
                 }
             }
             if (maxWidth > maxHeight) {
@@ -173,7 +214,7 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit) {
                 Row(Modifier.fillMaxSize().padding(6.dp)) {
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         top()
-                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Panel(st, vm) }
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Panel(st, vm, chartCapture, gridCapture) }
                     }
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.width(boardW).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
@@ -186,13 +227,17 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit) {
                     top()
                     DiveBoard(st, vm, colors, settings.mirrorBoard, Modifier.fillMaxWidth().aspectRatio(1.38f))
                     Legend(st, vm, Modifier.padding(vertical = 4.dp))
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Panel(st, vm) }
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Panel(st, vm, chartCapture, gridCapture) }
                 }
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
+    }
 }
+
+/** The board's picture (the version shown), for a version's Share. */
+private val LocalDiveCapture = androidx.compose.runtime.staticCompositionLocalOf<com.boldblot.backgammonplyground.ui.review.BoardCapture?> { null }
 
 /** The colour slots: the decisions followed. A tap opens the plays (or cube actions) to pick from. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -242,6 +287,11 @@ private fun Legend(st: DeepDiveState, vm: DeepDiveViewModel, modifier: Modifier 
             }
         }
     }
+    // Near the board: every followed play's arrows, or only the best play of the version shown.
+    if (st.hasResults && st.base.isChecker) Row(modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilterChip(selected = !st.bestOnly, onClick = { vm.setBestOnly(false) }, label = { Text("Show all") })
+        FilterChip(selected = st.bestOnly, onClick = { vm.setBestOnly(true) }, label = { Text("Show best") })
+    }
     // Best plays of the versions that no slot follows: a tap follows one (in the next free slot).
     val missing = if (st.hasResults && !st.running) st.missingBest() else emptyList()
     val free = st.tracked.indexOfFirst { it == null }
@@ -275,7 +325,7 @@ private fun DiveBoard(st: DeepDiveState, vm: DeepDiveViewModel, colors: BoardCol
         primaryDim?.checkers == true && primaryDim.slots.size == 1 -> st.row.mapNotNull { i ->
             if (i == null) return@mapNotNull null
             val spot = st.versions[i].spots.getOrNull(offset) ?: return@mapNotNull null
-            val l = st.losses.getOrNull(i)?.getOrNull(0)
+            val l = st.losses.getOrNull(i)?.getOrNull(st.focusSlot)
             spot to PointLabel(boardText(l, unit), fillOf(l), inkOf(l), ring = i == st.selected)
         }.toMap()
         // Otherwise each slot's letter where its checkers stand (letters sharing a point together).
@@ -283,11 +333,17 @@ private fun DiveBoard(st: DeepDiveState, vm: DeepDiveViewModel, colors: BoardCol
             ?.mapValues { (_, letters) -> PointLabel(letters.joinToString(""), Color(0xFFF1EFE9), Color.Black, ring = true) }.orEmpty()
     }
     // The followed plays as arrows in their colours, where they can be played.
-    val arrows = st.tracked.withIndex().flatMap { (k, t) ->
+    val bestMove = if (st.bestOnly && v != null) st.results.getOrNull(st.selected)?.analysis?.checker?.candidates?.firstOrNull()?.move else null
+    val arrows = if (bestMove != null) {
+        // Best only: the version's best play, in the colour of the slot that follows it (white when none does).
+        val target = runCatching { p.board.applyMove(Player.HUMAN, bestMove) }.getOrNull()
+        val k = st.tracked.indexOfFirst { t -> t is Tracked.Play && runCatching { p.board.applyMove(Player.HUMAN, t.move) }.getOrNull() == target }
+        arrowsFor(Player.HUMAN, bestMove, if (k >= 0) st.colorOf(k) else Color.White)
+    } else st.tracked.withIndex().flatMap { (k, t) ->
         if (t is Tracked.Play && DeepDive.isLegal(p, t)) arrowsFor(Player.HUMAN, t.move, st.colorOf(k)) else emptyList()
     }
     BoardView(
-        board = p.board, modifier = modifier, colors = colors, mirrored = mirrored,
+        board = p.board, modifier = modifier.then(LocalDiveCapture.current?.modifier ?: Modifier), colors = colors, mirrored = mirrored,
         dice = p.dice?.let { listOf(DiceView(Player.HUMAN, it.highFirst)) } ?: emptyList(),
         cube = if (crawford) CubeState() else s.cube, cubeOffered = p.doubled, crawford = crawford,
         pips = listOf(p.board.pipCount(Player.HUMAN), p.board.pipCount(Player.CPU)),
@@ -302,10 +358,10 @@ private fun DiveBoard(st: DeepDiveState, vm: DeepDiveViewModel, colors: BoardCol
 }
 
 @Composable
-private fun Panel(st: DeepDiveState, vm: DeepDiveViewModel) {
+private fun Panel(st: DeepDiveState, vm: DeepDiveViewModel, chartCapture: com.boldblot.backgammonplyground.ui.review.BoardCapture, gridCapture: com.boldblot.backgammonplyground.ui.review.BoardCapture) {
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         AnalysisLine(st, vm)
-        if (!st.hasResults) Setup(st, vm) else Results(st, vm)
+        if (!st.hasResults) Setup(st, vm) else Results(st, vm, chartCapture, gridCapture)
     }
 }
 
@@ -402,9 +458,11 @@ private fun Setup(st: DeepDiveState, vm: DeepDiveViewModel) {
 @Composable
 private fun ScoreRange(st: DeepDiveState, vm: DeepDiveViewModel, d: Int) {
     val dim = st.dims[d]
-    val n = st.base.setup.matchLength
-    if (n == 0) return
-    val from = if (dim.from <= 0) n else dim.from.coerceIn(1, n)
+    val len = st.base.setup.matchLength
+    if (len == 0) return
+    // Any score up to MAX_AWAY-away, whatever the match length (a longer match is made where needed).
+    val n = DeepDive.MAX_AWAY
+    val from = if (dim.from <= 0) len else dim.from.coerceIn(1, n)
     val to = dim.to.coerceIn(1, from)
     val twoScores = st.dims.count { it.mode == DiveMode.SCORE } == 2
     FlowRow(verticalArrangement = Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically) {
@@ -464,7 +522,8 @@ private fun SlotsEditor(st: DeepDiveState, vm: DeepDiveViewModel, d: Int) {
     val current = if (editingHere) dim.slots.getOrNull(st.editing) else null
     when {
         dim.slots.isEmpty() || (editingHere && st.editing == dim.slots.size) -> Text(
-            "Tap a checker on the board: yours or your opponent's.",
+            "Tap a checker on the board: yours or your opponent's. Tap the stack again to move more of its checkers together " +
+                "(each tap one more; after all of them, back to one).",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.clickable { vm.addSlot(d) },
         )
@@ -486,15 +545,15 @@ private fun SlotsEditor(st: DeepDiveState, vm: DeepDiveViewModel, d: Int) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Results(st: DeepDiveState, vm: DeepDiveViewModel) {
+private fun Results(st: DeepDiveState, vm: DeepDiveViewModel, chartCapture: com.boldblot.backgammonplyground.ui.review.BoardCapture, gridCapture: com.boldblot.backgammonplyground.ui.review.BoardCapture) {
     val unit = LocalErrorUnit.current
     val n = st.versions.size
-    val done = st.losses.count { row -> row.withIndex().none { (k, l) -> st.tracked[k] != null && l == Loss.Pending } }
     Row(verticalAlignment = Alignment.CenterVertically) {
         val legal = st.losses.count { it.getOrNull(0) != Loss.Illegal }
-        val best = st.versions.indices.count { st.firstBest(it) }
+        val best = st.versions.indices.count { st.focusBest(it) }
         Text(
-            if (st.running) "Analyzing: $done of $n" else "${st.firstText} is best in $best of $legal versions" + if (legal < n) " (not legal in ${n - legal})" else "",
+            if (st.running) "Analyzing${st.passLabel?.let { " ($it pass)" } ?: ""}: ${minOf(st.passDone + 1, st.passDone + st.passLeft)} of ${st.passDone + st.passLeft}"
+            else "${st.focusText} is best in $best of $legal versions" + if (legal < n) " (not legal in ${n - legal})" else "",
             style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
         )
         if (st.running) TextButton(onClick = vm::stop) { Text("Stop") } else TextButton(onClick = vm::reset) { Text("Change") }
@@ -515,8 +574,12 @@ private fun Results(st: DeepDiveState, vm: DeepDiveViewModel) {
             }
         }
     }
-    if (st.ranked) RankedBars(st, vm, unit) else LossChart(st, vm::select, unit)
-    if (sec != null) BestGrid(st, vm::select)
+    ViewChips(st, vm)
+    val bg = MaterialTheme.colorScheme.surface
+    Column(Modifier.then(chartCapture.modifier).background(bg)) {
+        if (st.ranked) RankedBars(st, vm, unit) else LossChart(st, vm::select, unit)
+    }
+    if (sec != null) Column(Modifier.then(gridCapture.modifier).background(bg)) { BestGrid(st, vm::select) }
     if (!st.ranked) {
         HorizontalDivider()
         for (i in st.row.filterNotNull()) {
@@ -573,14 +636,50 @@ private fun VersionDetails(st: DeepDiveState, vm: DeepDiveViewModel, i: Int, uni
                     }
                 }
             }
+            /** Win / gammon / backgammon for each side under a play's line (checker play). */
+            @Composable
+            fun chances(probs: List<Float>?) {
+                if (probs == null || probs.size < 5) return
+                val w = probs[0]; val wg = probs[1]; val wb = probs[2]; val lg = probs[3]; val lb = probs[4]
+                Text(
+                    "      You ${pctText(w.toDouble())} / ${pctText(wg.toDouble())} / ${pctText(wb.toDouble())} · Opp ${pctText((1 - w).toDouble())} / ${pctText(lg.toDouble())} / ${pctText(lb.toDouble())}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                )
+            }
             val best = st.bestText(i)
+            val checkerA = st.results.getOrNull(i)?.analysis?.checker
+            fun probsOf(m: com.boldblot.backgammonplyground.core.Move?): List<Float>? {
+                val c = checkerA ?: return null
+                val target = m?.let { runCatching { v.position.board.applyMove(Player.HUMAN, it) }.getOrNull() } ?: return c.candidates.firstOrNull()?.probs
+                return c.candidates.firstOrNull { runCatching { v.position.board.applyMove(Player.HUMAN, it.move) }.getOrNull() == target }?.probs
+            }
             if (best.isEmpty()) Text("Not analyzed yet", style = MaterialTheme.typography.bodySmall)
-            else line(null, "Best: $best", st.equityOf(i, -1), null)
+            else { line(null, "Best: $best", st.equityOf(i, -1), null); chances(probsOf(null)) }
             st.tracked.forEachIndexed { k, t ->
-                if (t != null) line(st.colorOf(k), st.text(t), st.equityOf(i, k), st.losses.getOrNull(i)?.getOrNull(k), k)
+                if (t != null) {
+                    line(st.colorOf(k), st.text(t), st.equityOf(i, k), st.losses.getOrNull(i)?.getOrNull(k), k)
+                    if (t is Tracked.Play) chances(probsOf(t.move))
+                }
             }
             st.results.getOrNull(i)?.analysis?.cube?.let { CubeRows(st, it, v) }
+            val app = vm.app
+            var saving by remember { mutableStateOf(false) }
+            var sharing by remember { mutableStateOf(false) }
+            if (saving) com.boldblot.backgammonplyground.ui.positions.SaveToPositionsDialog(
+                app, v.position, "Deep dive", null, null,
+                // A comparison of the followed plays only is not a full analysis: the saved position is analyzed afresh.
+                analysis = st.results.getOrNull(i)?.analysis?.takeIf { !it.label.contains("followed plays only") },
+            ) { saving = false }
+            // The board shows this version (it is the one selected): its picture for Share.
+            val capture = LocalDiveCapture.current
             Row {
+                TextButton(onClick = { saving = true }) { Text("Save") }
+                Box {
+                    TextButton(onClick = { sharing = true }) { Text("Share") }
+                    DropdownMenu(sharing, onDismissRequest = { sharing = false }) {
+                        if (capture != null) com.boldblot.backgammonplyground.ui.review.SharePositionItems(v.position, st.results.getOrNull(i)?.analysis, null, null, capture) { sharing = false }
+                    }
+                }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { vm.reanalyzeVersion(i) }, enabled = !st.running) { Text("Analyze again") }
                 TextButton(onClick = { vm.openInAnalysis(i) }) { Text("Open in analysis") }
@@ -644,6 +743,65 @@ private fun CubeRows(st: DeepDiveState, e: CubeEval, v: com.boldblot.backgammonp
     }
 }
 
+/**
+ * Above the chart: which followed decision the board's numbers, the red band and "best in" are about; losses or equities;
+ * what the grid's squares show; beavers for unlimited cube decisions.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ViewChips(st: DeepDiveState, vm: DeepDiveViewModel) {
+    val ks = st.tracked.indices.filter { st.tracked[it] != null }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        if (ks.size > 1) {
+            Text("Error of ", style = MaterialTheme.typography.labelMedium)
+            for (k in ks) FilterChip(
+                selected = st.focusSlot == k, onClick = { vm.setFocus(k) },
+                leadingIcon = { Box(Modifier.size(10.dp).background(st.colorOf(k), CircleShape)) },
+                label = { Text(st.text(st.tracked[k]!!), style = MaterialTheme.typography.labelSmall.copy(fontFamily = if (st.tracked[k] is Tracked.Play) FontFamily.Monospace else FontFamily.Default), maxLines = 1) },
+            )
+        }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        FilterChip(selected = !st.absolute, onClick = { vm.setAbsolute(false) }, label = { Text("Loss to best") })
+        FilterChip(selected = st.absolute, onClick = { vm.setAbsolute(true) }, label = { Text("Equity") })
+        if (st.secondary != null && st.base.isChecker) for (m in GridMode.entries) FilterChip(
+            selected = st.gridMode == m, onClick = { vm.setGridMode(m) },
+            label = { Text(if (m == GridMode.CLOSE) "Within ${String.format(java.util.Locale.US, "%.3f", st.closeWithin).removePrefix("0")}" else m.label) },
+        )
+        if (!st.base.isChecker && st.versions.any { it.position.setup.matchLength == 0 }) FilterChip(
+            selected = st.beavers, onClick = { vm.setBeavers(!st.beavers) }, label = { Text("Beavers (unlimited)") },
+        )
+    }
+}
+
+/** A change's axis title: "You" / "Opp" for a score, the checkers' letters (A, B…) and whose, "Cube". */
+private fun axisTitle(st: DeepDiveState, d: Int): String {
+    val dim = st.dims.getOrNull(d) ?: return ""
+    return when (dim.mode) {
+        DiveMode.SCORE -> if (dim.scorePlayer == Player.HUMAN) "You" else "Opp"
+        DiveMode.CUBE -> "Cube"
+        DiveMode.CHECKER, DiveMode.CHECKERS -> {
+            val before = st.dims.take(d).filter { it.checkers }.sumOf { it.slots.size }
+            val letters = dim.slots.indices.joinToString("+") { "ABCDEFGH"[before + it].toString() }
+            val who = dim.slots.map { it.player }.distinct().singleOrNull()?.let { if (it == Player.HUMAN) " (you)" else " (opp)" } ?: ""
+            "Checkers $letters$who"
+        }
+    }
+}
+
+/** An axis label as shown: a score gets "You" / "Opp" in front ("Opp 5a"), checkers their letter ("A 13"). */
+private fun axisLabel(st: DeepDiveState, d: Int, label: String): String {
+    val dim = st.dims.getOrNull(d) ?: return label
+    return when {
+        dim.mode == DiveMode.SCORE && label != "$" -> (if (dim.scorePlayer == Player.HUMAN) "You " else "Opp ") + label
+        dim.checkers && dim.slots.size == 1 -> {
+            val before = st.dims.take(d).filter { it.checkers }.sumOf { it.slots.size }
+            "${"ABCDEFGH"[before]} $label"
+        }
+        else -> label
+    }
+}
+
 /** A step for the loss axis: 0.01 up to 0.1, 0.05 above. */
 private fun axisMax(max: Float): Float {
     val step = if (max > 0.1f) 0.05f else 0.01f
@@ -659,18 +817,31 @@ private fun axisMax(max: Float): Float {
 private fun LossChart(st: DeepDiveState, onSelect: (Int) -> Unit, unit: ErrorUnit) {
     val row = st.row
     val n = row.size
-    val axis = st.axes.getOrNull(st.primary).orEmpty()
+    val axis = st.axes.getOrNull(st.primary).orEmpty().map { axisLabel(st, st.primary, it) }
     val measurer = rememberTextMeasurer()
     val ink = MaterialTheme.colorScheme.onSurface
     val faint = MaterialTheme.colorScheme.outlineVariant
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val accent = MaterialTheme.colorScheme.primary
     val ks = st.tracked.indices.filter { st.tracked[it] != null }
+    val abs = st.absolute
     fun loss(j: Int, k: Int): Loss? = row[j]?.let { st.losses.getOrNull(it)?.getOrNull(k) }
-    val values = ks.flatMap { k -> (0 until n).mapNotNull { j -> (loss(j, k) as? Loss.Value)?.v } }
-    val yMax = axisMax(values.maxOrNull() ?: 0f)
+    // The value drawn: the loss (0 at the top), or the equity (highest at the top).
+    fun value(j: Int, k: Int): Float? = if (abs) row[j]?.let { st.equityOf(it, k) }?.takeIf { loss(j, k) is Loss.Value } else (loss(j, k) as? Loss.Value)?.v
+    val values = ks.flatMap { k -> (0 until n).mapNotNull { j -> value(j, k) } }
+    val yMax = if (abs) (values.maxOrNull() ?: 0f) else axisMax(values.maxOrNull() ?: 0f)
+    val yMin = if (abs) (values.minOrNull() ?: 0f).let { if (it >= yMax) it - 0.01f else it } else 0f
     val selJ = row.indexOf(st.selected)
-    Text(if (ks.size == 1) "Loss of ${st.firstText}" else "Loss of each play, in its colour", style = MaterialTheme.typography.labelMedium, color = muted)
+    val single = ks.size == 1
+    Text(
+        when {
+            abs && single -> "Equity of ${st.firstText}"
+            abs -> "Equity of each play, in its colour"
+            single -> "Loss of ${st.firstText}"
+            else -> "Loss of each play, in its colour"
+        } + " · along: ${axisTitle(st, st.primary)}",
+        style = MaterialTheme.typography.labelMedium, color = muted,
+    )
     Canvas(
         Modifier.fillMaxWidth().height(208.dp).pointerInput(row) {
             detectTapGestures { pos ->
@@ -686,16 +857,17 @@ private fun LossChart(st: DeepDiveState, onSelect: (Int) -> Unit, unit: ErrorUni
         val top = 18.dp.toPx(); val bottom = size.height - 32.dp.toPx()
         val step = if (n > 1) (right - left) / (n - 1) else 0f
         fun x(j: Int) = left + j * step
-        fun y(v: Float) = top + (v.coerceAtMost(yMax) / yMax) * (bottom - top)
+        fun y(v: Float) = if (abs) top + ((yMax - v) / (yMax - yMin)).coerceIn(0f, 1f) * (bottom - top)
+            else top + (v.coerceAtMost(yMax) / yMax) * (bottom - top)
         val small = TextStyle(color = muted, fontSize = 10.sp)
         for (g in 0..2) {
-            val v = yMax * g / 2
-            drawLine(if (g == 0) muted else faint, Offset(left, y(v)), Offset(right, y(v)), strokeWidth = 1f)
-            val label = measurer.measure(if (g == 0) "0" else err(-v, unit), small)
+            val v = if (abs) yMax - (yMax - yMin) * g / 2 else yMax * g / 2
+            drawLine(if (g == 0 && !abs) muted else faint, Offset(left, y(v)), Offset(right, y(v)), strokeWidth = 1f)
+            val label = measurer.measure(if (abs) eq(v) else if (g == 0) "0" else err(-v, unit), small)
             drawText(label, topLeft = Offset(left - label.size.width - 12.dp.toPx(), y(v) - label.size.height / 2))
         }
         // One decision: a red band where it is not best.
-        if (ks.size == 1) {
+        if (single) {
             var j = 0
             while (j < n) {
                 val l = loss(j, ks[0])
@@ -711,27 +883,28 @@ private fun LossChart(st: DeepDiveState, onSelect: (Int) -> Unit, unit: ErrorUni
         }
         if (selJ >= 0) drawLine(muted.copy(alpha = 0.6f), Offset(x(selJ), top), Offset(x(selJ), bottom), strokeWidth = 1.5f)
         for ((slot, k) in ks.withIndex()) {
-            val c = if (ks.size == 1) ink.copy(alpha = 0.8f) else st.colorOf(k)
+            val c = if (single) ink.copy(alpha = 0.8f) else st.colorOf(k)
             for (j in 0 until n - 1) {
-                val a = (loss(j, k) as? Loss.Value)?.v ?: continue
-                val b = (loss(j + 1, k) as? Loss.Value)?.v ?: continue
+                val a = value(j, k) ?: continue
+                val b = value(j + 1, k) ?: continue
                 drawLine(c, Offset(x(j), y(a)), Offset(x(j + 1), y(b)), strokeWidth = 2.dp.toPx())
             }
             for (j in 0 until n) {
                 when (val l = loss(j, k)) {
                     Loss.Illegal -> {
-                        val t = measurer.measure("[!]", TextStyle(color = if (ks.size == 1) ErrorRed else st.colorOf(k), fontSize = 11.sp, fontWeight = FontWeight.Bold))
+                        val t = measurer.measure("[!]", TextStyle(color = if (single) ErrorRed else st.colorOf(k), fontSize = 11.sp, fontWeight = FontWeight.Bold))
                         drawText(t, topLeft = Offset(x(j) - t.size.width / 2, top + 2.dp.toPx() + slot * 13.dp.toPx()))
                     }
                     is Loss.Value -> {
+                        val yy = y(value(j, k) ?: continue)
                         val r = (if (row[j] == st.selected) 5f else 3.5f).dp.toPx()
-                        drawCircle(if (ks.size == 1) fillOf(l) else st.colorOf(k), r, Offset(x(j), y(l.v)))
+                        drawCircle(if (single) fillOf(l) else st.colorOf(k), r, Offset(x(j), yy))
                         // [•]: this play was searched less deeply than the best there (outside the search's range).
                         if (row[j]?.let { st.shallow(it, k) } == true) {
-                            val br = measurer.measure("[   ]", TextStyle(color = if (ks.size == 1) ink else st.colorOf(k), fontSize = 11.sp, fontWeight = FontWeight.Bold))
-                            drawText(br, topLeft = Offset(x(j) - br.size.width / 2, y(l.v) - br.size.height / 2))
+                            val br = measurer.measure("[   ]", TextStyle(color = if (single) ink else st.colorOf(k), fontSize = 11.sp, fontWeight = FontWeight.Bold))
+                            drawText(br, topLeft = Offset(x(j) - br.size.width / 2, yy - br.size.height / 2))
                         }
-                        if (row[j] == st.selected) drawCircle(accent, r + 2.dp.toPx(), Offset(x(j), y(l.v)), style = Stroke(width = 1.5f.dp.toPx()))
+                        if (row[j] == st.selected) drawCircle(accent, r + 2.dp.toPx(), Offset(x(j), yy), style = Stroke(width = 1.5f.dp.toPx()))
                     }
                     else -> {}
                 }
@@ -754,22 +927,29 @@ private fun LossChart(st: DeepDiveState, onSelect: (Int) -> Unit, unit: ErrorUni
 @Composable
 private fun BestGrid(st: DeepDiveState, onSelect: (Int) -> Unit) {
     val sec = st.secondary ?: return
-    val cols = st.axes[st.primary]
-    val rows = st.axes[sec]
+    val cols = st.axes[st.primary].map { axisLabel(st, st.primary, it) }
+    val rows = st.axes[sec].map { axisLabel(st, sec, it) }
     val at = HashMap<Pair<Int, Int>, Int>()
     st.versions.forEachIndexed { i, v -> at[v.coords[st.primary] to v.coords[sec]] = i }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Text("Which followed play is best (grey: none of them)", style = MaterialTheme.typography.labelMedium, color = muted)
+    val cube = !st.base.isChecker
+    Text(
+        if (cube) "The best cube action (the doubler's view)" else "Which followed play is best (grey: none of them)",
+        style = MaterialTheme.typography.labelMedium, color = muted,
+    )
+    // The axes named: across, then down.
+    Text("Across: ${axisTitle(st, st.primary)} · down: ${axisTitle(st, sec)}", style = MaterialTheme.typography.labelSmall, color = muted)
     // The whole grid fits the panel: the cells share the width left by the row labels.
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val labelW = 64.dp
         val cell = ((maxWidth - labelW - 2.dp * cols.size) / cols.size).coerceIn(12.dp, 44.dp)
+        val measurer = rememberTextMeasurer()
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
                 Spacer(Modifier.width(labelW))
                 for (c in cols) Text(
                     c.replace(" ", "\n"), style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 10.sp), color = muted,
-                    maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(cell),
+                    maxLines = 3, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(cell),
                 )
             }
             rows.forEachIndexed { r, label ->
@@ -777,22 +957,48 @@ private fun BestGrid(st: DeepDiveState, onSelect: (Int) -> Unit) {
                     Text(label, style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1, modifier = Modifier.width(labelW))
                     cols.indices.forEach { c ->
                         val i = at[c to r]
-                        val fill = if (i == null) Color.Transparent else {
-                            val ls = st.losses.getOrNull(i).orEmpty()
-                            val k = ls.indices.firstOrNull { st.tracked[it] != null && (ls[it] as? Loss.Value)?.best == true }
-                            when {
-                                k != null -> st.colorOf(k)
-                                ls.indices.any { st.tracked[it] != null && ls[it] == Loss.Pending } -> MaterialTheme.colorScheme.surfaceVariant
-                                else -> GreyFill
+                        val pending = i != null && st.losses.getOrNull(i).orEmpty().let { ls -> ls.indices.any { st.tracked[it] != null && ls[it] == Loss.Pending } }
+                        val fill = when {
+                            i == null -> Color.Transparent
+                            // Cube decisions: the best action's own colour (four of them, five with beavers).
+                            cube -> st.cubeBestOf(i)?.let { cubeBestColor(it) } ?: if (pending) MaterialTheme.colorScheme.surfaceVariant else GreyFill
+                            else -> {
+                                val ls = st.losses.getOrNull(i).orEmpty()
+                                val k = ls.indices.firstOrNull { st.tracked[it] != null && (ls[it] as? Loss.Value)?.best == true }
+                                when {
+                                    k != null -> st.colorOf(k)
+                                    pending -> MaterialTheme.colorScheme.surfaceVariant
+                                    else -> GreyFill
+                                }
                             }
+                        }
+                        // What the square says: the best play's lead over the next ("+.034"), or how many plays are close.
+                        val text = if (i == null || cube) null else when (st.gridMode) {
+                            GridMode.COLOUR -> null
+                            GridMode.LEAD -> st.leadOf(i)?.let { "+" + String.format(java.util.Locale.US, "%.3f", it).removePrefix("0") }
+                            GridMode.CLOSE -> st.closeOf(i)?.toString()
                         }
                         Box(
                             Modifier.size(width = cell, height = 24.dp).background(fill, RoundedCornerShape(4.dp))
                                 .then(if (i == st.selected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(4.dp)) else Modifier)
                                 .then(if (i != null) Modifier.clickable { onSelect(i) } else Modifier),
-                        )
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (text != null) Text(text, color = Color.White, fontSize = if (cell < 30.dp) 7.sp else 9.sp, maxLines = 1, fontFamily = FontFamily.Monospace)
+                        }
                     }
                 }
+            }
+        }
+    }
+    if (cube) {
+        // The colours' key.
+        val shown = st.versions.indices.mapNotNull { st.cubeBestOf(it) }.toSet()
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (b in DeepDive.CubeBest.entries) if (b in shown || b != DeepDive.CubeBest.DOUBLE_BEAVER) Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).background(cubeBestColor(b), RoundedCornerShape(2.dp)))
+                Spacer(Modifier.width(4.dp))
+                Text(b.label, style = MaterialTheme.typography.labelSmall)
             }
         }
     }

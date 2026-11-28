@@ -61,6 +61,9 @@ fun QuizStatsBody(app: PlyGroundApp, onOpenFolder: (Long) -> Unit, onOpenLabel: 
     var period by remember { mutableStateOf(Period.MONTH) }
     var report by remember { mutableStateOf<QuizStatsReport?>(null) }
     var empty by remember { mutableStateOf(false) }
+    // The answers of the period, oldest first, for the rolling average.
+    var answers by remember { mutableStateOf<List<QuizAnswer>>(emptyList()) }
+    var window by remember { mutableStateOf(10) }
     LaunchedEffect(period) {
         val all = app.positions.quizAnswers().map {
             QuizAnswer(it.at, it.positionId, runCatching { QuizAnswer.Verdict.valueOf(it.verdict) }.getOrDefault(QuizAnswer.Verdict.NEUTRAL), it.error, it.cube, it.match)
@@ -71,6 +74,7 @@ fun QuizStatsBody(app: PlyGroundApp, onOpenFolder: (Long) -> Unit, onOpenLabel: 
         val folders = links.map { it.positionId to it.name }
         val labels = app.positions.positions(null).map { it.id to it.labels }
         val r = QuizStats.report(all, folders, since, folderIds = links.associate { it.name to it.categoryId }, labels = labels)
+        answers = all.filter { it.at >= since }.sortedBy { it.at }
         report = r
     }
     run {
@@ -109,6 +113,19 @@ fun QuizStatsBody(app: PlyGroundApp, onOpenFolder: (Long) -> Unit, onOpenLabel: 
                     valueFormat = { fmt(it, 0) + "%" },
                 )
             }
+            // The rolling average: right per cent over the last 5 / 10 / 20 / 50 answers, at each answer.
+            if (answers.size >= 5) {
+                Text("Rolling average", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 10.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(5, 10, 20, 50).forEach { n -> FilterChip(selected = window == n, onClick = { window = n }, label = { Text("Last $n") }) }
+                }
+                val rolling = QuizStats.rolling(answers, window).takeLast(200)
+                if (rolling.size >= 2) LineChart(
+                    values = rolling.map { it.second * 100 },
+                    labels = rolling.map { (i, _) -> "Answer ${i + 1} · " + dayFmt.format(Date(answers[i].at)) },
+                    valueFormat = { fmt(it, 0) + "%" },
+                ) else Text("Needs more than $window answers in this period.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (points.isNotEmpty()) {
                 Text("Answers per day", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 10.dp))
                 val shown = points.takeLast(14)
@@ -116,6 +133,7 @@ fun QuizStatsBody(app: PlyGroundApp, onOpenFolder: (Long) -> Unit, onOpenLabel: 
                     groups = shown.map { dayFmt.format(Date(LocalDate.ofEpochDay(it.day).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())) },
                     series = listOf("Answers" to shown.map { it.tally.answered.toDouble() }),
                     valueFormat = { fmt(it, 0) },
+                    verticalLabels = true,
                 )
             }
             if (r.folders.isNotEmpty()) {

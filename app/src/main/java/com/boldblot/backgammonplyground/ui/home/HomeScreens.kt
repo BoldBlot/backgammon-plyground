@@ -1049,6 +1049,26 @@ private fun DeepDiveSettings(s: Settings, update: (f: (Settings) -> Settings) ->
         "After a run, the best plays of the versions that no colour slot follows go into the free slots (most often best " +
             "first) and are analyzed where needed. Off: they are listed under the legend as \"Best elsewhere\"; a tap follows one.",
     )
+    Toggle("Step up: 1-, 2-, 3-, 4-ply", s.deepDiveStaggered) { v -> update { it.copy(deepDiveStaggered = v) } }
+    Note(
+        "Off: every version is analyzed at the analysis level, one after another. On: every version at 1-ply first, then at 2-, " +
+            "3- and 4-ply up to that level, so the whole chart is there early and sharpens with each pass.",
+    )
+    Toggle("Compare only the followed plays", s.deepDiveCompare) { v -> update { it.copy(deepDiveCompare = v) } }
+    if (s.deepDiveCompare) {
+        Text("Deepest level: ${s.deepDiveCompareMax}-ply", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+        Slider(value = s.deepDiveCompareMax.toFloat(), valueRange = 1f..4f, steps = 2, onValueChange = { v -> update { it.copy(deepDiveCompareMax = Math.round(v).coerceIn(1, 4)) } })
+        Text("Not deepened once it loses ${"%.3f".format(java.util.Locale.US, s.deepDiveCompareCut)}", style = MaterialTheme.typography.bodyMedium)
+        Slider(value = s.deepDiveCompareCut, valueRange = 0.01f..0.3f, steps = 28, onValueChange = { v -> update { it.copy(deepDiveCompareCut = (Math.round(v * 100) / 100f).coerceIn(0.01f, 0.3f)) } })
+    }
+    Note(
+        "Checker play: no other plays are searched. The followed plays are valued at 1-ply, then one ply deeper at a time up to " +
+            "the deepest level; a play that loses more than this to the best followed play stops there (its depth is shown). " +
+            "Much faster; the best play overall may be one you do not follow.",
+    )
+    Text("Close plays: within ${"%.3f".format(java.util.Locale.US, s.deepDiveClose)}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+    Slider(value = s.deepDiveClose, valueRange = 0.005f..0.1f, steps = 18, onValueChange = { v -> update { it.copy(deepDiveClose = (Math.round(v * 200) / 200f).coerceIn(0.005f, 0.1f)) } })
+    Note("The grid of two changes can show, in each square, how many plays are within this of the best.")
 }
 
 /** The pages of Settings, each opened from the Settings list. */
@@ -1679,8 +1699,10 @@ private fun AnalysisSettings(s: Settings, update: (f: (Settings) -> Settings) ->
     Text("Unlimited games", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
     Text("Checker play depth", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
     CheckerDepthPicker(s.checkerDepth, false) { d -> update { it.copy(checkerPlies = d.plies, moveFilter = d.filter) } }
+    DepthEstimateBox(s, s.checkerDepth, cube = false, match = false, onSpeedTest)
     Text("Cube decision depth", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
     CubeDepthPicker(s.cubeDepth, false) { d -> update { it.copy(cubePlies = d.plies, cubeFast = d.filter == MoveFilter.FAST) } }
+    DepthEstimateBox(s, s.cubeDepth, cube = true, match = false, onSpeedTest)
     Note(
         "XG's ply numbering: 1-ply is the network alone, each further ply looks one roll deeper. Deeper is " +
             "stronger but slower; the speed test times each depth on this phone and recommends one.",
@@ -1689,8 +1711,10 @@ private fun AnalysisSettings(s: Settings, update: (f: (Settings) -> Settings) ->
     val games = s.analysisEngine == EngineKind.PURETD
     Text("Checker play depth", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
     CheckerDepthPicker(s.checkerDepth(true), games) { d -> update { it.copy(matchChecker = d.code) } }
+    DepthEstimateBox(s, s.checkerDepth(true), cube = false, match = true, onSpeedTest)
     Text("Cube decision depth", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
     CubeDepthPicker(s.cubeDepth(true), games) { d -> update { it.copy(matchCube = d.code) } }
+    DepthEstimateBox(s, s.cubeDepth(true), cube = true, match = true, onSpeedTest)
     if (games) Note(GAME_SEARCH_NOTE)
     Toggle("Played-out games only for close decisions", s.gamesOnErrorsOnly) { v -> update { it.copy(gamesOnErrorsOnly = v) } }
     if (s.gamesOnErrorsOnly) {
@@ -1708,6 +1732,11 @@ private fun AnalysisSettings(s: Settings, update: (f: (Settings) -> Settings) ->
             "for the checker plays where the plies before them leave the second play within this equity of the best. " +
             "The other decisions stay at 3-ply, and their analysis says so. Off: for every decision, which takes " +
             "far longer. An analysis of one position always plays them out.",
+    )
+    Toggle("Background T-Roller: games on a tap", s.backgroundGatesOnly) { v -> update { it.copy(backgroundGatesOnly = v) } }
+    Note(
+        "The background analysis of a match with T-Roller stops at its gate, before the played-out games: checker plays keep " +
+            "their 4-ply values, cube decisions their 3-ply ones. In the review, Play out on a decision plays its games.",
     )
     Toggle("± beside cube decisions from played-out games", s.showCubeSpread) { v -> update { it.copy(showCubeSpread = v) } }
     Note("Tap the ± for the standard error of the games: a decision closer than that is a toss-up.")
@@ -1906,6 +1935,13 @@ private fun GpuGamesSettings(s: Settings, update: (f: (Settings) -> Settings) ->
     Toggle("Use the GPU for T-Roller games", s.gpuGames && setting != null, enabled = setting != null) { v -> update { it.copy(gpuGames = v) } }
     Note("Off, or without a passing check: the processor plays the games (same values, slower on phones where the GPU helps).")
     if (s.gpuGames && setting != null) {
+        Text("GPU load limit: ${s.gpuLoad}%", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+        Slider(
+            value = s.gpuLoad.toFloat(), valueRange = 30f..100f, steps = 13,
+            onValueChange = { v -> update { it.copy(gpuLoad = (Math.round(v / 5) * 5).coerceIn(30, 100)) } },
+            onValueChangeFinished = { com.boldblot.backgammonplyground.AppLog.i("Setting: GPU load limit ${s.gpuLoad}%") },
+        )
+        Note("Below 100%, the GPU pauses after each step of the games, so the screen does not stutter while it works. The games take longer in proportion.")
         Toggle("During a game, give the GPU to the background analysis", s.gpuBackground) { v ->
             com.boldblot.backgammonplyground.AppLog.i("Setting: GPU to the background analysis during a game = $v")
             update { it.copy(gpuBackground = v) }
@@ -2261,6 +2297,38 @@ fun AboutScreen(
                     "typeface, copyright The Archivo Project Authors, under the SIL Open Font License 1.1 (included " +
                     "in the app as licenses/archivo-OFL.txt).",
                 style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+/**
+ * Beside a depth picker: the time of one analysis at [depth] on this phone (best to worst reference position) from the speed
+ * test, or a tap to run it; and the average gap to the top search (T-Roller 288) on the real-match benchmark, in mEq.
+ */
+@Composable
+private fun DepthEstimateBox(s: Settings, depth: com.boldblot.backgammonplyground.core.Depth, cube: Boolean, match: Boolean, onSpeedTest: () -> Unit) {
+    val t = estimateTime(s, depth, cube, match)
+    val gap = com.boldblot.backgammonplyground.core.DepthAccuracy.gap(depth, cube)
+    androidx.compose.material3.Surface(
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).then(if (t == null) Modifier.clickable(onClick = onSpeedTest) else Modifier),
+    ) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+            Text(
+                when {
+                    t != null -> (if (t.estimated) "≈ " else "") + "${formatMs(t.bestMs)} – ${formatMs(t.worstMs)} per analysis on this phone" +
+                        if (t.estimated) " (estimated from the speed test)" else ""
+                    s.speedTestTimes.isBlank() -> "Time per analysis: tap to run the speed test"
+                    else -> "Time per analysis: not timed by the speed test"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (t == null && s.speedTestTimes.isBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            )
+            if (gap != null) Text(
+                if (gap.mEq < 0.005) "The top search (benchmark of real-match positions)"
+                else (if (gap.estimated) "≈ " else "") + "+%.2f mEq per decision against the top search (T-Roller 288) on hard real-match positions".format(java.util.Locale.US, gap.mEq),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

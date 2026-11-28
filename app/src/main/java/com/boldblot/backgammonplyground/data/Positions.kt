@@ -363,9 +363,16 @@ class PositionsRepository(db: AppDatabase) {
     }
 
     /** Keeps a quiz answer for the quiz statistics. */
-    suspend fun recordAnswer(id: Long, verdict: QuizVerdict, error: Float, cube: Boolean, match: Boolean, at: Long = System.currentTimeMillis()) {
-        dao.insertAnswer(QuizAnswerEntity(at = at, positionId = id, verdict = verdict.name, error = error, cube = cube, match = match))
+    suspend fun recordAnswer(
+        id: Long, verdict: QuizVerdict, error: Float, cube: Boolean, match: Boolean, at: Long = System.currentTimeMillis(),
+        answer: com.boldblot.backgammonplyground.core.MyAnswer? = null,
+    ) {
+        dao.insertAnswer(QuizAnswerEntity(at = at, positionId = id, verdict = verdict.name, error = error, cube = cube, match = match, answer = answer?.let { AppJson.encodeToString(it) }))
     }
+
+    /** The quiz answers kept for position [id], oldest first, each with the answer when it was recorded (0.9.27 on). */
+    suspend fun answersOf(id: Long): List<Pair<QuizAnswerEntity, com.boldblot.backgammonplyground.core.MyAnswer?>> =
+        dao.quizAnswersOf(id).map { e -> e to e.answer?.let { runCatching { AppJson.decodeFromString<com.boldblot.backgammonplyground.core.MyAnswer>(it) }.getOrNull() } }
 
     suspend fun quizAnswers(): List<QuizAnswerEntity> = dao.quizAnswers()
 

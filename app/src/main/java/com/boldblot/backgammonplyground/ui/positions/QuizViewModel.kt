@@ -606,10 +606,10 @@ class QuizViewModel(
                     )
                 }
                 counted?.let { latest[sp.id] = it }
-                if (counted != null) app.positions.recordAnswer(sp.id, result.verdict, result.error / factor, cube = p.dice == null, match = p.setup.matchLength > 0)
+                if (counted != null) app.positions.recordAnswer(sp.id, result.verdict, result.error / factor, cube = p.dice == null, match = p.setup.matchLength > 0, answer = given)
                 // A game quiz's answers count in the statistics like any quiz's (its positions are not in My positions, so
                 // they carry no counts, folders or labels), unless it is a quiz for a friend.
-                else if (game != null && !game.friend) app.positions.recordAnswer(sp.id, result.verdict, result.error / factor, cube = p.dice == null, match = p.setup.matchLength > 0)
+                else if (game != null && !game.friend) app.positions.recordAnswer(sp.id, result.verdict, result.error / factor, cube = p.dice == null, match = p.setup.matchLength > 0, answer = given)
                 // A set keeps the last answer to each of its positions (shown in its list), never in the statistics.
                 if (set != null && !set.friend) {
                     app.sets.setLast(sp.id, result.verdict, given)
@@ -849,6 +849,7 @@ class QuizViewModel(
      */
     fun deepenCandidate(i: Int) {
         val st = _state.value
+        st.viewing?.let { deepenPast(it, i); return }
         val old = st.result ?: return
         val sp = st.current ?: return
         val ch = old.analysis.checker ?: return
@@ -921,6 +922,38 @@ class QuizViewModel(
         cardToken++
         _state.update { it.copy(queue = rest, result = null, finished = rest.isEmpty(), history = it.history + QuizCard(cur, r), viewing = null, reanalyzing = false, slow = false) }
         if (rest.isNotEmpty()) show()
+    }
+
+    /** A long press on a play of an answered card browsed back to: that play searched to full depth (the verdict stays). */
+    private fun deepenPast(at: Int, i: Int) {
+        val st = _state.value
+        val card = st.history.getOrNull(at) ?: return
+        val ch = card.result.analysis.checker ?: return
+        val c = ch.candidates.getOrNull(i) ?: return
+        val p = card.position.position
+        val dice = p.dice ?: return
+        if (st.reanalyzing) return
+        if (c.plies == ch.candidates.first().plies) { _state.update { it.copy(message = "That play is already searched to full depth.") }; return }
+        _state.update { it.copy(reanalyzing = true, message = null) }
+        viewModelScope.launch {
+            try {
+                AppLog.i("Quiz: deepening a play of answered card ${card.position.id} (${p.xgid})")
+                val new = deepenMove(app, null, p.board, Player.HUMAN, p.ctx(), dice, ch, c.move, st.settings.cubeDepth(p.setup.matchLength > 0).code)
+                val a = card.result.analysis.copy(checker = new)
+                if (!detached && !card.result.deleted && card.result.removed == null) app.positions.setAnalysis(card.position.id, a)
+                if (set != null) app.sets.setAnalysis(card.position.id, a)
+                _state.update { s ->
+                    s.copy(
+                        history = s.history.toMutableList().also { l -> if (at < l.size) l[at] = card.copy(result = card.result.copy(analysis = a)) },
+                        reanalyzing = false, message = "Play searched to full depth.",
+                    )
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                AppLog.error("Quiz: deepening a play of an answered card failed", e)
+                _state.update { it.copy(reanalyzing = false, message = "Analysis failed: ${e.message}") }
+            }
+        }
     }
 
     /** The arrow back: the card answered before the one shown (view only). */

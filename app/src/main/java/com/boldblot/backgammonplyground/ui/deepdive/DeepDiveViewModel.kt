@@ -27,6 +27,7 @@ import com.boldblot.backgammonplyground.ui.components.bestCubeLabel
 import com.boldblot.backgammonplyground.ui.components.describeAction
 import com.boldblot.backgammonplyground.ui.positions.positionAnalysis
 import com.boldblot.backgammonplyground.ui.positions.deepenPlays
+import com.boldblot.backgammonplyground.ui.positions.comparePlays
 import com.boldblot.backgammonplyground.ui.positions.searchedDeeply
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -138,9 +139,14 @@ data class VersionResult(
     /** How many times each followed play was searched for this version (a play still shallow is tried again, [MAX_TRIES] at most). */
     val tries: Map<Tracked, Int> = emptyMap(),
     val failed: Boolean = false,
+    /** The step-up pass it was made in ([FINAL]: at the analysis level). */
+    val stage: Int = FINAL,
 ) {
-    companion object { const val MAX_TRIES = 2 }
+    companion object { const val MAX_TRIES = 2; const val FINAL = Int.MAX_VALUE }
 }
+
+/** What each square of the grid of two changes shows besides its colour. */
+enum class GridMode(val label: String) { COLOUR("Colour"), LEAD("Lead"), CLOSE("Close plays") }
 
 /** The loss of one followed decision in one version. */
 sealed interface Loss {
@@ -161,6 +167,15 @@ fun cubeColor(kind: DecisionKind): Color = when (kind) {
     DecisionKind.TAKE, DecisionKind.BEAVER -> TrackColors[1]
     DecisionKind.PASS -> TrackColors[2]
     else -> TrackColors[3]
+}
+
+/** The cube actions' colours on the grid: the slots' colours, too good green, beaver teal. */
+fun cubeBestColor(b: DeepDive.CubeBest): Color = when (b) {
+    DeepDive.CubeBest.NO_DOUBLE -> TrackColors[0]
+    DeepDive.CubeBest.DOUBLE_TAKE -> TrackColors[1]
+    DeepDive.CubeBest.DOUBLE_PASS -> TrackColors[2]
+    DeepDive.CubeBest.TOO_GOOD -> Color(0xFF43A047)
+    DeepDive.CubeBest.DOUBLE_BEAVER -> TrackColors[3]
 }
 
 data class DeepDiveState(
@@ -191,7 +206,50 @@ data class DeepDiveState(
     val cubeDepth: Depth? = null,
     val saved: Boolean = false,
     val message: String? = null,
+    /** This pass of the analysis: versions done, and left (a play followed meanwhile starts a new pass). */
+    val passDone: Int = 0,
+    val passLeft: Int = 0,
+    /** The step-up pass running ("2-ply"), or null. */
+    val passLabel: String? = null,
+    /** The followed decision the board's numbers, the band and "best in" are about (item: switch between them). */
+    val focus: Int = 0,
+    /** The chart's values: equities instead of losses. */
+    val absolute: Boolean = false,
+    val gridMode: GridMode = GridMode.COLOUR,
+    /** The board: only the best play's arrows (of the version shown), not every followed play's. */
+    val bestOnly: Boolean = false,
+    /** Cube decisions in unlimited games: with beavers. */
+    val beavers: Boolean = false,
+    /** Plays within this of the best count as close (Settings → Deep dive). */
+    val closeWithin: Float = 0.02f,
 ) {
+    /** The followed decision [focus] points at (the first when that slot is empty). */
+    val focusSlot: Int get() = focus.takeIf { tracked.getOrNull(it) != null } ?: 0
+    val focusText: String get() = text(tracked[focusSlot]!!)
+    fun focusBest(i: Int): Boolean = (losses.getOrNull(i)?.getOrNull(focusSlot) as? Loss.Value)?.best == true
+
+    /** Version [i]'s best cube action (cube decisions), from its analysis. */
+    fun cubeBestOf(i: Int): DeepDive.CubeBest? {
+        val e = results.getOrNull(i)?.analysis?.cube ?: return null
+        val p = versions.getOrNull(i)?.position ?: return null
+        return DeepDive.cubeBest(e, beavers = if (p.setup.matchLength == 0) beavers else false, doubled = p.doubled)
+    }
+
+    /** The best play's lead over the second (version [i]'s analysis), or null. */
+    fun leadOf(i: Int): Float? {
+        val c = results.getOrNull(i)?.analysis?.checker?.candidates ?: return null
+        if (c.size < 2) return null
+        return c[0].equity - c[1].equity
+    }
+
+    /** How many plays are within [closeWithin] of the best (the best included). */
+    fun closeOf(i: Int): Int? {
+        val c = results.getOrNull(i)?.analysis?.checker?.candidates ?: return null
+        if (c.isEmpty()) return null
+        val top = c[0].plies
+        return c.count { it.plies == top && c[0].equity - it.equity <= closeWithin }
+    }
+
     val board: Board get() = base.board
     val changes: List<Change> get() = dims.map { it.change }
     val problem: String?
@@ -361,6 +419,8 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
                     engine = it.engine ?: s.analysisEngine,
                     checkerDepth = it.checkerDepth ?: s.checkerDepth(match),
                     cubeDepth = it.cubeDepth ?: s.cubeDepth(match),
+                    closeWithin = s.deepDiveClose,
+                    beavers = request.base.beavers,
                 )
             }
         }
@@ -371,7 +431,7 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
         val st = _state.value
         if (st.engine == engine && st.checkerDepth == checker && st.cubeDepth == cube) return
         stop()
-        _state.update { withLosses(it.copy(engine = engine, checkerDepth = checker, cubeDepth = cube, results = List(it.versions.size) { null })) }
+        _state.update { withLosses(it.copy(engine = engine, checkerDepth = checker, cubeDepth = cube, results = List(it.versions.size) { null }, passDone = 0)) }
         if (_state.value.hasResults) ensure()
     }
 
@@ -382,6 +442,12 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
     fun setScoreKinds(d: Int, pre: Boolean, crawford: Boolean, post: Boolean) = updateDim(d) { it.copy(pre = pre, crawford = crawford, post = post) }
 
     fun dismissMessage() = _state.update { it.copy(message = null) }
+
+    fun setFocus(k: Int) = _state.update { it.copy(focus = k) }
+    fun setAbsolute(v: Boolean) = _state.update { it.copy(absolute = v) }
+    fun setGridMode(m: GridMode) = _state.update { it.copy(gridMode = m) }
+    fun setBestOnly(v: Boolean) = _state.update { it.copy(bestOnly = v) }
+    fun setBeavers(v: Boolean) = _state.update { it.copy(beavers = v) }
 
     // ---- the followed decisions ----
 
@@ -394,7 +460,7 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
             if (t != null) list.indices.forEach { j -> if (j != k && list[j]?.let { same(st.base, it, t) } == true) list[j] = null }
             list[k] = t
             if (list[0] == null) list[0] = t ?: st.tracked[0]
-            withLosses(st.copy(tracked = list))
+            withLosses(st.copy(tracked = list, passDone = 0))
         }
         if (_state.value.hasResults) ensure()
     }
@@ -424,7 +490,7 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
         val st = _state.value
         if (st.running || i !in st.versions.indices) return
         AppLog.i("Deep dive: analyze again version ${st.versions[i].label}, ${PositionIds.toXgid(st.versions[i].position.setup)}")
-        _state.update { s -> withLosses(s.copy(results = s.results.toMutableList().also { l -> if (i < l.size) l[i] = VersionResult() })) }
+        _state.update { s -> withLosses(s.copy(results = s.results.toMutableList().also { l -> if (i < l.size) l[i] = VersionResult() }, passDone = 0)) }
         ensure()
     }
 
@@ -530,7 +596,7 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
                 ", following ${st.tracked.filterNotNull().joinToString { st.text(it) }}, analysis ${st.engine ?: "default"} ${st.checkerDepth?.label() ?: ""} / ${st.cubeDepth?.label(cube = true) ?: ""}",
         )
         val first = versions.indexOfFirst { it.isBase }.coerceAtLeast(0)
-        _state.update { withLosses(it.copy(versions = versions, axes = axes, results = List(versions.size) { null }, selected = first, primary = 0, saved = false)) }
+        _state.update { withLosses(it.copy(versions = versions, axes = axes, results = List(versions.size) { null }, selected = first, primary = 0, saved = false, passDone = 0)) }
         ensure()
     }
 
@@ -538,16 +604,29 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
     private fun legalIn(st: DeepDiveState, i: Int): List<Tracked> = st.tracked.filterNotNull().filter { DeepDive.isLegal(st.versions[i].position, it) }
 
     /** Version [i] needs (more) analysis: none yet, or a legal play it does not have and was not asked to keep. */
-    private fun needsWork(st: DeepDiveState, i: Int): Boolean {
+    private fun needsWork(st: DeepDiveState, i: Int, mode: Mode = Mode()): Boolean {
         val r = st.results.getOrNull(i)
         if (r?.failed == true) return false
         val legal = legalIn(st, i)
         if (legal.isEmpty()) return false
         val a = r?.analysis ?: return true
+        // Compare: the followed plays all valued (a play followed later: the version again, cheap).
+        if (mode.compare) return a.checker?.let { c -> legal.any { t -> t is Tracked.Play && DeepDive.playLoss(c, st.versions[i].position.board, t.move) == null } } ?: false
+        if (r.stage < mode.stages) return true
         val c = a.checker ?: return false
         // A followed play missing from the analysis, or in it from a shallower pass than the best (it came up among the
         // first pass's plays before it was followed), is searched as deeply as the best; each once.
         return legal.any { t -> t is Tracked.Play && (r.tries[t] ?: 0) < VersionResult.MAX_TRIES && !searchedDeeply(st.versions[i].position, c, t.move) }
+    }
+
+    /** How a run analyzes: [compare] (followed plays only), or [stages] step-up passes before the analysis level. */
+    private data class Mode(val compare: Boolean = false, val stages: Int = 0, val checker: List<Depth> = emptyList(), val cube: List<Depth> = emptyList())
+
+    /** The step-up passes below [checker] / [cube]: 1-ply up to 4-ply (none for a level at or below it). */
+    private fun stagesFor(checker: Depth, cube: Depth, isChecker: Boolean): Pair<List<Depth>, List<Depth>> {
+        val top = if (isChecker) checker.plies else cube.plies
+        val ns = (1..minOf(4, top)).filter { n -> Depth(n) != (if (isChecker) checker else cube) }
+        return ns.map { Depth(it) } to ns.map { Depth(minOf(it, cube.plies)) }
     }
 
     /** Analyzes, one by one, what the versions still need (a play added to the legend later is filled in). */
@@ -559,35 +638,51 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
             while (true) {
                 val st = _state.value
                 val engine = st.engine ?: s.analysisEngine
-                val i = st.versions.indices.firstOrNull { needsWork(st, it) } ?: break
+                val match = st.base.setup.matchLength > 0
+                val checker = st.checkerDepth ?: s.checkerDepth(match)
+                val cube = st.cubeDepth ?: s.cubeDepth(match)
+                val mode = when {
+                    s.deepDiveCompare && st.base.isChecker -> Mode(compare = true)
+                    s.deepDiveStaggered -> stagesFor(checker, cube, st.base.isChecker).let { (c, k) -> Mode(stages = c.size, checker = c, cube = k) }
+                    else -> Mode()
+                }
+                // The lowest pass first: every version at 1-ply before any at 2-ply.
+                val i = st.versions.indices.filter { needsWork(st, it, mode) }.minByOrNull { st.results.getOrNull(it)?.stage?.takeIf { s0 -> st.results[it]?.analysis != null } ?: -1 } ?: break
                 val v = st.versions[i]
                 val legal = legalIn(st, i)
-                val match = v.position.setup.matchLength > 0
-                val todo = st.versions.indices.count { needsWork(st, it) }
+                val todo = st.versions.indices.count { needsWork(st, it, mode) }
+                val had = st.results.getOrNull(i)
+                val stage = if (mode.compare || had?.analysis == null) (if (mode.stages > 0 && !mode.compare) 0 else VersionResult.FINAL)
+                    else if (had.stage < mode.stages) had.stage + 1 else VersionResult.FINAL
+                val stageIdx = stage.takeIf { it < mode.stages }
+                _state.update { it.copy(passLeft = todo, passLabel = stageIdx?.let { k -> mode.checker[k].label() }) }
                 app.work.put(com.boldblot.backgammonplyground.engine.WorkItem("deepdive", com.boldblot.backgammonplyground.engine.WorkKind.DEEP_DIVE, "Deep dive", todo, maxOf(todo, st.versions.size), stop = { AppLog.i("Deep dive stopped from Data and help"); stop() }))
                 val r = try {
                     val keep = legal.filterIsInstance<Tracked.Play>().map { it.move }
-                    val checker = st.checkerDepth ?: s.checkerDepth(match)
-                    val cube = st.cubeDepth ?: s.cubeDepth(match)
-                    val had = st.results.getOrNull(i)
-                    // Analyzed already: only the followed plays not searched deeply are searched again.
+                    // Analyzed already at the level: only the followed plays not searched deeply are searched again.
                     val a = kotlinx.coroutines.withContext(com.boldblot.backgammonplyground.engine.EngineLabel("Deep dive: version ${v.label}", owned = true)) {
-                        if (had?.analysis?.checker != null) app.engine.run(engine, null, deepenPlays(v.position, had.analysis, checker, cube, keep))
-                        else app.engine.run(engine, null, positionAnalysis(v.position, engine, checker, cube, keep))
+                        when {
+                            mode.compare -> app.engine.run(engine, null, comparePlays(v.position, engine, keep, s.deepDiveCompareMax, s.deepDiveCompareCut))
+                            stageIdx != null -> app.engine.run(engine, null, positionAnalysis(v.position, engine, mode.checker[stageIdx], mode.cube[stageIdx], keep))
+                            had?.analysis?.checker != null && had.stage == VersionResult.FINAL -> app.engine.run(engine, null, deepenPlays(v.position, had.analysis, checker, cube, keep))
+                            else -> app.engine.run(engine, null, positionAnalysis(v.position, engine, checker, cube, keep))
+                        }
                     }
-                    val tries = (had?.tries ?: emptyMap()).toMutableMap().also { m -> legal.forEach { t -> m[t] = (m[t] ?: 0) + 1 } }
-                    a.checker?.let { c ->
+                    val final = stage == VersionResult.FINAL && !mode.compare
+                    val tries = (had?.tries ?: emptyMap()).toMutableMap().also { m -> if (final) legal.forEach { t -> m[t] = (m[t] ?: 0) + 1 } }
+                    if (final) a.checker?.let { c ->
                         val still = legal.filterIsInstance<Tracked.Play>().filter { !searchedDeeply(v.position, c, it.move) }
                         if (still.isNotEmpty()) AppLog.i("Deep dive: version ${v.label} still shallow after ${tries[still[0]]} tries: ${still.joinToString { MoveNotation.format(v.position.board, Player.HUMAN, it.move) }} (${PositionIds.toXgid(v.position.setup)}, ${a.label})")
                     }
-                    VersionResult(a, tries)
+                    VersionResult(a, tries, stage = stage)
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     AppLog.error("Deep dive: version ${v.label} failed", e)
                     VersionResult(failed = true)
                 }
-                _state.update { withLosses(it.copy(results = it.results.toMutableList().also { l -> if (i < l.size) l[i] = r })) }
+                _state.update { withLosses(it.copy(results = it.results.toMutableList().also { l -> if (i < l.size) l[i] = r }, passDone = it.passDone + 1)) }
             }
+            _state.update { it.copy(passLabel = null) }
             app.work.remove("deepdive")
             AppLog.i("Deep dive: ${_state.value.versions.size} versions done")
             // Settings → Deep dive: the best plays nobody follows go into the free slots (then analyzed where needed).
@@ -596,7 +691,7 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
                 val free = _state.value.tracked.indices.filter { _state.value.tracked[it] == null }
                 if (add.isNotEmpty() && free.isNotEmpty()) {
                     AppLog.i("Deep dive: following the best plays not followed: ${add.take(free.size).joinToString { "${MoveNotation.format(_state.value.base.board, Player.HUMAN, it.first)} (${it.second})" }}")
-                    _state.update { st -> withLosses(st.copy(tracked = st.tracked.toMutableList().also { l -> free.zip(add).forEach { (k, m) -> l[k] = Tracked.Play(m.first) } })) }
+                    _state.update { st -> withLosses(st.copy(tracked = st.tracked.toMutableList().also { l -> free.zip(add).forEach { (k, m) -> l[k] = Tracked.Play(m.first) } }, passDone = 0)) }
                     _state.update { it.copy(running = false) }
                     job = null
                     ensure()
@@ -640,7 +735,7 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
     fun deepen(i: Int, k: Int) {
         val t = _state.value.tracked.getOrNull(k) ?: return
         _state.update { st ->
-            st.copy(results = st.results.toMutableList().also { l -> l.getOrNull(i)?.let { r -> l[i] = r.copy(tries = r.tries - t) } })
+            st.copy(results = st.results.toMutableList().also { l -> l.getOrNull(i)?.let { r -> l[i] = r.copy(tries = r.tries - t) } }, passDone = 0)
         }
         ensure()
     }

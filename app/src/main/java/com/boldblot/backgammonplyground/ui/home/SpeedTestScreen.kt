@@ -187,6 +187,8 @@ fun SpeedTestScreen(app: PlyGroundApp, onBack: () -> Unit, autoStart: Boolean = 
                 say("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, $cores cores; budget ${budget.title} (${fmt(budget.ms.toDouble())}), judged on the hard position; GPU games ${if (s.gpuGames) "on" else "off"}")
                 if (thermal(context) >= WARM) { say("The phone is warm (thermal status ${thermal(context)}): let it cool and run the test again."); return@launch }
                 val cap = 3L * budget.ms
+                // Every level timed, kept for the estimate beside the depth pickers (Settings → Analysis).
+                val timed = mutableListOf<String>()
                 suspend fun category(title: String, cube: Boolean, match: Boolean): Depth? {
                     val refs = ReferencePositions.of(cube)
                     val hard = refs.first { it.difficulty == RefDifficulty.HARD }.setup
@@ -199,6 +201,7 @@ fun SpeedTestScreen(app: PlyGroundApp, onBack: () -> Unit, autoStart: Boolean = 
                         val d = ladder[k].depth
                         val times = refs.map { r -> r.difficulty to timeOne(app, r.setup, match, d.code, cap, "$title, ${d.label(cube)}, ${r.difficulty.label}") }
                         val h = times.first { it.first == RefDifficulty.HARD }.second
+                        if (times.none { it.second.capped }) timed += "${if (cube) 1 else 0},${if (match) 1 else 0},${d.code}=" + times.joinToString("/") { "%.0f".format(java.util.Locale.ROOT, it.second.ms) }
                         val fits = !h.capped && h.ms <= budget.ms
                         say("  ${d.label(cube)} · " + times.joinToString(" · ") { (k2, t) -> "${k2.label} $t" } + if (fits) " → fits" else " → over the budget")
                         delay(1500)   // a breath between measurements
@@ -216,7 +219,7 @@ fun SpeedTestScreen(app: PlyGroundApp, onBack: () -> Unit, autoStart: Boolean = 
                 val match = "checker play ${r[2].label()}, cube decisions ${r[3].label(cube = true)}"
                 say("Recommended for unlimited games: $money")
                 say("Recommended for matches: $match")
-                app.settings.update { it.copy(speedTestAt = System.currentTimeMillis(), speedTestResult = "$money; in matches $match") }
+                app.settings.update { it.copy(speedTestAt = System.currentTimeMillis(), speedTestResult = "$money; in matches $match", speedTestTimes = timed.joinToString(";")) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 say("Stopped.")
                 throw e
@@ -334,3 +337,31 @@ fun SpeedTestScreen(app: PlyGroundApp, onBack: () -> Unit, autoStart: Boolean = 
         }
     }
 }
+
+/**
+ * The time of one analysis at [depth] on this phone, best and worst of the reference positions (ms), from the last speed test:
+ * measured, or scaled from the nearest level measured by the ladders' cost ratios (then [Estimate.estimated]). Null: no test.
+ */
+data class Estimate(val bestMs: Double, val worstMs: Double, val estimated: Boolean)
+
+fun estimateTime(s: com.boldblot.backgammonplyground.data.Settings, depth: Depth, cube: Boolean, match: Boolean): Estimate? {
+    if (s.speedTestTimes.isBlank()) return null
+    val key = "${if (cube) 1 else 0},${if (match) 1 else 0},"
+    val measured = s.speedTestTimes.split(';').mapNotNull { e ->
+        if (!e.startsWith(key)) return@mapNotNull null
+        val (code, t) = e.removePrefix(key).split('=').takeIf { it.size == 2 } ?: return@mapNotNull null
+        val ms = t.split('/').mapNotNull { it.toDoubleOrNull() }
+        (code.toIntOrNull() ?: return@mapNotNull null) to ms
+    }.filter { it.second.isNotEmpty() }
+    if (measured.isEmpty()) return null
+    measured.firstOrNull { it.first == depth.code }?.let { return Estimate(it.second.min(), it.second.max(), false) }
+    val ladder = if (cube) cubeLadder(match, s.gpuGames) else checkerLadder(match, s.gpuGames)
+    fun ratio(code: Int) = ladder.firstOrNull { it.depth.code == code }?.ratio
+    val want = ratio(depth.code) ?: return null
+    // The measured level nearest in cost.
+    val (code, ms) = measured.filter { ratio(it.first) != null }.minByOrNull { kotlin.math.abs(kotlin.math.ln(ratio(it.first)!! / want)) } ?: return null
+    val k = want / ratio(code)!!
+    return Estimate(ms.min() * k, ms.max() * k, true)
+}
+
+fun formatMs(ms: Double): String = fmt(ms)

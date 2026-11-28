@@ -91,8 +91,8 @@ fun SearchOverlay(engine: EngineService, onSettings: () -> Unit) {
 
 /**
  * Debug (Settings → Data and help): in the top left corner a spinning wheel for each call into the engine that has not
- * returned, the computer's decisions in the tertiary colour, analyses someone waits for in the primary, background work
- * in the secondary. The first background wheel carries the number of decisions waiting in the analysis queue.
+ * returned, the computer's decisions in the tertiary colour, analyses someone waits for in white, background work
+ * in yellow ([BackgroundSpinner]). The first background wheel carries the number of decisions waiting in the analysis queue.
  */
 @Composable
 fun EngineIndicator(engine: EngineService, queued: Int) {
@@ -103,8 +103,8 @@ fun EngineIndicator(engine: EngineService, queued: Int) {
         jobs.forEach { j ->
             val colour = when (j.kind) {
                 ActivityKind.PLAY -> MaterialTheme.colorScheme.tertiary
-                ActivityKind.ANALYSIS -> MaterialTheme.colorScheme.primary
-                ActivityKind.BACKGROUND -> MaterialTheme.colorScheme.secondary
+                ActivityKind.ANALYSIS -> FrontSpinner
+                ActivityKind.BACKGROUND -> BackgroundSpinner
             }
             Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(22.dp), color = colour, strokeWidth = 2.dp)
@@ -116,8 +116,12 @@ fun EngineIndicator(engine: EngineService, queued: Int) {
         }
         // Queued decisions with no engine call running right now (between two of them).
         if (!numbered && queued > 0) Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(Modifier.size(22.dp), color = MaterialTheme.colorScheme.secondary, strokeWidth = 2.dp)
-            Text("$queued", fontSize = 8.sp, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
+            CircularProgressIndicator(Modifier.size(22.dp), color = BackgroundSpinner, strokeWidth = 2.dp)
+            Text("$queued", fontSize = 8.sp, color = BackgroundSpinner, maxLines = 1)
         }
     }
 }
+
+/** The spinner colours: an analysis someone waits for (white), background analysis (yellow). */
+val FrontSpinner = androidx.compose.ui.graphics.Color(0xFFFFFFFF)
+val BackgroundSpinner = androidx.compose.ui.graphics.Color(0xFFF2C230)

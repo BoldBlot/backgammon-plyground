@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -192,6 +193,8 @@ fun GroupedBarChart(
     modifier: Modifier = Modifier,
     reference: Double? = null,
     referenceLabel: String? = null,
+    /** Group labels written upwards (many narrow groups: dates that would overlap side by side). */
+    verticalLabels: Boolean = false,
 ) {
     val colors = series.indices.map { ChartColors.series(it) }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -217,7 +220,7 @@ fun GroupedBarChart(
         Canvas(
             Modifier
                 .fillMaxWidth()
-                .height(170.dp)
+                .height(if (verticalLabels) 210.dp else 170.dp)
                 .padding(top = 6.dp)
                 .pointerInput(series) {
                     detectTapGestures { pos ->
@@ -233,7 +236,7 @@ fun GroupedBarChart(
         ) {
             val left = 40.dp.toPx()
             val top = 4.dp.toPx()
-            val bottom = size.height - 16.dp.toPx()
+            val bottom = size.height - (if (verticalLabels) 52.dp else 16.dp).toPx()
             fun y(v: Double) = (bottom - (bottom - top) * (v / hi)).toFloat()
             var t = 0.0
             while (t <= hi + step * 0.01) {
@@ -264,7 +267,13 @@ fun GroupedBarChart(
                     drawPath(path, colors[si])
                 }
                 val lbl = measurer.measure(g, TextStyle(color = muted, fontSize = 11.sp))
-                drawText(lbl, topLeft = Offset(left + gi * gw + (gw - lbl.size.width) / 2, bottom + 2f))
+                if (verticalLabels) {
+                    // Turned a quarter anticlockwise, its end under the bar's centre.
+                    val cx = left + gi * gw + gw / 2
+                    rotate(-90f, Offset(cx, bottom + 4f)) {
+                        drawText(lbl, topLeft = Offset(cx - lbl.size.width, bottom + 4f - lbl.size.height / 2))
+                    }
+                } else drawText(lbl, topLeft = Offset(left + gi * gw + (gw - lbl.size.width) / 2, bottom + 2f))
             }
             reference?.let { r ->
                 drawLine(muted, Offset(left, y(r)), Offset(size.width, y(r)), strokeWidth = 1.5f,
