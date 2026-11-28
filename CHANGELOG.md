@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.34 — 2026-11-28 (build 115, internal test)
+
+- Deep dive, Share: the chart and the grid are drawn in the colours of the picture (no more dark chart under light text), with square corners.
+- Settings → Display → Shared pictures: Light (white, dark text) or Dark (dark grey, light text), for every shared picture.
+
 ## 0.9.33 — 2026-11-28 (build 114, internal test)
 
 - Fixed: Deep dive closed the app when sharing the chart or the grid.

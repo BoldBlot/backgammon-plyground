@@ -64,6 +64,8 @@ val LocalErrorUnit = staticCompositionLocalOf { ErrorUnit.EQ }
 val LocalCubeSpread = staticCompositionLocalOf { false }
 /** Settings → Display: shared pictures print the chances under each play. */
 val LocalShareChances = staticCompositionLocalOf { true }
+/** Shared pictures dark (dark grey, light text) or light. */
+val LocalShareDark = staticCompositionLocalOf { false }
 
 /** Match scores as "2-away, 3-away" instead of the score and the match length (Settings → Display). */
 val LocalScoreAway = staticCompositionLocalOf { false }

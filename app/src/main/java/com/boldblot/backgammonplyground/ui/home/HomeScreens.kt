@@ -1999,6 +1999,8 @@ private fun DisplaySettings(s: Settings, update: (f: (Settings) -> Settings) -> 
     Toggle("Match score as away", s.scoreAway) { v -> update { it.copy(scoreAway = v) } }
     Note("In My positions, the quiz and exports, a match position reads \"2-away, 3-away\" instead of the score and the length of the match.")
     Toggle("Show pip counts", s.showPips) { v -> update { it.copy(showPips = v) } }
+    Chips("Shared pictures", listOf(false, true), s.shareDark, { if (it) "Dark" else "Light" }) { v -> update { it.copy(shareDark = v) } }
+    Note("The background of the pictures you share: Light (white, dark text) or Dark (dark grey, light text). The board keeps its colours.")
     Chips("Winning chances meter (a hint!)", MeterMode.entries, s.meter, { it.label }) { v -> update { it.copy(meter = v) } }
     Note("Your chances on the left, the computer's on the right; the darker parts are gammons and backgammons. With Bar, tap it to see the numbers.")
     Chips("Arrows for the computer's move", CpuArrows.entries, s.cpuArrows, { it.label }) { v -> update { it.copy(cpuArrows = v) } }

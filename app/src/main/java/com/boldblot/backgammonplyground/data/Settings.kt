@@ -326,6 +326,8 @@ data class Settings(
     val autoForced: Boolean = true,
     val animation: AnimationSpeed = AnimationSpeed.NORMAL,
     val showPips: Boolean = true,
+    /** Shared pictures on a dark grey background with light text (key share_dark). */
+    val shareDark: Boolean = false,
     /** Win/gammon chances meter during play (off by default: it is a hint). */
     val meter: MeterMode = MeterMode.OFF,
     /** Analysis while nothing is shown during play ([analyzesInBackground]). */
@@ -710,6 +712,7 @@ class SettingsStore(private val context: Context) {
         val autoForced = booleanPreferencesKey("auto_forced")
         val animation = stringPreferencesKey("animation")
         val pips = booleanPreferencesKey("show_pips")
+        val shareDark = booleanPreferencesKey("share_dark")
         /** Build 37 and earlier: the meter on or off (on showed the numbers). */
         val oldMeter = booleanPreferencesKey("show_meter")
         val meter = stringPreferencesKey("meter_mode")
@@ -869,6 +872,7 @@ class SettingsStore(private val context: Context) {
             autoForced = p[Keys.autoForced] ?: d.autoForced,
             animation = p.enum(Keys.animation, d.animation),
             showPips = p[Keys.pips] ?: d.showPips,
+            shareDark = p[Keys.shareDark] ?: d.shareDark,
             meter = p[Keys.meter]?.let { v -> MeterMode.entries.firstOrNull { it.name == v } }
                 ?: if (p[Keys.oldMeter] == true) MeterMode.BAR_AND_NUMBERS else d.meter,
             analysisTiming = p.enum(Keys.analysisTiming, d.analysisTiming),
@@ -1026,6 +1030,7 @@ class SettingsStore(private val context: Context) {
             p[Keys.autoForced] = s.autoForced
             p[Keys.animation] = s.animation.name
             p[Keys.pips] = s.showPips
+            p[Keys.shareDark] = s.shareDark
             p[Keys.meter] = s.meter.name
             p[Keys.analysisTiming] = s.analysisTiming.name
             p[Keys.autoBearOff] = s.autoBearOff

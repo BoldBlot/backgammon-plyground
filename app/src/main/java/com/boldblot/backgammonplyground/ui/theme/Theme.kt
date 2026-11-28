@@ -76,6 +76,15 @@ object Quality {
     }
 }
 
+/** The colours of shared pictures (Display, "Shared pictures"): white, or dark grey (0x303030, as the share cards). */
+@Composable
+fun ShareTheme(dark: Boolean, content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = if (dark) Dark.copy(surface = Color(0xFF303030), background = Color(0xFF303030), surfaceVariant = Color(0xFF424242)) else Light,
+        content = content,
+    )
+}
+
 @Composable
 fun GammonTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, content = content)

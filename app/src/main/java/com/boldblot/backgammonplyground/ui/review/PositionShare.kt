@@ -143,6 +143,10 @@ class BoardCapture(val layer: GraphicsLayer) {
             drawLayer(layer)
         }
 
+    /** Records into [layer] without drawing: for a hidden copy made only for a shared picture. */
+    val recordOnly: Modifier
+        get() = Modifier.drawWithContent { layer.record { this@drawWithContent.drawContent() } }
+
     suspend fun image(): ImageBitmap = layer.toImageBitmap()
 }
 
@@ -378,6 +382,12 @@ object PositionShare {
     }
 
     /** [board] under [title], with the analysis [lines] and the [xgid] below it (if any), on a white card. */
+    /** Shared pictures dark (Display setting "Shared pictures"), set from the settings in MainActivity. */
+    @Volatile var dark = false
+    val background get() = if (dark) android.graphics.Color.rgb(0x30, 0x30, 0x30) else android.graphics.Color.WHITE
+    val ink get() = if (dark) android.graphics.Color.rgb(0xEE, 0xEE, 0xEE) else android.graphics.Color.rgb(0x22, 0x22, 0x22)
+    val inkGrey get() = if (dark) android.graphics.Color.rgb(0xAA, 0xAA, 0xAA) else android.graphics.Color.rgb(0x66, 0x66, 0x66)
+
     fun withAnalysis(
         board: Bitmap, title: String, allLines: List<Line>, xgid: String?, unit: ErrorUnit = ErrorUnit.EQ, playedTag: String = "played",
         analysisLabel: String? = null, checkers: ScoreCheckers? = null, chances: Boolean = false,
@@ -405,9 +415,9 @@ object PositionShare {
         val h = (top + board.height + below).toInt()
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
-        c.drawColor(android.graphics.Color.WHITE)
-        val dark = android.graphics.Color.rgb(0x22, 0x22, 0x22)
-        val grey = android.graphics.Color.rgb(0x66, 0x66, 0x66)
+        c.drawColor(background)
+        val dark = ink
+        val grey = inkGrey
         val sans = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = text; color = dark }
         val bold = Paint(sans).apply { typeface = Typeface.DEFAULT_BOLD }
         val mono = Paint(sans).apply { typeface = Typeface.MONOSPACE; textAlign = Paint.Align.RIGHT }
@@ -473,7 +483,8 @@ object PositionShare {
 
     /** [argb] lightened most of the way to white: the background of the decision made. */
     private fun tint(argb: Int): Int {
-        fun mix(c: Int) = c + ((255 - c) * 0.82f).toInt()
+        // Light: most of the way to white; dark: most of the way to the dark grey background.
+        fun mix(c: Int) = if (dark) c + ((0x30 - c) * 0.72f).toInt() else c + ((255 - c) * 0.82f).toInt()
         return android.graphics.Color.rgb(mix(android.graphics.Color.red(argb)), mix(android.graphics.Color.green(argb)), mix(android.graphics.Color.blue(argb)))
     }
 

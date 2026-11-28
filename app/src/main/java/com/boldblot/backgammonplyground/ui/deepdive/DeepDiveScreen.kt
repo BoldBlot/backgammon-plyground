@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -633,11 +635,23 @@ private fun Results(st: DeepDiveState, vm: DeepDiveViewModel, chartCapture: com.
         }
     }
     ViewChips(st, vm)
-    val bg = MaterialTheme.colorScheme.surface
-    Column(Modifier.then(chartCapture.modifier).background(bg)) {
-        if (st.ranked) RankedBars(st, vm, unit) else LossChart(st, vm::select, unit)
+    if (st.ranked) RankedBars(st, vm, unit) else LossChart(st, vm::select, unit)
+    if (sec != null) BestGrid(st, vm::select)
+    // Hidden copies in the colours of shared pictures (Display, "Shared pictures"), recorded for Share and never drawn:
+    // zero height and clipped, so they take no room and no taps. Square corners: no rounded shape around them.
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(0.dp).clipToBounds()) {
+        com.boldblot.backgammonplyground.ui.theme.ShareTheme(com.boldblot.backgammonplyground.ui.components.LocalShareDark.current) {
+            val bg = MaterialTheme.colorScheme.surface
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                Column(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)) {
+                    Column(Modifier.then(chartCapture.recordOnly).background(bg)) {
+                        if (st.ranked) RankedBars(st, vm, unit) else LossChart(st, vm::select, unit)
+                    }
+                    if (sec != null) Column(Modifier.then(gridCapture.recordOnly).background(bg)) { BestGrid(st, vm::select) }
+                }
+            }
+        }
     }
-    if (sec != null) Column(Modifier.then(gridCapture.modifier).background(bg)) { BestGrid(st, vm::select) }
     if (!st.ranked) {
         HorizontalDivider()
         for (i in st.row.filterNotNull()) {
@@ -1161,9 +1175,9 @@ private fun stackShare(top: android.graphics.Bitmap, legend: List<Pair<Int, Stri
     val chartH = chart.height * scale
     val out = android.graphics.Bitmap.createBitmap(w, (top.height + legendH + chartH + pad).toInt(), android.graphics.Bitmap.Config.ARGB_8888)
     val c = android.graphics.Canvas(out)
-    c.drawColor(android.graphics.Color.WHITE)
+    c.drawColor(com.boldblot.backgammonplyground.ui.review.PositionShare.background)
     c.drawBitmap(top, 0f, 0f, null)
-    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = text; color = android.graphics.Color.rgb(0x22, 0x22, 0x22) }
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = text; color = com.boldblot.backgammonplyground.ui.review.PositionShare.ink }
     val dot = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     legend.forEachIndexed { i, (colour, label) ->
         val y = top.height + pad + i * row + text
