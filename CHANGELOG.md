@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.29 — 2026-11-28 (build 110, internal test)
+
+- The background analysis of a match plays T-Roller's games again: "games on a tap" (build 108) is gone, with the Play out
+  row in the review. Decisions analyzed to the gate in builds 108–109 get their games with Analyze again.
+- My positions, a position: laid out as New errors. The bar shows the position's name, Share and ⋯ (in landscape also Deep
+  dive and the trash bin); under the board the played / best line, ‹ n / N ›, Learned and the trash bin (a set's position:
+  Save), then Board / Arrows, Before / After and Deep dive. After shows the board after the selected play.
+- Quiz: the row with the trend, Learned, the star and the trash bin stays on one line (it scrolls sideways when narrow).
+- Quiz statistics: the rolling average shows % good or the average error.
+
 ## 0.9.28 — 2026-11-28 (build 109, internal test)
 
 - Fixed: build 108 closed as soon as a game's background analysis started, and then at every start while that game was

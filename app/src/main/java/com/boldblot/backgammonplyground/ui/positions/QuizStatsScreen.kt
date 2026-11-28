@@ -64,6 +64,7 @@ fun QuizStatsBody(app: PlyGroundApp, onOpenFolder: (Long) -> Unit, onOpenLabel: 
     // The answers of the period, oldest first, for the rolling average.
     var answers by remember { mutableStateOf<List<QuizAnswer>>(emptyList()) }
     var window by remember { mutableStateOf(10) }
+    var byError by remember { mutableStateOf(false) }
     LaunchedEffect(period) {
         val all = app.positions.quizAnswers().map {
             QuizAnswer(it.at, it.positionId, runCatching { QuizAnswer.Verdict.valueOf(it.verdict) }.getOrDefault(QuizAnswer.Verdict.NEUTRAL), it.error, it.cube, it.match)
@@ -119,11 +120,16 @@ fun QuizStatsBody(app: PlyGroundApp, onOpenFolder: (Long) -> Unit, onOpenLabel: 
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(5, 10, 20, 50).forEach { n -> FilterChip(selected = window == n, onClick = { window = n }, label = { Text("Last $n") }) }
                 }
-                val rolling = QuizStats.rolling(answers, window).takeLast(200)
+                // % good (answers right) or the average error (mEq lost per answer).
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = !byError, onClick = { byError = false }, label = { Text("% good") })
+                    FilterChip(selected = byError, onClick = { byError = true }, label = { Text("Average error") })
+                }
+                val rolling = (if (byError) QuizStats.rollingError(answers, window) else QuizStats.rolling(answers, window)).takeLast(200)
                 if (rolling.size >= 2) LineChart(
-                    values = rolling.map { it.second * 100 },
+                    values = rolling.map { if (byError) it.second * 1000 else it.second * 100 },
                     labels = rolling.map { (i, _) -> "Answer ${i + 1} · " + dayFmt.format(Date(answers[i].at)) },
-                    valueFormat = { fmt(it, 0) + "%" },
+                    valueFormat = { if (byError) fmt(it, 1) + " mEq" else fmt(it, 0) + "%" },
                 ) else Text("Needs more than $window answers in this period.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (points.isNotEmpty()) {

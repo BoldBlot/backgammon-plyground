@@ -427,7 +427,7 @@ class EngineService(private val context: Context) {
             e.gamesOnErrorsOnly = gamesOnErrorsOnly && waiting != Waiting.ANALYSIS
             e.gamesGap = gamesGap
             // Nobody waits and it is not the computer's move: the background's T-Roller stops at its gate.
-            e.gatesOnly = backgroundGatesOnly && waiting == null && kotlinx.coroutines.currentCoroutineContext()[BackgroundRun] != null
+            e.gatesOnly = false   // T-Roller on a tap was removed in build 110: the background plays its games again
             (e as? PureTdEngine)?.let { it.gameThreads = threads; it.workerInit = { Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT) } }
             if (waiting == null) return unwatchedRun(e, block)
             val mon = SearchMonitor()
@@ -468,7 +468,7 @@ class EngineService(private val context: Context) {
     private suspend fun <T> runBackgroundTracked(block: SearchEngine.() -> T): T {
         start()
         // Only the match's background analysis stops at the T-Roller gate (not the quiz's look-ahead).
-        val gates = backgroundGatesOnly && kotlinx.coroutines.currentCoroutineContext()[BackgroundRun] != null
+        val gates = false   // T-Roller on a tap was removed in build 110
         return withContext(backgroundDispatcher) {
             Process.setThreadPriority(if (backgroundLow) Process.THREAD_PRIORITY_BACKGROUND else Process.THREAD_PRIORITY_DEFAULT)
             val threads = backgroundThreads.coerceIn(1, cores)

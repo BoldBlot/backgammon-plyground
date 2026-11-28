@@ -1733,11 +1733,6 @@ private fun AnalysisSettings(app: PlyGroundApp, s: Settings, update: (f: (Settin
             "The other decisions stay at 3-ply, and their analysis says so. Off: for every decision, which takes " +
             "far longer. An analysis of one position always plays them out.",
     )
-    Toggle("Background T-Roller: games on a tap", s.backgroundGatesOnly) { v -> update { it.copy(backgroundGatesOnly = v) } }
-    Note(
-        "The background analysis of a match with T-Roller stops at its gate, before the played-out games: checker plays keep " +
-            "their 4-ply values, cube decisions their 3-ply ones. In the review, Play out on a decision plays its games.",
-    )
     Toggle("± beside cube decisions from played-out games", s.showCubeSpread) { v -> update { it.copy(showCubeSpread = v) } }
     Note("Tap the ± for the standard error of the games: a decision closer than that is a toss-up.")
     Text("Long searches", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))

@@ -1002,14 +1002,6 @@ private fun DecisionAnalysis(st: ReviewState, vm: ReviewViewModel, d: DecisionRe
             }
             return@Column
         }
-        // Stopped at the T-Roller gate in the background: Play out runs its games (on a tap only).
-        val len = st.match?.length ?: 0
-        if (com.boldblot.backgammonplyground.core.Reanalysis.PlayOut.wanted(d, len, st.settings.checkerDepth(true), st.settings.cubeDepth(true))) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Analyzed to the T-Roller gate in the background.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                TextButton(onClick = vm::playOut, enabled = st.progress == null) { Text("Play out") }
-            }
-        }
         when {
             d.checker != null && d.checker.candidates.isNotEmpty() -> CandidateList(
                 board = d.board, player = d.player, analysis = d.checker, factor = st.factor,

@@ -45,8 +45,8 @@ android {
         targetSdk = 36
         // Play's upload code: one more for every bundle uploaded to Play (internal or closed). It is
         // also the build number the app shows, and each upload moves the version's last digit on.
-        versionCode = 109
-        versionName = "0.9.28"
+        versionCode = 110
+        versionName = "0.9.29"
         buildConfigField("String", "BUILD_LABEL", "\"$versionCode\"")
         buildConfigField("String", "GPU_CODE", "\"$gpuCode\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

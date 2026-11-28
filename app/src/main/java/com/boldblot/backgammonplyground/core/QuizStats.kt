@@ -55,6 +55,19 @@ object QuizStats {
      * The rolling share right over the last [window] answers of [answers] (oldest first): (index of the answer, share
      * 0..1) for every answer from the [window]-th on.
      */
+    /** The average error (equity lost, as stored) over each [window] answers in a row, at the last answer of each. */
+    fun rollingError(answers: List<QuizAnswer>, window: Int): List<Pair<Int, Double>> {
+        if (window <= 0 || answers.size < window) return emptyList()
+        var sum = answers.take(window).sumOf { it.error.toDouble() }
+        val out = ArrayList<Pair<Int, Double>>(answers.size - window + 1)
+        out += (window - 1) to sum / window
+        for (i in window until answers.size) {
+            sum += answers[i].error - answers[i - window].error
+            out += i to sum / window
+        }
+        return out
+    }
+
     fun rolling(answers: List<QuizAnswer>, window: Int): List<Pair<Int, Double>> {
         if (window <= 0 || answers.size < window) return emptyList()
         var right = answers.take(window).count { it.verdict == QuizAnswer.Verdict.RIGHT }

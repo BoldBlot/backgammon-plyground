@@ -93,4 +93,12 @@ class QuizStatsTest {
         assertEquals(listOf(0.5, 0.5, 1.0, 0.5), r.map { it.second })
         assertEquals(emptyList<Pair<Int, Double>>(), QuizStats.rolling(list, 6))
     }
+
+    @Test fun rolling_error_over_the_last_answers() {
+        val list = listOf(0.0f, 0.04f, 0.02f).mapIndexed { i, e -> QuizAnswer(i.toLong(), i.toLong(), QuizAnswer.Verdict.NEUTRAL, e, false, false) }
+        val r = QuizStats.rollingError(list, 2)
+        assertEquals(listOf(1, 2), r.map { it.first })
+        assertEquals(0.02, r[0].second, 1e-6)
+        assertEquals(0.03, r[1].second, 1e-6)
+    }
 }
