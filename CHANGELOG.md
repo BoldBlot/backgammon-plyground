@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.36 — 2026-11-29 (build 117, internal test)
+## 0.9.36 — 2026-11-29 (build 117)
 
 - Fixed: the search bar at the bottom could stay up after a quick analysis, counting on with nothing running, and its Stop did nothing.
 
