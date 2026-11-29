@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.36 — 2026-11-29 (build 117, internal test)
+
+- Fixed: the search bar at the bottom could stay up after a quick analysis, counting on with nothing running, and its Stop did nothing.
+
 ## 0.9.35 — 2026-11-28 (build 116, internal test)
 
 - Deep dive: the analysis is labelled with the network it ran on (it said 5L when the compact 4L was selected, in shared pictures too).

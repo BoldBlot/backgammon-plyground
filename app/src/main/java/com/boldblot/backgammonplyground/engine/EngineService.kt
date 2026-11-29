@@ -258,14 +258,22 @@ class EngineService(private val context: Context) {
         try { return withContext(ActivityElement(a)) { block() } } finally { _activity.update { it - a } }
     }
 
-    private val _progress = MutableStateFlow<SearchProgress?>(null)
+    private val watchedProgress = WatchedProgress()
     /** The watched search running now ([run] with a [Waiting]), for the progress bar and the notice. */
-    val progress: StateFlow<SearchProgress?> = _progress
+    val progress: StateFlow<SearchProgress?> = watchedProgress.flow
     @Volatile private var watched: SearchMonitor? = null
     private var searchId = 0L
 
     /** Stops the watched search: it returns what it has ([com.boldblot.backgammonplyground.core.Depth.incomplete]). */
-    fun stopSearch() { watched?.requestStop(); stopBackground() }
+    fun stopSearch() {
+        val mon = watched
+        if (mon != null) mon.requestStop() else progress.value?.let {
+            // No search to stop: the bar must go all the same.
+            AppLog.i("Stop: no search running, cleared a leftover progress bar (\"${it.what}\", ${(android.os.SystemClock.elapsedRealtime() - it.startedAt) / 1000} s)")
+            watchedProgress.end(it.id)
+        }
+        stopBackground()
+    }
 
     /** The engines running a search nobody watches (the background analysis of games). */
     private val unwatched = java.util.Collections.synchronizedList(mutableListOf<SearchEngine>())
@@ -439,7 +447,7 @@ class EngineService(private val context: Context) {
                 val ticker = launch(Dispatchers.Default) {
                     try {
                         while (true) {
-                            _progress.value = SearchProgress(id, waiting, mon.what, mon.done, mon.total, started, limit)
+                            watchedProgress.publish(SearchProgress(id, waiting, mon.what, mon.done, mon.total, started, limit))
                             delay(150)
                         }
                     } finally {
@@ -454,7 +462,9 @@ class EngineService(private val context: Context) {
                     e.monitor = null
                     watched = null
                     ticker.cancel()
-                    _progress.value = null
+                    watchedProgress.end(id)
+                    val ms = android.os.SystemClock.elapsedRealtime() - started
+                    if (ms >= limit) AppLog.i("Watched search ($waiting) ran past its limit: $ms ms, \"${mon.what}\" ${mon.done} of ${mon.total}, stop asked: ${mon.stop}")
                 }
             }
     }

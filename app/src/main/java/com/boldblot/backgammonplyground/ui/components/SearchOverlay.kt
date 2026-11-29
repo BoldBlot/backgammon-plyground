@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.unit.sp
+import com.boldblot.backgammonplyground.AppLog
 import com.boldblot.backgammonplyground.engine.ActivityKind
 import com.boldblot.backgammonplyground.engine.EngineService
 import com.boldblot.backgammonplyground.engine.SearchProgress
@@ -44,6 +45,9 @@ fun searchLine(p: SearchProgress, elapsedMs: Long): String {
     val count = if (p.total > 0) ": ${p.done} of ${p.total}" else ""
     return "$what$count · ${elapsedMs / 1000} s"
 }
+
+private fun logTap(button: String, p: SearchProgress, elapsedMs: Long) =
+    AppLog.i("Search notice: $button (${searchLine(p, elapsedMs)})")
 
 /**
  * Over every screen, at the bottom: the search someone is waiting for ([EngineService.progress]) as a progress
@@ -79,9 +83,9 @@ fun SearchOverlay(engine: EngineService, onSettings: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { engine.stopSearch(); onSettings() }) { Text("Settings") }
-                        TextButton(onClick = { waiting = true }) { Text("Keep waiting") }
-                        TextButton(onClick = { engine.stopSearch() }) { Text("Stop") }
+                        TextButton(onClick = { logTap("Settings", p, elapsed); engine.stopSearch(); onSettings() }) { Text("Settings") }
+                        TextButton(onClick = { logTap("Keep waiting", p, elapsed); waiting = true }) { Text("Keep waiting") }
+                        TextButton(onClick = { logTap("Stop", p, elapsed); engine.stopSearch() }) { Text("Stop") }
                     }
                 }
             }
