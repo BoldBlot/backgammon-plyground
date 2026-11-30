@@ -49,6 +49,8 @@ class PlyGroundApp : Application() {
     /** A deep dive asked for (Analyze Position, the review), waiting to open; then [deepDive] while its screen shows. */
     val pendingDeepDive = MutableStateFlow<com.boldblot.backgammonplyground.ui.deepdive.DeepDiveRequest?>(null)
     var deepDive: com.boldblot.backgammonplyground.ui.deepdive.DeepDiveRequest? = null
+    /** The requests opened since the app started, by [com.boldblot.backgammonplyground.ui.deepdive.DeepDiveRequest.id]: one per screen. */
+    val deepDives = mutableMapOf<Long, com.boldblot.backgammonplyground.ui.deepdive.DeepDiveRequest>()
 
     override fun onCreate() {
         super.onCreate()

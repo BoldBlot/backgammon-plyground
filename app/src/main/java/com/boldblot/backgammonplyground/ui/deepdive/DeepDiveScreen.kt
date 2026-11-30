@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Settings
@@ -90,6 +91,7 @@ import com.boldblot.backgammonplyground.core.CubeEval
 import com.boldblot.backgammonplyground.core.CubeState
 import com.boldblot.backgammonplyground.core.DecisionKind
 import com.boldblot.backgammonplyground.core.DeepDive
+import com.boldblot.backgammonplyground.core.DeepDive.CubeScope
 import com.boldblot.backgammonplyground.core.DeepDive.Tracked
 import com.boldblot.backgammonplyground.core.Player
 import com.boldblot.backgammonplyground.core.MoveNotation
@@ -221,6 +223,10 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit, onSettings: () -> 
                             if (st.hasResults && st.secondary != null) DropdownMenuItem(
                                 text = { Text("Share the grid…") }, leadingIcon = { Icon(Icons.Default.Share, null) },
                                 onClick = { menu = false; share(gridCapture, "grid") },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Edit position") }, leadingIcon = { Icon(Icons.Default.Edit, null) },
+                                onClick = { menu = false; vm.editPosition() },
                             )
                             DropdownMenuItem(
                                 text = { Text("Settings") }, leadingIcon = { Icon(Icons.Default.Settings, null) },
@@ -450,37 +456,41 @@ private fun Setup(st: DeepDiveState, vm: DeepDiveViewModel) {
         "The decisions followed are under the board: tap a colour to pick another, + Add to follow more.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    st.dims.forEachIndexed { d, dim ->
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (d == 0) "What to change" else "And", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            if (d == 1) IconButton(onClick = vm::removeDim) { Icon(Icons.Default.Close, "Remove the second change") }
+    // The two changes on tabs: one at a time, and the board's taps edit the one open.
+    val two = st.dims.size == 2
+    val d = if (two) st.editDim.coerceIn(0, 1) else 0
+    val dim = st.dims[d]
+    androidx.compose.material3.SecondaryTabRow(selectedTabIndex = d) {
+        st.dims.forEachIndexed { i, x ->
+            androidx.compose.material3.Tab(selected = d == i, onClick = { vm.selectDim(i) }, text = { Text("Change ${i + 1}: ${x.mode.label}", maxLines = 1) })
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (m in DiveMode.offered) FilterChip(selected = dim.mode == m || (m == DiveMode.CHECKERS && dim.checkers), onClick = { vm.setMode(d, m) }, label = { Text(m.label) })
-            // One tap: your score along one change, the opponent's along the other.
-            if (d == 0 && st.base.setup.matchLength > 0) androidx.compose.material3.AssistChip(onClick = vm::bothScores, label = { Text("Your score × opponent's") })
-        }
-        when (dim.mode) {
-            DiveMode.CHECKER, DiveMode.CHECKERS -> SlotsEditor(st, vm, d)
-            DiveMode.SCORE -> {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = dim.scorePlayer == Player.CPU, onClick = { vm.setScorePlayer(d, Player.CPU) }, label = { Text("Opponent's score") })
-                    FilterChip(selected = dim.scorePlayer == Player.HUMAN, onClick = { vm.setScorePlayer(d, Player.HUMAN) }, label = { Text("Your score") })
-                }
-                ScoreRange(st, vm, d)
-            }
-            DiveMode.CUBE -> Text(
-                "The cube centred, then owned at 2, 4 and 8 by " + when {
-                    st.base.doubled -> "the doubler."
-                    st.base.dice == null -> "you."
-                    else -> "you and by your opponent."
-                },
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        if (!two) androidx.compose.material3.Tab(selected = false, onClick = vm::addDim, text = { Text("+ Change 2", maxLines = 1) })
     }
-    if (st.dims.size == 1) TextButton(onClick = vm::addDim) {
-        Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Add a second change")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (m in DiveMode.offered) FilterChip(selected = dim.mode == m || (m == DiveMode.CHECKERS && dim.checkers), onClick = { vm.setMode(d, m) }, label = { Text(m.label) })
+        // One tap: your score along one change, the opponent's along the other.
+        if (d == 0 && st.base.setup.matchLength > 0) androidx.compose.material3.AssistChip(onClick = vm::bothScores, label = { Text("Your score × opponent's") })
+    }
+    when (dim.mode) {
+        DiveMode.CHECKER, DiveMode.CHECKERS -> SlotsEditor(st, vm, d)
+        DiveMode.SCORE -> {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = dim.scorePlayer == Player.CPU, onClick = { vm.setScorePlayer(d, Player.CPU) }, label = { Text("Opponent's score") })
+                FilterChip(selected = dim.scorePlayer == Player.HUMAN, onClick = { vm.setScorePlayer(d, Player.HUMAN) }, label = { Text("Your score") })
+            }
+            ScoreRange(st, vm, d)
+        }
+        DiveMode.CUBE -> Text(
+            "The cube centred, then owned at 2, 4 and 8 by " + when {
+                st.base.doubled -> "the doubler."
+                st.base.dice == null -> "you."
+                else -> "you and by your opponent."
+            },
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (two && d == 1) TextButton(onClick = vm::removeDim) {
+        Icon(Icons.Default.Close, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Remove change 2")
     }
     // Compare only the followed plays (moved here from Settings → Deep dive; the setting is the same).
     if (st.base.isChecker) {
@@ -536,11 +546,19 @@ private fun ScoreRange(st: DeepDiveState, vm: DeepDiveViewModel, d: Int) {
         Text("$to-away", style = MaterialTheme.typography.titleSmall)
         IconButton(onClick = { vm.setScoreRange(d, from, to + 1, dim.money) }, enabled = to < from) { Icon(Icons.Default.Add, "More") }
     }
+    // A cube decision has no Crawford game, and the doubler's cube is dead at 1-away.
+    val crawfordSteps = DeepDive.hasCrawfordSteps(st.base)
+    val dead = DeepDive.deadAtOne(st.base, dim.scorePlayer)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         FilterChip(selected = dim.pre, onClick = { vm.setScoreKinds(d, !dim.pre, dim.crawford, dim.post) }, label = { Text("Pre-Crawford") })
-        FilterChip(selected = dim.crawford, enabled = to == 1, onClick = { vm.setScoreKinds(d, dim.pre, !dim.crawford, dim.post) }, label = { Text("Crawford game") })
-        FilterChip(selected = dim.post, enabled = to == 1, onClick = { vm.setScoreKinds(d, dim.pre, dim.crawford, !dim.post) }, label = { Text("Post-Crawford") })
+        FilterChip(selected = dim.crawford && crawfordSteps && !dead, enabled = to == 1 && crawfordSteps && !dead, onClick = { vm.setScoreKinds(d, dim.pre, !dim.crawford, dim.post) }, label = { Text("Crawford game") })
+        FilterChip(selected = dim.post && !dead, enabled = to == 1 && !dead, onClick = { vm.setScoreKinds(d, dim.pre, dim.crawford, !dim.post) }, label = { Text("Post-Crawford") })
     }
+    if (!crawfordSteps) Text(
+        if (dead) "A cube decision: the doubler has no cube at 1-away, so this score stops at 2-away."
+        else "A cube decision: no Crawford game, which is played without the cube.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     if (!twoScores) Row(verticalAlignment = Alignment.CenterVertically) {
         Text("And an unlimited game", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         androidx.compose.material3.Switch(checked = dim.money, onCheckedChange = { vm.setScoreRange(d, from, to, it) })
@@ -664,13 +682,19 @@ private fun Results(st: DeepDiveState, vm: DeepDiveViewModel, chartCapture: com.
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(ver.label + if (ver.isBase) " (as it is)" else "", style = MaterialTheme.typography.bodySmall)
-                    Text(st.bestText(i), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(st.bestText(i) + (st.cubeLeadOf(i)?.let { " · ${leadText(it, unit)} to the next" } ?: ""), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TrackedPills(st, i, unit)
             }
             if (i == st.selected) VersionDetails(st, vm, i, unit)
         }
     }
+}
+
+/** A cube verdict's distance to the next ([DeepDive.cubeLead]): ".034", or "34" in mEq. */
+private fun leadText(v: Float, unit: ErrorUnit): String = when (unit) {
+    ErrorUnit.MEQ -> (v * 1000).roundToInt().toString()
+    else -> String.format(java.util.Locale.US, "%.3f", v).removePrefix("0")
 }
 
 private fun pctText(v: Double) = String.format(java.util.Locale.US, "%.1f%%", v * 100)
@@ -733,7 +757,7 @@ private fun VersionDetails(st: DeepDiveState, vm: DeepDiveViewModel, i: Int, uni
                     if (t is Tracked.Play) chances(probsOf(t.move))
                 }
             }
-            st.results.getOrNull(i)?.analysis?.cube?.let { CubeRows(st, it, v) }
+            st.results.getOrNull(i)?.analysis?.cube?.let { CubeRows(st, it, v, i, unit) }
             val app = vm.app
             var saving by remember { mutableStateOf(false) }
             var sharing by remember { mutableStateOf(false) }
@@ -791,16 +815,31 @@ private fun TrackedPills(st: DeepDiveState, i: Int, unit: ErrorUnit) {
 
 /** The cube actions of the version shown, each followed one marked in its colour. */
 @Composable
-private fun CubeRows(st: DeepDiveState, e: CubeEval, v: com.boldblot.backgammonplyground.core.DeepDive.Version) {
+private fun CubeRows(st: DeepDiveState, e: CubeEval, v: com.boldblot.backgammonplyground.core.DeepDive.Version, i: Int, unit: ErrorUnit) {
     val doubled = v.position.doubled
-    val rows: List<Triple<String, Float, List<DecisionKind>>> = if (doubled) listOf(
-        Triple("Take", -e.doubleTake, listOf(DecisionKind.TAKE)),
-        Triple("Pass", -e.doublePass, listOf(DecisionKind.PASS)),
-    ) else listOf(
-        Triple("No double", e.noDouble, listOf(DecisionKind.NO_DOUBLE)),
-        Triple("Double, take", e.doubleTake, if (e.doubleTake <= e.doublePass) listOf(DecisionKind.DOUBLE) else emptyList()),
-        Triple("Double, pass", e.doublePass, if (e.doublePass < e.doubleTake) listOf(DecisionKind.DOUBLE) else emptyList()),
-    )
+    // The doubler's values; a take decision shows the taker's (the bottom player's).
+    val sign = if (doubled) -1f else 1f
+    val takes = e.doubleTake <= e.doublePass
+    val noDouble = Triple("No double", sign * e.noDouble, listOf(DecisionKind.NO_DOUBLE))
+    val rows: List<Triple<String, Float, List<DecisionKind>>> = when (st.cubeView) {
+        CubeScope.ALL -> if (doubled) listOf(
+            noDouble,
+            Triple("Take", -e.doubleTake, listOf(DecisionKind.TAKE)),
+            Triple("Pass", -e.doublePass, listOf(DecisionKind.PASS)),
+        ) else listOf(
+            noDouble,
+            Triple("Double, take", e.doubleTake, listOf(DecisionKind.TAKE)),
+            Triple("Double, pass", e.doublePass, listOf(DecisionKind.PASS)),
+        )
+        CubeScope.DOUBLE -> listOf(
+            noDouble,
+            Triple(if (takes) "Double, take" else "Double, pass", sign * minOf(e.doubleTake, e.doublePass), listOf(DecisionKind.DOUBLE)),
+        )
+        CubeScope.TAKE -> listOf(
+            Triple(if (doubled) "Take" else "Double, take", sign * e.doubleTake, listOf(DecisionKind.TAKE)),
+            Triple(if (doubled) "Pass" else "Double, pass", sign * e.doublePass, listOf(DecisionKind.PASS)),
+        )
+    }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         for ((label, value, kinds) in rows) {
             val k = st.tracked.indexOfFirst { it is Tracked.Cube && it.kind in kinds }
@@ -815,6 +854,12 @@ private fun CubeRows(st: DeepDiveState, e: CubeEval, v: com.boldblot.backgammonp
                     Text("  MWC ${pctText(it)}", style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
                 }
             }
+        }
+        st.cubeLeadOf(i)?.let {
+            Text(
+                "${st.cubeBestOf(i)?.label}: ${leadText(it, unit)} to the next decision",
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp),
+            )
         }
     }
 }
@@ -840,12 +885,13 @@ private fun ViewChips(st: DeepDiveState, vm: DeepDiveViewModel) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         FilterChip(selected = !st.absolute, onClick = { vm.setAbsolute(false) }, label = { Text("Loss to best") })
         FilterChip(selected = st.absolute, onClick = { vm.setAbsolute(true) }, label = { Text("Equity") })
-        if (st.secondary != null && st.base.isChecker) for (m in GridMode.entries) FilterChip(
+        // Cube grids: the colour alone, or with the distance to the next decision.
+        if (st.secondary != null) for (m in GridMode.entries.filter { st.base.isChecker || it != GridMode.CLOSE }) FilterChip(
             selected = st.gridMode == m, onClick = { vm.setGridMode(m) },
             label = { Text(if (m == GridMode.CLOSE) "Within ${String.format(java.util.Locale.US, "%.3f", st.closeWithin).removePrefix("0")}" else m.label) },
         )
-        // Cube on roll: follow one decision, its two choices each against the other.
-        if (!st.base.isChecker && !st.base.doubled) for (cv in CubeView.entries) FilterChip(
+        // A cube decision: the whole of it, or one decision's two choices, each against the other.
+        if (!st.base.isChecker) for (cv in CubeScope.entries) FilterChip(
             selected = st.cubeView == cv, onClick = { vm.setCubeView(cv) }, label = { Text(cv.label) },
         )
         if (!st.base.isChecker && st.versions.any { it.position.setup.matchLength == 0 }) FilterChip(
@@ -1013,8 +1059,13 @@ private fun BestGrid(st: DeepDiveState, onSelect: (Int) -> Unit) {
     st.versions.forEachIndexed { i, v -> at[v.coords[st.primary] to v.coords[sec]] = i }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val cube = !st.base.isChecker
+    val unit = LocalErrorUnit.current
     Text(
-        if (cube) "The best cube action (the doubler's view)" else "Which followed play is best (grey: none of them)",
+        if (cube) when (st.cubeView) {
+            DeepDive.CubeScope.ALL -> "The best cube action (the doubler's view)"
+            DeepDive.CubeScope.DOUBLE -> "Double or not (the doubler's view)"
+            DeepDive.CubeScope.TAKE -> "The answer to a double"
+        } + if (st.gridMode == GridMode.LEAD) ", with the distance to the next decision" else "" else "Which followed play is best (grey: none of them)",
         style = MaterialTheme.typography.labelMedium, color = muted,
     )
     // The axes named: across, then down.
@@ -1053,7 +1104,7 @@ private fun BestGrid(st: DeepDiveState, onSelect: (Int) -> Unit) {
                             }
                         }
                         // What the square says: the best play's lead over the next ("+.034"), or how many plays are close.
-                        val text = if (i == null || cube) null else when (st.gridMode) {
+                        val text = if (i == null) null else if (cube) st.cubeLeadOf(i)?.takeIf { st.gridMode == GridMode.LEAD }?.let { leadText(it, unit) } else when (st.gridMode) {
                             GridMode.COLOUR -> null
                             GridMode.LEAD -> st.leadOf(i)?.let { "+" + String.format(java.util.Locale.US, "%.3f", it).removePrefix("0") }
                             GridMode.CLOSE -> st.closeOf(i)?.toString()
@@ -1086,7 +1137,8 @@ private fun BestGrid(st: DeepDiveState, onSelect: (Int) -> Unit) {
         // The colours' key.
         val shown = st.versions.indices.mapNotNull { st.cubeBestOf(it) }.toSet()
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            for (b in DeepDive.CubeBest.entries) if (b in shown || b != DeepDive.CubeBest.DOUBLE_BEAVER) Row(verticalAlignment = Alignment.CenterVertically) {
+            // Beavers only where one shows.
+            for (b in st.cubeView.verdicts) if (b in shown || (b != DeepDive.CubeBest.DOUBLE_BEAVER && b != DeepDive.CubeBest.BEAVER)) Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).background(cubeBestColor(b), RoundedCornerShape(2.dp)))
                 Spacer(Modifier.width(4.dp))
                 Text(b.label, style = MaterialTheme.typography.labelSmall)

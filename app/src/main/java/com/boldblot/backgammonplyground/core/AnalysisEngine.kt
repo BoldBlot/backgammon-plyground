@@ -230,6 +230,12 @@ data class Depth(val plies: Int, val filter: MoveFilter = MoveFilter.ALL, val se
         else -> "$plies-ply ${filter.label}"
     } + (if (incomplete) ", incomplete" else "")
 
+    /**
+     * This depth as the pickers offer it: with the slow analysis modes off ([slow] false, Advanced engine settings), a
+     * plain search of 2 plies or more runs fast. 1-ply and the searches by played-out games stay.
+     */
+    fun offered(slow: Boolean): Depth = if (slow || search != null || plies <= 1 || filter == MoveFilter.FAST) this else copy(filter = MoveFilter.FAST)
+
     /** The depth without its played-out games: what a money game or another engine searches instead. */
     val plain: Depth get() = when {
         search == null -> this

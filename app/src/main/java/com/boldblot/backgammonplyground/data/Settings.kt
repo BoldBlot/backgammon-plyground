@@ -407,6 +407,8 @@ data class Settings(
     /** PureTD's network size, and money checker plays scored with its cubeful network (Advanced engine settings). */
     val puretdNet: PureTdNet = PureTdNet.WIDE,
     val cubefulCheckers: Boolean = true,
+    /** The Standard and Pruned searches are offered (Advanced engine settings); off, saved ones run as Fast ([Depth.offered]). */
+    val slowModes: Boolean = false,
     /** In the Crawford game a "CRAWFORD" sign stands on the bar instead of the cube (off: the bar is empty). */
     val crawfordSign: Boolean = true,
     /** Errors in equity or in thousandths of it (mEq), everywhere. */
@@ -520,18 +522,18 @@ data class Settings(
     fun withTopXFiled(id: Long, count: Int): Set<String> =
         (topXFiled.filterNot { it.startsWith("$id:") } + "$id:$count").sortedByDescending { it.substringBefore(':').toLongOrNull() ?: 0L }.take(30).toSet()
 
-    val checkerDepth: Depth get() = Depth(checkerPlies, moveFilter)
-    val cubeDepth: Depth get() = Depth(cubePlies, if (cubeFast && cubePlies > 1) MoveFilter.FAST else MoveFilter.ALL)
+    val checkerDepth: Depth get() = Depth(checkerPlies, moveFilter).offered(slowModes)
+    val cubeDepth: Depth get() = Depth(cubePlies, if (cubeFast && cubePlies > 1) MoveFilter.FAST else MoveFilter.ALL).offered(slowModes)
 
     /** The analysis depths for a match ([match]) or a money game. */
-    fun checkerDepth(match: Boolean): Depth = if (match && matchChecker >= 0) Depth.of(matchChecker) else checkerDepth
-    fun cubeDepth(match: Boolean): Depth = if (match && matchCube >= 0) Depth.of(matchCube) else cubeDepth
+    fun checkerDepth(match: Boolean): Depth = if (match && matchChecker >= 0) Depth.of(matchChecker).offered(slowModes) else checkerDepth
+    fun cubeDepth(match: Boolean): Depth = if (match && matchCube >= 0) Depth.of(matchCube).offered(slowModes) else cubeDepth
 
     /** The quiz's depths ([quizOwnDepths]), for a match ([match]) or a money game. */
     fun quizCheckerDepth(match: Boolean): Depth =
-        (if (match) quizMatchChecker else quizChecker).takeIf { quizOwnDepths && it >= 0 }?.let { Depth.of(it) } ?: checkerDepth(match)
+        (if (match) quizMatchChecker else quizChecker).takeIf { quizOwnDepths && it >= 0 }?.let { Depth.of(it).offered(slowModes) } ?: checkerDepth(match)
     fun quizCubeDepth(match: Boolean): Depth =
-        (if (match) quizMatchCube else quizCube).takeIf { quizOwnDepths && it >= 0 }?.let { Depth.of(it) } ?: cubeDepth(match)
+        (if (match) quizMatchCube else quizCube).takeIf { quizOwnDepths && it >= 0 }?.let { Depth.of(it).offered(slowModes) } ?: cubeDepth(match)
 
     /** Both kinds of game in one number ([Depth.dual]): the engine takes the half that fits the position. */
     val checkerCode: Int get() = Depth.dual(checkerDepth.code, checkerDepth(true).code)
@@ -541,14 +543,14 @@ data class Settings(
     val playCheckerCode: Int
         get() = when (val p = intuitionPlies) {
             null -> checkerCode
-            in 1..Depth.MAX_SEARCH_PLIES -> Depth(p, moveFilter).code
-            else -> Depth.dual(Depth(3, moveFilter).code, p)
+            in 1..Depth.MAX_SEARCH_PLIES -> Depth(p, moveFilter).offered(slowModes).code
+            else -> Depth.dual(Depth(3, moveFilter).offered(slowModes).code, p)
         }
     val playCubeCode: Int
         get() = when (val p = intuitionPlies) {
             null -> cubeCode
-            in 1..Depth.MAX_SEARCH_PLIES -> Depth(p).code
-            else -> Depth.dual(Depth(3).code, GameSearch.C44.code)
+            in 1..Depth.MAX_SEARCH_PLIES -> Depth(p).offered(slowModes).code
+            else -> Depth.dual(Depth(3).offered(slowModes).code, GameSearch.C44.code)
         }
     /** What autofinish plays the human's side with (see [AutoFinishDepth]). */
     val autoCheckerCode: Int
@@ -759,6 +761,7 @@ class SettingsStore(private val context: Context) {
         val backgroundPriority = stringPreferencesKey("background_priority")
         val puretdNet = stringPreferencesKey("puretd_net")
         val cubefulCheckers = booleanPreferencesKey("cubeful_checkers")
+        val slowModes = booleanPreferencesKey("slow_analysis_modes")
         val crawfordSign = booleanPreferencesKey("crawford_sign")
         val errorUnit = stringPreferencesKey("error_unit")
         val quickCubeCheck = stringPreferencesKey("quick_cube_check")
@@ -922,6 +925,7 @@ class SettingsStore(private val context: Context) {
             backgroundPriority = p.enum(Keys.backgroundPriority, d.backgroundPriority),
             puretdNet = p.enum(Keys.puretdNet, d.puretdNet),
             cubefulCheckers = p[Keys.cubefulCheckers] ?: d.cubefulCheckers,
+            slowModes = p[Keys.slowModes] ?: d.slowModes,
             crawfordSign = p[Keys.crawfordSign] ?: d.crawfordSign,
             errorUnit = p.enum(Keys.errorUnit, d.errorUnit),
             quickCubeCheck = p.enum(Keys.quickCubeCheck, d.quickCubeCheck),
@@ -1075,6 +1079,7 @@ class SettingsStore(private val context: Context) {
             p[Keys.backgroundPriority] = s.backgroundPriority.name
             p[Keys.puretdNet] = s.puretdNet.name
             p[Keys.cubefulCheckers] = s.cubefulCheckers
+            p[Keys.slowModes] = s.slowModes
             p[Keys.crawfordSign] = s.crawfordSign
             p[Keys.errorUnit] = s.errorUnit.name
             p[Keys.quickCubeCheck] = s.quickCubeCheck.name

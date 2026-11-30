@@ -25,6 +25,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -163,11 +164,12 @@ class MainActivity : ComponentActivity() {
             val checkerStyle by androidx.compose.runtime.remember { app.settings.settings.map { it.checkerStyle } }.collectAsState(initial = com.boldblot.backgammonplyground.data.CheckerStyle.RIMMED)
             val scoreAway by androidx.compose.runtime.remember { app.settings.settings.map { it.scoreAway } }.collectAsState(initial = false)
             val cubeSpread by androidx.compose.runtime.remember { app.settings.settings.map { it.showCubeSpread } }.collectAsState(initial = false)
+            val slowModes by androidx.compose.runtime.remember { app.settings.settings.map { it.slowModes } }.collectAsState(initial = false)
             val shareDark by androidx.compose.runtime.remember { app.settings.settings.map { it.shareDark } }.collectAsState(initial = false)
             com.boldblot.backgammonplyground.ui.review.PositionShare.dark = shareDark
             val shareChances by androidx.compose.runtime.remember { app.settings.settings.map { it.shareChances } }.collectAsState(initial = true)
             GammonTheme {
-                androidx.compose.runtime.CompositionLocalProvider(com.boldblot.backgammonplyground.ui.components.LocalShareDark provides shareDark, com.boldblot.backgammonplyground.ui.components.LocalShareChances provides shareChances, com.boldblot.backgammonplyground.ui.components.LocalScoreAway provides scoreAway, com.boldblot.backgammonplyground.ui.components.LocalCubeSpread provides cubeSpread, com.boldblot.backgammonplyground.ui.components.LocalErrorUnit provides errorUnit, com.boldblot.backgammonplyground.ui.components.LocalCheckerStyle provides checkerStyle) {
+                androidx.compose.runtime.CompositionLocalProvider(com.boldblot.backgammonplyground.ui.components.LocalSlowModes provides slowModes, com.boldblot.backgammonplyground.ui.components.LocalShareDark provides shareDark, com.boldblot.backgammonplyground.ui.components.LocalShareChances provides shareChances, com.boldblot.backgammonplyground.ui.components.LocalScoreAway provides scoreAway, com.boldblot.backgammonplyground.ui.components.LocalCubeSpread provides cubeSpread, com.boldblot.backgammonplyground.ui.components.LocalErrorUnit provides errorUnit, com.boldblot.backgammonplyground.ui.components.LocalCheckerStyle provides checkerStyle) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         Box(Modifier.fillMaxSize().safeDrawingPadding()) { AppNav() }
                     }
@@ -210,6 +212,7 @@ class MainActivity : ComponentActivity() {
             val req = pendingDeepDive ?: return@LaunchedEffect
             app.pendingDeepDive.value = null
             app.deepDive = req
+            app.deepDives[req.id] = req
             nav.navigate("deepdive")
         }
 
@@ -343,7 +346,9 @@ class MainActivity : ComponentActivity() {
                 BlunderScreen(vm, onBack = { nav.popBackStack() }, onSettings = { nav.navigate("settings/POSITIONS") })
             }
             composable("deepdive") {
-                val req = app.deepDive
+                // Each screen keeps its own request: Analyze Position, opened from a deep dive, can start another one.
+                val id = rememberSaveable { app.deepDive?.id ?: 0L }
+                val req = app.deepDives[id]
                 if (req == null) {
                     LaunchedEffect(Unit) { nav.popBackStack() }
                 } else {

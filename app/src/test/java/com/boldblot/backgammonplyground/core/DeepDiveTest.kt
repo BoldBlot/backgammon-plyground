@@ -111,13 +111,98 @@ class DeepDiveTest {
     fun cubeActionsAreIllegalInTheCrawfordGame() {
         val take = base(dice = null, doubled = true)
         assertTrue(DeepDive.isLegal(take, Tracked.Cube(DecisionKind.TAKE)))
-        assertFalse(DeepDive.isLegal(take, Tracked.Cube(DecisionKind.DOUBLE)))
-        val crawford = DeepDive.versions(take, Change.Score(Player.CPU)).first { it.short == "1a Crawford" }
-        assertFalse(DeepDive.isLegal(crawford.position, Tracked.Cube(DecisionKind.TAKE)))
+        // Double / No double of a take decision: the opponent's choice.
+        assertTrue(DeepDive.isLegal(take, Tracked.Cube(DecisionKind.DOUBLE)))
+        val crawford = take.copy(setup = take.setup.copy(score = listOf(6, 0), crawford = true))
+        assertFalse(DeepDive.isLegal(crawford, Tracked.Cube(DecisionKind.NO_DOUBLE)))
+        assertFalse(DeepDive.isLegal(crawford, Tracked.Cube(DecisionKind.TAKE)))
         val double = base(dice = null)
         assertTrue(DeepDive.isLegal(double, Tracked.Cube(DecisionKind.DOUBLE)))
         val theirs = double.copy(setup = double.setup.copy(cube = CubeState(2, Player.CPU)))
         assertFalse(DeepDive.isLegal(theirs, Tracked.Cube(DecisionKind.NO_DOUBLE)))
+    }
+
+    /** Feedback 2026-11-29: a cube decision has no Crawford game, nor a doubler at 1-away. */
+    @Test
+    fun cubeDecisionScoresLeaveOutTheDeadCube() {
+        fun shorts(b: StudyPosition, c: Change.Score) = DeepDive.versions(b, c).map { it.short }
+        val double = base(dice = null)
+        assertEquals(listOf("7a", "6a", "5a", "4a", "3a", "2a", "1a post", "$"), shorts(double, Change.Score(Player.CPU)))
+        // Your own score, doubling: stops at 2-away.
+        assertEquals(listOf("5a", "4a", "3a", "2a", "$"), shorts(double, Change.Score(Player.HUMAN, from = 5)))
+        // A take: the opponent doubles, so theirs stops at 2-away and yours reaches post-Crawford.
+        val take = base(dice = null, doubled = true)
+        assertEquals(listOf("3a", "2a"), shorts(take, Change.Score(Player.CPU, from = 3, money = false)))
+        assertEquals(listOf("3a", "2a", "1a post"), shorts(take, Change.Score(Player.HUMAN, from = 3, money = false)))
+        // Both scores: no version has the doubler 1-away or is a Crawford game.
+        val both = DeepDive.versions(double, listOf(Change.Score(Player.HUMAN, from = 3), Change.Score(Player.CPU, from = 3)))
+        assertEquals(6, both.size)
+        assertTrue(both.none { it.position.setup.crawford || it.position.setup.matchLength - it.position.setup.score[Player.HUMAN] == 1 })
+        assertTrue(DeepDive.problem(double, Change.Score(Player.HUMAN, pre = false, money = false))!!.startsWith("The doubler"))
+        // Checker play keeps them all.
+        assertEquals(9, DeepDive.versions(base(), Change.Score(Player.CPU)).size)
+    }
+
+    /** A deep dive kept with a set by build 117 had those versions: its results stay with their positions. */
+    @Test
+    fun resultsKeptBeforeTheDeadScoresWentStayWithTheirVersions() {
+        val double = base(dice = null)
+        val changes = listOf(Change.Score(Player.CPU))
+        val then = DeepDive.plan(double, changes, deadScores = true).first
+        assertEquals(9, then.size)
+        val saved = com.boldblot.backgammonplyground.ui.deepdive.DiveSave(
+            "", false, false, emptyList(), emptyList(),
+            // Each marked by its place: the stage stands in for the analysis.
+            results = then.indices.map { com.boldblot.backgammonplyground.ui.deepdive.DiveSave.SavedResult(stage = it) },
+        )
+        val now = DeepDive.plan(double, changes).first
+        // The Crawford game (index 6) is gone: post-Crawford and the unlimited game keep 7 and 8.
+        assertEquals(listOf(0, 1, 2, 3, 4, 5, 7, 8), saved.resultsFor(double, changes, now).map { it!!.stage })
+    }
+
+    @Test
+    fun cubeViewsHaveTheirOwnVerdictsAndDistances() {
+        fun e(nd: Float, dt: Float, dp: Float) = CubeEval(nd, dt, dp, maxOf(nd, minOf(dt, dp)), false, false, false, true, emptyList())
+        fun check(eval: CubeEval, scope: DeepDive.CubeScope, verdict: DeepDive.CubeBest, lead: Float, beavers: Boolean = false, doubled: Boolean = false) {
+            assertEquals(verdict, DeepDive.cubeVerdict(eval, scope, beavers, doubled))
+            assertEquals("$eval $scope", lead, DeepDive.cubeLead(eval, scope, beavers, doubled)!!, 1e-6f)
+        }
+        val all = DeepDive.CubeScope.ALL
+        val double = DeepDive.CubeScope.DOUBLE
+        val answer = DeepDive.CubeScope.TAKE
+        // No double: its lead over doubling, the opponent answering at their best (here a take).
+        check(e(0.5f, 0.4f, 1f), all, DeepDive.CubeBest.NO_DOUBLE, 0.1f)
+        // Double, take: 0.15 over no double, but only 0.05 from a pass.
+        check(e(0.8f, 0.95f, 1f), all, DeepDive.CubeBest.DOUBLE_TAKE, 0.05f)
+        check(e(0.8f, 0.95f, 1f), double, DeepDive.CubeBest.DOUBLE, 0.15f)
+        check(e(0.8f, 0.95f, 1f), answer, DeepDive.CubeBest.TAKE, 0.05f)
+        check(e(0.8f, 1.3f, 1f), all, DeepDive.CubeBest.DOUBLE_PASS, 0.2f)
+        check(e(0.8f, 1.3f, 1f), answer, DeepDive.CubeBest.PASS, 0.3f)
+        // Too good stays itself in Double / No double.
+        check(e(1.25f, 1.5f, 1f), all, DeepDive.CubeBest.TOO_GOOD, 0.25f)
+        check(e(1.25f, 1.5f, 1f), double, DeepDive.CubeBest.TOO_GOOD, 0.25f)
+        // A beaver: only with beavers; its distance is the answer's (0.6 against 0.3 for a take).
+        check(e(-0.3f, -0.3f, 1f), answer, DeepDive.CubeBest.BEAVER, 0.3f, beavers = true, doubled = true)
+        check(e(-0.3f, -0.3f, 1f), all, DeepDive.CubeBest.DOUBLE_BEAVER, 0.3f, beavers = true, doubled = true)
+        check(e(-0.3f, -0.3f, 1f), answer, DeepDive.CubeBest.TAKE, 1.3f)
+        assertNull(DeepDive.cubeLead(e(0.1f, 0.2f, 1f).copy(cubeAvailable = false), all, false, false))
+    }
+
+    /** Slow analysis modes off: plain searches from 2-ply run fast, the saved choice kept. */
+    @Test
+    fun withTheSlowModesOffPlainSearchesRunFast() {
+        assertEquals(Depth(3, MoveFilter.FAST), Depth(3, MoveFilter.WIDE).offered(false))
+        assertEquals(Depth(4, MoveFilter.FAST), Depth(4).offered(false))
+        assertEquals(Depth(1), Depth(1).offered(false))
+        assertEquals(Depth(3, MoveFilter.WIDE), Depth(3, MoveFilter.WIDE).offered(true))
+        val t = Depth(4, MoveFilter.WIDE, GameSearch.tRoller(48, cube = false))
+        assertEquals(t, t.offered(false))
+        val s = com.boldblot.backgammonplyground.data.Settings()
+        assertEquals(Depth(3, MoveFilter.FAST), s.checkerDepth)
+        assertEquals(Depth(4, MoveFilter.FAST), s.cubeDepth)
+        assertEquals(Depth(3, MoveFilter.WIDE), s.copy(slowModes = true).checkerDepth)
+        assertEquals(Depth(4), s.copy(slowModes = true).cubeDepth)
+        assertEquals(MoveFilter.WIDE, s.moveFilter)
     }
 
     @Test

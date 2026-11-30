@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.37 — 2026-11-30 (build 118, internal test)
+
+- Settings → Advanced engine settings, "Slow analysis modes" (off): 2-ply and deeper run Fast, saved Standard and
+  Pruned choices included (they are kept, and used again with the switch on). The speed test recommends Fast too.
+- Deep dive: the two changes are on tabs; ⋯ → Edit position opens the position (or the version shown) in Analyze
+  Position, and Back returns to the deep dive.
+- Deep dive, cube decisions: Full, Double / No double or Take / Pass for every decision, takes included; the chart,
+  the grid's colours, the best decision and the marked rows follow the view.
+- Deep dive, cube decisions: the distance to the next decision under each version, and in the grid with Lead.
+- Deep dive, cube decisions: score changes leave out the Crawford game and the doubler's 1-away (the cube is dead).
+- My positions: ⋯ → Modify position starts a new position in Analyze Position from this one.
+- New match: a shorter description of New Best.
+
 ## 0.9.36 — 2026-11-29 (build 117)
 
 - Fixed: the search bar at the bottom could stay up after a quick analysis, counting on with nothing running, and its Stop did nothing.

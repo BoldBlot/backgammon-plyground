@@ -3,6 +3,7 @@ package com.boldblot.backgammonplyground.ui.deepdive
 import android.content.Context
 import com.boldblot.backgammonplyground.AppLog
 import com.boldblot.backgammonplyground.core.DecisionKind
+import com.boldblot.backgammonplyground.core.DeepDive
 import com.boldblot.backgammonplyground.core.DeepDive.Slot
 import com.boldblot.backgammonplyground.core.DeepDive.Tracked
 import com.boldblot.backgammonplyground.core.Depth
@@ -32,6 +33,8 @@ data class DiveSave(
     val cube: Int? = null,
     val primary: Int = 0,
     val results: List<SavedResult?> = emptyList(),
+    /** Which versions [results] belong to: 0 up to build 117, 1 since cube decisions leave out the dead scores. */
+    val rules: Int = 0,
 ) {
     @Serializable
     data class SavedTracked(val move: Move? = null, val cube: String? = null) {
@@ -56,6 +59,16 @@ data class DiveSave(
         fun result() = VersionResult(analysis = analysis, failed = failed, stage = stage)
     }
 
+    /**
+     * The saved results of [versions] (the plan of [base] and [changes] today). A save of rules 0 lists them in the order
+     * of its own versions, which could hold more: each is found by its position.
+     */
+    fun resultsFor(base: StudyPosition, changes: List<DeepDive.Change>, versions: List<DeepDive.Version>): List<VersionResult?> {
+        if (rules >= 1) return List(versions.size) { results.getOrNull(it)?.result() }
+        val then = DeepDive.plan(base, changes, deadScores = true).first
+        return versions.map { v -> results.getOrNull(then.indexOfFirst { it.position == v.position })?.result() }
+    }
+
     fun base(): StudyPosition = StudyPosition(PositionIds.parseXgid(xgid), doubled, beavers)
     fun engineKind(): EngineKind? = engine?.let { e -> EngineKind.entries.firstOrNull { it.name == e } }
 
@@ -74,6 +87,7 @@ data class DiveSave(
             },
             engine = st.engine?.name, checker = st.checkerDepth?.code, cube = st.cubeDepth?.code, primary = st.primary,
             results = st.results.map { r -> r?.let { SavedResult(it.analysis, it.failed, it.stage) } },
+            rules = 1,
         )
 
         private fun file(context: Context, setId: Long) = File(File(context.filesDir, "deepdive"), "$setId.json")

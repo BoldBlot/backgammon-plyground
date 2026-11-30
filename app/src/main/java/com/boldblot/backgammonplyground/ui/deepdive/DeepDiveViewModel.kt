@@ -9,6 +9,7 @@ import com.boldblot.backgammonplyground.core.Board
 import com.boldblot.backgammonplyground.core.DecisionKind
 import com.boldblot.backgammonplyground.core.DeepDive
 import com.boldblot.backgammonplyground.core.DeepDive.Change
+import com.boldblot.backgammonplyground.core.DeepDive.CubeScope
 import com.boldblot.backgammonplyground.core.DeepDive.Slot
 import com.boldblot.backgammonplyground.core.DeepDive.Tracked
 import com.boldblot.backgammonplyground.core.DeepDive.Version
@@ -161,9 +162,6 @@ data class VersionResult(
     }
 }
 
-/** Which cube actions a Deep dive on roll follows, and against what. */
-enum class CubeView(val label: String) { ALL("All actions"), DOUBLE("Double / No double"), TAKE("Take / Pass") }
-
 /** What each square of the grid of two changes shows besides its colour. */
 enum class GridMode(val label: String) { COLOUR("Colour"), LEAD("Lead"), CLOSE("Close plays") }
 
@@ -194,7 +192,9 @@ fun cubeBestColor(b: DeepDive.CubeBest): Color = when (b) {
     DeepDive.CubeBest.DOUBLE_TAKE -> TrackColors[1]
     DeepDive.CubeBest.DOUBLE_PASS -> TrackColors[2]
     DeepDive.CubeBest.TOO_GOOD -> Color(0xFF43A047)
-    DeepDive.CubeBest.DOUBLE_BEAVER -> TrackColors[3]
+    DeepDive.CubeBest.DOUBLE_BEAVER, DeepDive.CubeBest.BEAVER, DeepDive.CubeBest.DOUBLE -> TrackColors[3]
+    DeepDive.CubeBest.TAKE -> TrackColors[1]
+    DeepDive.CubeBest.PASS -> TrackColors[2]
 }
 
 data class DeepDiveState(
@@ -239,8 +239,8 @@ data class DeepDiveState(
     val bestOnly: Boolean = false,
     /** Cube decisions in unlimited games: with beavers. */
     val beavers: Boolean = false,
-    /** Cube decisions on roll: every action against the best, or one decision's two choices, each against the other. */
-    val cubeView: CubeView = CubeView.ALL,
+    /** Cube decisions: the whole of it, or one decision's two choices, each against the other. */
+    val cubeView: CubeScope = CubeScope.ALL,
     /** Plays within this of the best count as close (Settings → Deep dive). */
     val closeWithin: Float = 0.02f,
 ) {
@@ -249,12 +249,21 @@ data class DeepDiveState(
     val focusText: String get() = text(tracked[focusSlot]!!)
     fun focusBest(i: Int): Boolean = (losses.getOrNull(i)?.getOrNull(focusSlot) as? Loss.Value)?.best == true
 
-    /** Version [i]'s best cube action (cube decisions), from its analysis. */
+    /** Version [i]'s verdict in the cube view (cube decisions), from its analysis. */
     fun cubeBestOf(i: Int): DeepDive.CubeBest? {
         val e = results.getOrNull(i)?.analysis?.cube ?: return null
         val p = versions.getOrNull(i)?.position ?: return null
-        return DeepDive.cubeBest(e, beavers = if (p.setup.matchLength == 0) beavers else false, doubled = p.doubled)
+        return DeepDive.cubeVerdict(e, cubeView, beaversIn(p), p.doubled)
     }
+
+    /** How far version [i]'s cube verdict is from the next one ([DeepDive.cubeLead]), or null. */
+    fun cubeLeadOf(i: Int): Float? {
+        val e = results.getOrNull(i)?.analysis?.cube ?: return null
+        val p = versions.getOrNull(i)?.position ?: return null
+        return DeepDive.cubeLead(e, cubeView, beaversIn(p), p.doubled)
+    }
+
+    private fun beaversIn(p: StudyPosition): Boolean = p.setup.matchLength == 0 && beavers
 
     /** The best play's lead over the second (version [i]'s analysis), or null. */
     fun leadOf(i: Int): Float? {
@@ -408,7 +417,10 @@ data class DeepDiveState(
         val kind = (t as? Tracked.Cube)?.kind
         return when {
             v.position.doubled -> when (kind) {
-                null -> maxOf(-e.doubleTake, -e.doublePass)
+                // The best of the view: in Double / No double the doubler's choice, else the taker's.
+                null -> if (cubeView == CubeScope.DOUBLE) -maxOf(e.noDouble, after) else maxOf(-e.doubleTake, -e.doublePass)
+                DecisionKind.NO_DOUBLE -> -e.noDouble
+                DecisionKind.DOUBLE -> -after
                 DecisionKind.TAKE -> -e.doubleTake
                 DecisionKind.PASS -> -e.doublePass
                 else -> null
@@ -427,7 +439,9 @@ data class DeepDiveState(
         val v = versions.getOrNull(i) ?: return ""
         val a = results.getOrNull(i)?.analysis ?: return ""
         a.checker?.candidates?.firstOrNull()?.let { return MoveNotation.format(v.position.board, Player.HUMAN, it.move) }
-        a.cube?.let { return bestCubeLabel(it, if (v.position.doubled) DecisionKind.TAKE else null, v.position.beavers) }
+        a.cube?.let {
+            return if (cubeView == CubeScope.ALL) bestCubeLabel(it, null, beaversIn(v.position)) else cubeBestOf(i)?.label.orEmpty()
+        }
         return ""
     }
 }
@@ -455,6 +469,8 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
             base = p, options = (options + slots.filter { t -> options.none { same(p, it, t) } }), tracked = slots + List(DeepDive.MAX_TRACKED - slots.size) { null },
             engine = request.engine, checkerDepth = request.checker, cubeDepth = request.cube, baseAnalysis = request.analysis,
             dims = listOf(DimSetup(if (p.isChecker) DiveMode.CHECKERS else DiveMode.CUBE)),
+            // A take decision opens on the answer to the double.
+            cubeView = if (!p.isChecker && p.doubled) CubeScope.TAKE else CubeScope.ALL,
         )
         return request.restore?.let { restored(fresh, it) } ?: fresh
     }
@@ -467,10 +483,13 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
             tracked = tracked + List(DeepDive.MAX_TRACKED - tracked.size) { null },
             options = s.options + tracked.filterNotNull().filter { t -> s.options.none { same(s.base, it, t) } },
             dims = dims, engine = r.engineKind() ?: s.engine,
+            cubeView = tracked.filterIsInstance<Tracked.Cube>().map { it.kind }.toSet().let { kinds ->
+                CubeScope.entries.firstOrNull { it.kinds.toSet() == kinds } ?: s.cubeView
+            },
             checkerDepth = r.checker?.let { Depth.of(it) } ?: s.checkerDepth, cubeDepth = r.cube?.let { Depth.of(it) } ?: s.cubeDepth,
         )
         val (versions, axes) = DeepDive.plan(s1.base, s1.changes)
-        val results = List(versions.size) { i -> r.results.getOrNull(i)?.result() }
+        val results = r.resultsFor(s1.base, s1.changes, versions)
         AppLog.i("Deep dive: opened from a set, ${versions.size} versions, ${results.count { it?.analysis != null }} analyzed")
         withLosses(s1.copy(versions = versions, axes = axes, results = results, selected = versions.indexOfFirst { it.isBase }.coerceAtLeast(0), primary = r.primary.coerceIn(0, (dims.size - 1).coerceAtLeast(0)), saved = true))
     }.onFailure { AppLog.error("Deep dive: could not open the one kept with a set", it) }.getOrNull()
@@ -526,18 +545,13 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
 
     fun setFocus(k: Int) = _state.update { it.copy(focus = k) }
 
-    /** Cube on roll: which decision is followed (all actions, Double / No double, or Take / Pass), each against the other choice. */
-    fun setCubeView(v: CubeView) = _state.update { st ->
-        if (st.base.isChecker || st.base.doubled) return@update st
-        val kinds = when (v) {
-            CubeView.ALL -> listOf(DecisionKind.NO_DOUBLE, DecisionKind.TAKE, DecisionKind.PASS)
-            CubeView.DOUBLE -> listOf(DecisionKind.DOUBLE, DecisionKind.NO_DOUBLE)
-            CubeView.TAKE -> listOf(DecisionKind.TAKE, DecisionKind.PASS)
-        }
-        val n = maxOf(st.tracked.size, kinds.size)
-        val tracked: List<Tracked?> = List(n) { i -> kinds.getOrNull(i)?.let { Tracked.Cube(it) } }
-        AppLog.i("Deep dive: cube view ${v.name}")
-        withLosses(st.copy(cubeView = v, tracked = tracked, focus = 0))
+    /** Which part of a cube decision is looked at (the whole of it, Double / No double, or Take / Pass): its actions are followed. */
+    fun setCubeView(v: CubeScope) = _state.update { st ->
+        if (st.base.isChecker) return@update st
+        val followed = v.kinds.map { Tracked.Cube(it) }
+        val tracked: List<Tracked?> = List(DeepDive.MAX_TRACKED) { i -> followed.getOrNull(i) }
+        AppLog.i("Deep dive: cube view ${v.name}, ${if (st.base.doubled) "take" else "double"} decision, ${PositionIds.toXgid(st.base.setup)}")
+        withLosses(st.copy(cubeView = v, tracked = tracked, options = followed, focus = 0))
     }
     fun setAbsolute(v: Boolean) = _state.update { it.copy(absolute = v) }
     fun setGridMode(m: GridMode) = _state.update { it.copy(gridMode = m) }
@@ -598,7 +612,13 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
             used != DiveMode.CUBE -> DiveMode.CUBE
             else -> DiveMode.CHECKERS
         }
-        st.copy(dims = st.dims + DimSetup(mode), primary = 0)
+        st.copy(dims = st.dims + DimSetup(mode), editDim = 1, editing = 0, primary = 0)
+    }
+
+    /** The change's tab opened in the setup: the board's taps edit it. */
+    fun selectDim(d: Int) = _state.update { st ->
+        val dim = st.dims.getOrNull(d) ?: return@update st
+        if (st.editDim == d) st else st.copy(editDim = d, editing = maxOf(0, dim.slots.lastIndex))
     }
 
     fun removeDim() = _state.update { it.copy(dims = it.dims.take(1), editDim = 0, editing = it.dims[0].slots.size.coerceAtMost(maxOf(0, it.dims[0].slots.lastIndex)), primary = 0) }
@@ -840,7 +860,7 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
                     r == null || r.analysis == null -> if (r?.failed == true) Loss.Illegal else Loss.Pending
                     t is Tracked.Play -> r.analysis.checker?.let { DeepDive.playLoss(it, v.position.board, t.move) }?.let { Loss.Value(it) } ?: Loss.Pending
                     // Take / Pass on roll: the responder's error, against the other choice (not against the doubler's best).
-                    t is Tracked.Cube && st.cubeView == CubeView.TAKE && !v.position.doubled && (t.kind == DecisionKind.TAKE || t.kind == DecisionKind.PASS) ->
+                    t is Tracked.Cube && st.cubeView == CubeScope.TAKE && !v.position.doubled && (t.kind == DecisionKind.TAKE || t.kind == DecisionKind.PASS) ->
                         r.analysis.cube?.let { e -> if (!e.cubeAvailable) Loss.Illegal else Loss.Value(com.boldblot.backgammonplyground.core.DecisionMath.takeError(e, t.kind, v.position.beavers)) } ?: Loss.Pending
                     t is Tracked.Cube -> r.analysis.cube?.let { e -> DeepDive.cubeLoss(e, t.kind, v.position.beavers, v.position.doubled)?.let { Loss.Value(it) } ?: Loss.Illegal } ?: Loss.Pending
                     else -> Loss.Pending
@@ -901,6 +921,15 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
         val v = _state.value.versions.getOrNull(i) ?: return
         val p = v.position
         app.pendingAnalyze.value = PositionIds.toXgid(p.setup.copy(doubled = p.doubled))
+    }
+
+    /** "Edit position" in the menu: Analyze Position with the version shown, or before a run the position the dive starts from. */
+    fun editPosition() {
+        val st = _state.value
+        val p = st.versions.getOrNull(st.selected)?.position ?: st.base
+        val xgid = PositionIds.toXgid(p.setup.copy(doubled = p.doubled))
+        AppLog.i("Deep dive: edit position (${if (st.hasResults) "version " + st.versions[st.selected].label else "the setup's"}), $xgid")
+        app.pendingAnalyze.value = xgid
     }
 
     /** Which versions Save keeps. */

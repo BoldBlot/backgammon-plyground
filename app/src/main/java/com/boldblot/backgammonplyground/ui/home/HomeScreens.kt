@@ -369,7 +369,7 @@ fun NewMatchScreen(app: PlyGroundApp, hasMatch: Boolean, onStart: (MatchRules, C
         }
         val strength: @Composable () -> Unit = {
             EngineChips(engine, { engine = it }, Modifier.padding(bottom = 4.dp))
-            LevelRow(CpuLevel.NEW_BEST.label, "Matches with PureTD: checker 3/36/7, cube 3/44/7 (short played-out games) · otherwise as PR <1", level == CpuLevel.NEW_BEST) { level = CpuLevel.NEW_BEST }
+            LevelRow(CpuLevel.NEW_BEST.label, "Matches with PureTD: 3-ply, then short played-out games · otherwise as PR <1", level == CpuLevel.NEW_BEST) { level = CpuLevel.NEW_BEST }
             LevelRow("PR <1 · World champion", "Checker 3-ply, all moves, cube 3-ply · no mistakes", level == CpuLevel.MAXIMUM) { level = CpuLevel.MAXIMUM }
             LevelRow("PR <2 · World class", "Checker 2-ply, all moves, cube 2-ply · no mistakes · faster", level == CpuLevel.STRONG) { level = CpuLevel.STRONG }
             val preset = MistakeRate.presets.firstOrNull { it.rate == mistakes }
@@ -1832,6 +1832,15 @@ private fun EngineSettings(s: Settings, update: (f: (Settings) -> Settings) -> U
             }
         }
     }
+    HorizontalDivider(Modifier.padding(vertical = 12.dp))
+    Toggle("Slow analysis modes", s.slowModes) { v ->
+        com.boldblot.backgammonplyground.AppLog.i("Setting: slow analysis modes ${if (v) "on" else "off"}")
+        update { it.copy(slowModes = v) }
+    }
+    Note(
+        "Off (the default): 2-ply and deeper always run Fast, which searches deeper only the plays and cube decisions that " +
+            "are close. On: the depth pickers also offer Standard and Pruned, and the choices saved before are used again.",
+    )
     HorizontalDivider(Modifier.padding(vertical = 12.dp))
     Chips("PureTD network", PureTdNet.entries, s.puretdNet, { it.label }) { v -> update { it.copy(puretdNet = v) } }
     Note(s.puretdNet.note + " Applies to play, hints and every analysis, and is recorded with each analysis.")

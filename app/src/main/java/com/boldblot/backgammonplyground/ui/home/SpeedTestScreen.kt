@@ -86,6 +86,9 @@ enum class AnalysisBudget(val ms: Int, val title: String, val note: String) {
 /** One level of a ladder and its rough cost against 1-ply (measured on a PC; only where the test starts depends on it). */
 private class Rung(val depth: Depth, val ratio: Double)
 
+/** The levels the pickers offer ([Depth.offered]), each once. */
+private fun List<Rung>.offered(slow: Boolean) = map { Rung(it.depth.offered(slow), it.ratio) }.distinctBy { it.depth.code }
+
 /** Checker play, weakest first; [match] only: T-Roller (cheaper with the GPU). */
 private fun checkerLadder(match: Boolean, gpu: Boolean): List<Rung> = listOf(
     Rung(Depth(1), 1.0), Rung(Depth(2, MoveFilter.FAST), 6.0), Rung(Depth(3, MoveFilter.FAST), 20.0),
@@ -192,7 +195,7 @@ fun SpeedTestScreen(app: PlyGroundApp, onBack: () -> Unit, autoStart: Boolean = 
                 suspend fun category(title: String, cube: Boolean, match: Boolean): Depth? {
                     val refs = ReferencePositions.of(cube)
                     val hard = refs.first { it.difficulty == RefDifficulty.HARD }.setup
-                    val ladder = if (cube) cubeLadder(match, gpu) else checkerLadder(match, gpu)
+                    val ladder = (if (cube) cubeLadder(match, gpu) else checkerLadder(match, gpu)).offered(s.slowModes)
                     val base = timeOne(app, hard, match, Depth(1).code, cap, "$title, 1-ply").ms.coerceAtLeast(0.5)
                     val start = ladderStart(base, ladder.map { it.ratio }, budget.ms)
                     say("$title: 1-ply ${fmt(base)} on the hard position, starting at ${ladder[start].depth.label(cube)}")
@@ -355,7 +358,8 @@ fun estimateTime(s: com.boldblot.backgammonplyground.data.Settings, depth: Depth
     }.filter { it.second.isNotEmpty() }
     if (measured.isEmpty()) return null
     measured.firstOrNull { it.first == depth.code }?.let { return Estimate(it.second.min(), it.second.max(), false) }
-    val ladder = if (cube) cubeLadder(match, s.gpuGames) else checkerLadder(match, s.gpuGames)
+    val full = if (cube) cubeLadder(match, s.gpuGames) else checkerLadder(match, s.gpuGames)
+    val ladder = full + full.offered(false)
     fun ratio(code: Int) = ladder.firstOrNull { it.depth.code == code }?.ratio
     val want = ratio(depth.code) ?: return null
     // The measured level nearest in cost.

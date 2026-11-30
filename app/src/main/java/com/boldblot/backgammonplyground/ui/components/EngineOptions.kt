@@ -9,6 +9,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -18,6 +19,9 @@ import com.boldblot.backgammonplyground.core.GameSearch
 import com.boldblot.backgammonplyground.core.MAX_SEARCHED
 import com.boldblot.backgammonplyground.core.MIN_SEARCHED
 import com.boldblot.backgammonplyground.core.MoveFilter
+
+/** The Standard and Pruned searches are offered (Settings → Advanced engine settings, "Slow analysis modes"). */
+val LocalSlowModes = staticCompositionLocalOf { false }
 
 /** One chip per engine. */
 @Composable
@@ -142,12 +146,13 @@ fun CheckerDepthPicker(depth: Depth, games: Boolean, compact: Boolean = false, o
         return
     }
     if (search != null) Text("Now: ${search.label} (an older search; pick another to change it)", style = MaterialTheme.typography.labelSmall)
-    if (search == null && depth.plies > 1) {
+    // Slow analysis modes off: every ply runs fast, so there is nothing to pick.
+    if (search == null && depth.plies > 1 && LocalSlowModes.current) {
         Text("Search", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
         EqualChips(VERSIONS, version, { versionLabel(it) }, { onChange(Depth(depth.plies, it)) })
         if (!compact) Text(versionNote(version, depth.plies), style = MaterialTheme.typography.labelSmall)
     }
-    if (search == null && depth.plies == 4 && version != MoveFilter.FAST) {
+    if (search == null && depth.plies == 4 && version != MoveFilter.FAST && LocalSlowModes.current) {
         Text(FOUR_PLY_CHECKER_NOTE, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
     }
 }
@@ -163,7 +168,7 @@ fun CubeDepthPicker(depth: Depth, games: Boolean, onChange: (Depth) -> Unit) {
         return
     }
     if (search != null) Text("Now: ${search.label} (an older search; pick another to change it)", style = MaterialTheme.typography.labelSmall)
-    if (search == null && depth.plies > 1) {
+    if (search == null && depth.plies > 1 && LocalSlowModes.current) {
         EqualChips(listOf(MoveFilter.ALL, MoveFilter.FAST), if (fast) MoveFilter.FAST else MoveFilter.ALL, { if (it == MoveFilter.FAST) "Fast" else "Standard" }, { onChange(Depth(depth.plies, it)) })
         Text(
             if (fast) "Fast: a shallower search first; the full depth only when the decision is close." else "Standard: the full depth every time.",

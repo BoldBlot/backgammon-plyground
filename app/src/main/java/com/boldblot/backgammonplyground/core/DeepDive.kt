@@ -110,16 +110,18 @@ object DeepDive {
         }
         is Change.Score -> when {
             base.setup.matchLength == 0 -> "An unlimited game has no score. Set a match length in Analyze Position."
-            steps(base, change).isEmpty() -> "Turn on Pre-Crawford, or reach 1-away with the Crawford game or post-Crawford."
+            steps(base, change).isEmpty() ->
+                if (deadAtOne(base, change.player)) "The doubler has no cube at 1-away: turn on Pre-Crawford and start from 2-away or more."
+                else "Turn on Pre-Crawford, or reach 1-away with the Crawford game or post-Crawford."
             else -> null
         }
         Change.Cube -> if (base.setup.matchLength > 0 && base.setup.crawford) "No cube in the Crawford game." else null
     }
 
     /** The steps of [change] in [base], in the chart's order (the base one included). */
-    fun steps(base: StudyPosition, change: Change): List<Step> = when (change) {
+    fun steps(base: StudyPosition, change: Change, deadScores: Boolean = false): List<Step> = when (change) {
         is Change.Checkers -> checkerSteps(base, change.slots)
-        is Change.Score -> scoreSteps(base, change)
+        is Change.Score -> scoreSteps(base, change, deadScores)
         Change.Cube -> cubeSteps(base)
     }
 
@@ -135,20 +137,21 @@ object DeepDive {
 
     /**
      * The versions of [changes] and each change's axis labels, keeping only the steps some version has ([Version.coords]
-     * index these axes).
+     * index these axes). [deadScores]: a cube decision's scores as builds up to 117 made them, the Crawford game and the
+     * doubler's 1-away included (for deep dives kept with a set then).
      */
-    fun plan(base: StudyPosition, changes: List<Change>): Pair<List<Version>, List<List<String>>> {
-        val (all, axes) = raw(base, changes)
+    fun plan(base: StudyPosition, changes: List<Change>, deadScores: Boolean = false): Pair<List<Version>, List<List<String>>> {
+        val (all, axes) = raw(base, changes, deadScores)
         val used = axes.indices.map { d -> all.map { it.coords[d] }.toSortedSet().toList() }
         val versions = all.map { v -> v.copy(coords = v.coords.mapIndexed { d, i -> used[d].indexOf(i) }) }
         return versions to axes.indices.map { d -> used[d].map { axes[d][it].short } }
     }
 
-    private fun raw(base: StudyPosition, changes: List<Change>): Pair<List<Version>, List<List<Step>>> {
+    private fun raw(base: StudyPosition, changes: List<Change>, deadScores: Boolean): Pair<List<Version>, List<List<Step>>> {
         // Two scores: no money game (it has no score to cross with the other).
         val two = changes.count { it is Change.Score } == 2
         val made = changes.map { if (two && it is Change.Score) it.copy(money = false) else it }
-        val axes = made.map { steps(base, it) }
+        val axes = made.map { steps(base, it, deadScores) }
         if (axes.isEmpty() || axes.any { it.isEmpty() }) return emptyList<Version>() to axes
         fun rank(c: Change) = when (c) { is Change.Checkers -> 0; is Change.Score -> 1; Change.Cube -> 2 }
         val order = made.indices.sortedBy { rank(made[it]) }
@@ -230,7 +233,16 @@ object DeepDive {
         }.filter { it.apply(base) != null } // combinations that cannot be (a point the other side holds) are left out
     }
 
-    private fun scoreSteps(base: StudyPosition, change: Change.Score): List<Step> {
+    /** Who turns the cube in a cube decision: the opponent for a take. */
+    fun doubler(base: StudyPosition): Int = if (base.doubled) Player.CPU else Player.HUMAN
+
+    /** A cube decision has no Crawford game: the cube is out of play there. */
+    fun hasCrawfordSteps(base: StudyPosition): Boolean = base.isChecker
+
+    /** A cube decision where [player]'s score changes and they are the doubler: at 1-away their cube is dead. */
+    fun deadAtOne(base: StudyPosition, player: Int): Boolean = !base.isChecker && player == doubler(base)
+
+    private fun scoreSteps(base: StudyPosition, change: Change.Score, deadScores: Boolean): List<Step> {
         val s = base.setup
         val n = s.matchLength
         if (n == 0) return emptyList()
@@ -269,8 +281,8 @@ object DeepDive {
         val to = change.to.coerceIn(1, from)
         for (away in from downTo to) {
             if (away > 1) { if (change.pre) add(away, null, "${away}a") }
-            else {
-                if (change.crawford) add(1, true, "1a Crawford")
+            else if (deadScores || !deadAtOne(base, player)) {
+                if (change.crawford && (deadScores || hasCrawfordSteps(base))) add(1, true, "1a Crawford")
                 if (change.post) add(1, false, "1a post")
             }
         }
@@ -318,7 +330,8 @@ object DeepDive {
             val s = p.setup
             val crawford = s.matchLength > 0 && s.crawford
             when (t.kind) {
-                DecisionKind.DOUBLE, DecisionKind.NO_DOUBLE -> !p.doubled && s.dice == null && !crawford && s.cube.canBeTurnedBy(Player.HUMAN)
+                // On a take decision these are the opponent's, who offered the cube.
+                DecisionKind.DOUBLE, DecisionKind.NO_DOUBLE -> s.dice == null && !crawford && s.cube.canBeTurnedBy(doubler(p))
                 // On roll, Take and Pass follow "Double, take" and "Double, pass".
                 DecisionKind.TAKE, DecisionKind.PASS -> !crawford && (p.doubled || (s.dice == null && s.cube.canBeTurnedBy(Player.HUMAN)))
                 DecisionKind.BEAVER -> p.doubled && !crawford
@@ -341,7 +354,71 @@ object DeepDive {
 
     /** The best cube action of a version, the doubler's view (also for a take decision, so the chart is the same). */
     enum class CubeBest(val label: String) {
-        NO_DOUBLE("No double"), DOUBLE_TAKE("Double, take"), DOUBLE_PASS("Double, pass"), TOO_GOOD("Too good"), DOUBLE_BEAVER("Double, beaver")
+        NO_DOUBLE("No double"), DOUBLE_TAKE("Double, take"), DOUBLE_PASS("Double, pass"), TOO_GOOD("Too good"), DOUBLE_BEAVER("Double, beaver"),
+        /** [CubeScope.DOUBLE] only, then [CubeScope.TAKE] only. */
+        DOUBLE("Double"), TAKE("Take"), PASS("Pass"), BEAVER("Beaver")
+    }
+
+    /** What of a cube decision is looked at: the whole of it, the doubler's choice, or the answer to the double. */
+    enum class CubeScope(val label: String) {
+        ALL("Full"), DOUBLE("Double / No double"), TAKE("Take / Pass");
+
+        /** The actions followed in this view. */
+        val kinds: List<DecisionKind>
+            get() = when (this) {
+                ALL -> listOf(DecisionKind.NO_DOUBLE, DecisionKind.TAKE, DecisionKind.PASS)
+                DOUBLE -> listOf(DecisionKind.DOUBLE, DecisionKind.NO_DOUBLE)
+                TAKE -> listOf(DecisionKind.TAKE, DecisionKind.PASS)
+            }
+
+        /** The verdicts this view can show. */
+        val verdicts: List<CubeBest>
+            get() = when (this) {
+                ALL -> listOf(CubeBest.NO_DOUBLE, CubeBest.DOUBLE_TAKE, CubeBest.DOUBLE_PASS, CubeBest.TOO_GOOD, CubeBest.DOUBLE_BEAVER)
+                DOUBLE -> listOf(CubeBest.NO_DOUBLE, CubeBest.DOUBLE, CubeBest.TOO_GOOD)
+                TAKE -> listOf(CubeBest.TAKE, CubeBest.PASS, CubeBest.BEAVER)
+            }
+    }
+
+    /** [eval]'s verdict as [scope] sees it, or null where the cube cannot be turned. */
+    fun cubeVerdict(eval: CubeEval, scope: CubeScope, beavers: Boolean, doubled: Boolean): CubeBest? {
+        if (!eval.cubeAvailable) return null
+        return when (scope) {
+            CubeScope.ALL -> cubeBest(eval, beavers, doubled)
+            CubeScope.DOUBLE -> when {
+                eval.noDouble < DecisionMath.afterDouble(eval, beavers) -> CubeBest.DOUBLE
+                cubeBest(eval, beavers = false) == CubeBest.TOO_GOOD -> CubeBest.TOO_GOOD
+                else -> CubeBest.NO_DOUBLE
+            }
+            CubeScope.TAKE -> when {
+                beavers && eval.doubleTake < 0f && eval.doubleTake < eval.doublePass -> CubeBest.BEAVER
+                eval.doubleTake <= eval.doublePass -> CubeBest.TAKE
+                else -> CubeBest.PASS
+            }
+        }
+    }
+
+    /**
+     * How far the verdict is from the next one (equity). In the two narrow views, the gap between the best choice and the
+     * next. In the full view, the smallest change that would turn the verdict: for No double its lead over doubling (with
+     * the opponent's best answer); for a double or too good, the smaller of that gap and the answer's; for a beaver, the
+     * answer's.
+     */
+    fun cubeLead(eval: CubeEval, scope: CubeScope, beavers: Boolean, doubled: Boolean): Float? {
+        val verdict = cubeVerdict(eval, scope, beavers, doubled) ?: return null
+        val doubling = kotlin.math.abs(eval.noDouble - DecisionMath.afterDouble(eval, beavers))
+        val (take, pass, beaver) = DecisionMath.responseEquities(eval, beavers)
+        val answers = listOfNotNull(take, pass, beaver).sortedDescending()
+        val answer = answers[0] - answers[1]
+        return when (scope) {
+            CubeScope.DOUBLE -> doubling
+            CubeScope.TAKE -> answer
+            CubeScope.ALL -> when (verdict) {
+                CubeBest.NO_DOUBLE -> doubling
+                CubeBest.DOUBLE_BEAVER -> answer
+                else -> minOf(doubling, answer)
+            }
+        }
     }
 
     /**

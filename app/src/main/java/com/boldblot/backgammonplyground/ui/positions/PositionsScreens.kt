@@ -873,6 +873,19 @@ fun PositionDetailScreen(
                                 leadingIcon = { Icon(Icons.Default.Folder, null) },
                                 onClick = { menu = false; savingToMine = true },
                             )
+                            // A new position from this one: Analyze Position with it set up; this one stays as it is.
+                            if (!inSet) DropdownMenuItem(
+                                text = { Text("Modify position") }, enabled = p != null,
+                                leadingIcon = { Icon(Icons.Default.Edit, null) },
+                                onClick = {
+                                    menu = false
+                                    p?.let { cur ->
+                                        val xgid = PositionIds.toXgid(cur.position.setup.copy(doubled = cur.position.doubled))
+                                        com.boldblot.backgammonplyground.AppLog.i("My positions: modify position ${cur.id}, $xgid")
+                                        app.pendingAnalyze.value = xgid
+                                    }
+                                },
+                            )
                             DropdownMenuItem(
                                 text = { Text("Analyze again") }, enabled = p != null && !analyzing,
                                 leadingIcon = { Icon(Icons.Default.Refresh, null) },
