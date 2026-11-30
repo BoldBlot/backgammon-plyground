@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.39 — 2026-11-30 (build 120, internal test)
+
+- Deep dive, cube decisions in the Full view: each version shows two pills, No double / Double (or Too good) above
+  Take / Pass (or Beaver), also when opened, where the lines no longer show losses. The two narrower views keep their
+  losses.
+- Deep dive: Double is a warm yellow.
+- Deep dive: the initial pass is 1-ply by default, for everyone once; Off or another level chosen after that stays.
+- Deep dive: the Remove chip of the second change is beside Checkers, Score and Cube.
+
 ## 0.9.38 — 2026-11-30 (build 119, internal test)
 
 - Deep dive: after the initial pass, the closest decisions are analyzed first (the best play's lead over the next; for

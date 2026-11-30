@@ -125,6 +125,9 @@ private fun fillOf(l: Loss?): Color = when {
 
 private fun inkOf(l: Loss?): Color = if (fillOf(l) == SmallFill) Color.Black else Color.White
 
+/** Text and lines on [fill]: dark on the warm yellow of Double. */
+private fun inkOn(fill: Color): Color = if (fill == DoubleYellow) Color(0xFF1A1A1A) else Color.White
+
 /** The loss as the pills show it: "best", "-0.041" (or "-41.0"), "[!]" where the decision cannot be made. */
 private fun lossText(l: Loss?, unit: ErrorUnit): String = when (l) {
     null, Loss.Pending -> "…"
@@ -471,6 +474,10 @@ private fun Setup(st: DeepDiveState, vm: DeepDiveViewModel) {
         for (m in DiveMode.offered) FilterChip(selected = dim.mode == m || (m == DiveMode.CHECKERS && dim.checkers), onClick = { vm.setMode(d, m) }, label = { Text(m.label) })
         // One tap: your score along one change, the opponent's along the other.
         if (d == 0 && st.base.setup.matchLength > 0) androidx.compose.material3.AssistChip(onClick = vm::bothScores, label = { Text("Your score × opponent's") })
+        if (two && d == 1) androidx.compose.material3.AssistChip(
+            onClick = vm::removeDim, label = { Text("Remove") },
+            leadingIcon = { Icon(Icons.Default.Delete, null, Modifier.size(androidx.compose.material3.AssistChipDefaults.IconSize)) },
+        )
     }
     when (dim.mode) {
         DiveMode.CHECKER, DiveMode.CHECKERS -> SlotsEditor(st, vm, d)
@@ -490,10 +497,6 @@ private fun Setup(st: DeepDiveState, vm: DeepDiveViewModel) {
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    if (two && d == 1) androidx.compose.material3.AssistChip(
-        onClick = vm::removeDim, label = { Text("Remove") },
-        leadingIcon = { Icon(Icons.Default.Delete, null, Modifier.size(androidx.compose.material3.AssistChipDefaults.IconSize)) },
-    )
     // Compare only the followed plays (moved here from Settings → Deep dive; the setting is the same).
     if (st.base.isChecker) {
         val s by vm.app.settings.settings.collectAsState(initial = com.boldblot.backgammonplyground.data.Settings())
@@ -751,11 +754,13 @@ private fun VersionDetails(st: DeepDiveState, vm: DeepDiveViewModel, i: Int, uni
                 val target = m?.let { runCatching { v.position.board.applyMove(Player.HUMAN, it) }.getOrNull() } ?: return c.candidates.firstOrNull()?.probs
                 return c.candidates.firstOrNull { runCatching { v.position.board.applyMove(Player.HUMAN, it.move) }.getOrNull() == target }?.probs
             }
+            if (st.fullCube) VerdictPills(st, i)
             if (best.isEmpty()) Text("Not analyzed yet", style = MaterialTheme.typography.bodySmall)
             else { line(null, "Best: $best", st.equityOf(i, -1), null); chances(probsOf(null)) }
             st.tracked.forEachIndexed { k, t ->
                 if (t != null) {
-                    line(st.colorOf(k), st.text(t), st.equityOf(i, k), st.losses.getOrNull(i)?.getOrNull(k), k)
+                    // The full cube view says it with the two verdicts above: no losses on the lines.
+                    line(st.colorOf(k), st.text(t), st.equityOf(i, k), st.losses.getOrNull(i)?.getOrNull(k)?.takeUnless { st.fullCube }, k)
                     if (t is Tracked.Play) chances(probsOf(t.move))
                 }
             }
@@ -790,10 +795,34 @@ private fun VersionDetails(st: DeepDiveState, vm: DeepDiveViewModel, i: Int, uni
     }
 }
 
+/**
+ * A cube decision in the full view: its two verdicts stacked, whether to double and the answer. One grey pill while it is
+ * not analyzed ("…") or where the cube cannot be turned ("[!]").
+ */
+@Composable
+private fun VerdictPills(st: DeepDiveState, i: Int) {
+    @Composable
+    fun pill(text: String, fill: Color) = Surface(shape = RoundedCornerShape(50), color = fill, modifier = Modifier.width(92.dp)) {
+        Text(
+            text, color = inkOn(fill), maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+    }
+    val verdicts = st.cubeVerdictsOf(i)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (verdicts != null) for (v in verdicts.toList()) pill(v.label, cubeBestColor(v))
+        else {
+            val r = st.results.getOrNull(i)
+            pill(if (r?.analysis != null || r?.failed == true) "[!]" else "…", GreyFill)
+        }
+    }
+}
+
 /** One pill per followed decision, each after a dot of its colour. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TrackedPills(st: DeepDiveState, i: Int, unit: ErrorUnit) {
+    if (st.fullCube) { VerdictPills(st, i); return }
     // Two per line (a 2 x 2 block for four), so that the row's name keeps its room.
     val ks = st.tracked.indices.filter { st.tracked[it] != null }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1122,12 +1151,12 @@ private fun BestGrid(st: DeepDiveState, onSelect: (Int) -> Unit) {
                             val line = if (!dashed) Modifier else Modifier.drawBehind {
                                 val y = size.height - 0.5.dp.toPx()
                                 drawLine(
-                                    Color.White, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx(),
+                                    inkOn(fill), Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx(),
                                     pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx())),
                                 )
                             }
                             if (text != null) Text(
-                                text, color = Color.White, fontSize = if (cell < 30.dp) 7.sp else 9.sp, maxLines = 1, fontFamily = FontFamily.Monospace,
+                                text, color = inkOn(fill), fontSize = if (cell < 30.dp) 7.sp else 9.sp, maxLines = 1, fontFamily = FontFamily.Monospace,
                                 modifier = line,
                             ) else if (dashed) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).fillMaxWidth(0.7f).height(2.dp).then(line))
                         }

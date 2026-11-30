@@ -185,11 +185,15 @@ sealed interface Loss {
 /** The colours of the followed decisions: chart lines, arrows, highlights, legend slots. */
 val TrackColors = listOf(Color(0xFF1E88E5), Color(0xFFF4511E), Color(0xFF8E24AA), Color(0xFF00897B))
 
-/** Cube actions always in the same colours: no double blue, (double,) take orange, (double,) pass purple. */
+/** Double, as against No double: a warm yellow, with dark text on it. */
+val DoubleYellow = Color(0xFFFFBE26)
+
+/** Cube actions always in the same colours: no double blue, (double,) take orange-red, (double,) pass purple, double yellow. */
 fun cubeColor(kind: DecisionKind): Color = when (kind) {
     DecisionKind.NO_DOUBLE -> TrackColors[0]
     DecisionKind.TAKE, DecisionKind.BEAVER -> TrackColors[1]
     DecisionKind.PASS -> TrackColors[2]
+    DecisionKind.DOUBLE -> DoubleYellow
     else -> TrackColors[3]
 }
 
@@ -199,7 +203,8 @@ fun cubeBestColor(b: DeepDive.CubeBest): Color = when (b) {
     DeepDive.CubeBest.DOUBLE_TAKE -> TrackColors[1]
     DeepDive.CubeBest.DOUBLE_PASS -> TrackColors[2]
     DeepDive.CubeBest.TOO_GOOD -> Color(0xFF43A047)
-    DeepDive.CubeBest.DOUBLE_BEAVER, DeepDive.CubeBest.BEAVER, DeepDive.CubeBest.DOUBLE -> TrackColors[3]
+    DeepDive.CubeBest.DOUBLE_BEAVER, DeepDive.CubeBest.BEAVER -> TrackColors[3]
+    DeepDive.CubeBest.DOUBLE -> DoubleYellow
     DeepDive.CubeBest.TAKE -> TrackColors[1]
     DeepDive.CubeBest.PASS -> TrackColors[2]
 }
@@ -268,6 +273,16 @@ data class DeepDiveState(
         val e = results.getOrNull(i)?.analysis?.cube ?: return null
         val p = versions.getOrNull(i)?.position ?: return null
         return DeepDive.cubeLead(e, cubeView, beaversIn(p), p.doubled)
+    }
+
+    /** A cube decision in the full view: shown by its two verdicts, not by each followed action's loss. */
+    val fullCube: Boolean get() = !base.isChecker && cubeView == CubeScope.ALL
+
+    /** Version [i]'s two verdicts: whether to double (or too good), and the answer; null: not analyzed, or the cube is dead. */
+    fun cubeVerdictsOf(i: Int): Pair<DeepDive.CubeBest, DeepDive.CubeBest>? {
+        val e = results.getOrNull(i)?.analysis?.cube ?: return null
+        val p = versions.getOrNull(i)?.position ?: return null
+        return DeepDive.cubeVerdicts(e, beaversIn(p), p.doubled)
     }
 
     private fun beaversIn(p: StudyPosition): Boolean = p.setup.matchLength == 0 && beavers

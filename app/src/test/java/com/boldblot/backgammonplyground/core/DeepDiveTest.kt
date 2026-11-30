@@ -188,6 +188,19 @@ class DeepDiveTest {
         assertNull(DeepDive.cubeLead(e(0.1f, 0.2f, 1f).copy(cubeAvailable = false), all, false, false))
     }
 
+    @Test
+    fun theFullViewSaysWhetherToDoubleAndTheAnswer() {
+        fun e(nd: Float, dt: Float, dp: Float) = CubeEval(nd, dt, dp, maxOf(nd, minOf(dt, dp)), false, false, false, true, emptyList())
+        fun of(eval: CubeEval, beavers: Boolean = false) = DeepDive.cubeVerdicts(eval, beavers, false)?.let { it.first.label to it.second.label }
+        assertEquals("No double" to "Take", of(e(0.5f, 0.4f, 1f)))
+        assertEquals("Double" to "Take", of(e(0.8f, 0.95f, 1f)))
+        assertEquals("Double" to "Pass", of(e(0.8f, 1.3f, 1f)))
+        assertEquals("Too good" to "Pass", of(e(1.25f, 1.5f, 1f)))
+        assertEquals("No double" to "Beaver", of(e(-0.3f, -0.2f, 1f), beavers = true))
+        assertNull(of(e(0.5f, 0.4f, 1f).copy(cubeAvailable = false)))
+        assertEquals(1, com.boldblot.backgammonplyground.data.Settings().deepDiveInitial)
+    }
+
     /** Slow analysis modes off: plain searches from 2-ply run fast, the saved choice kept. */
     @Test
     fun withTheSlowModesOffPlainSearchesRunFast() {

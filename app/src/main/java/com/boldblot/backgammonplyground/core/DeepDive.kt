@@ -398,6 +398,13 @@ object DeepDive {
         }
     }
 
+    /** The full view's two verdicts: Double, No double or Too good, then Take, Pass or Beaver; null: the cube cannot be turned. */
+    fun cubeVerdicts(eval: CubeEval, beavers: Boolean, doubled: Boolean): Pair<CubeBest, CubeBest>? {
+        val double = cubeVerdict(eval, CubeScope.DOUBLE, beavers, doubled) ?: return null
+        val answer = cubeVerdict(eval, CubeScope.TAKE, beavers, doubled) ?: return null
+        return double to answer
+    }
+
     /**
      * How far the verdict is from the next one (equity). In the two narrow views, the gap between the best choice and the
      * next. In the full view, the smallest change that would turn the verdict: for No double its lead over doubling (with
