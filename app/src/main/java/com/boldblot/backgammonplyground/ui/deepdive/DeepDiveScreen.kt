@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
@@ -489,9 +490,10 @@ private fun Setup(st: DeepDiveState, vm: DeepDiveViewModel) {
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    if (two && d == 1) TextButton(onClick = vm::removeDim) {
-        Icon(Icons.Default.Close, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Remove change 2")
-    }
+    if (two && d == 1) androidx.compose.material3.AssistChip(
+        onClick = vm::removeDim, label = { Text("Remove") },
+        leadingIcon = { Icon(Icons.Default.Delete, null, Modifier.size(androidx.compose.material3.AssistChipDefaults.IconSize)) },
+    )
     // Compare only the followed plays (moved here from Settings → Deep dive; the setting is the same).
     if (st.base.isChecker) {
         val s by vm.app.settings.settings.collectAsState(initial = com.boldblot.backgammonplyground.data.Settings())
@@ -1115,18 +1117,19 @@ private fun BestGrid(st: DeepDiveState, onSelect: (Int) -> Unit) {
                                 .then(if (i != null) Modifier.clickable { onSelect(i) } else Modifier),
                             contentAlignment = Alignment.Center,
                         ) {
-                            // A value not fully analyzed: underlined with a dashed line.
-                            val dashed = i != null && when (st.gridMode) { GridMode.LEAD -> st.leadPartial(i); GridMode.CLOSE -> st.versionPartial(i); else -> false }
+                            // Not fully analyzed: a dashed line, under the number or alone in a square without one.
+                            val dashed = i != null && if (st.gridMode == GridMode.LEAD) st.leadPartial(i) else st.versionPartial(i)
+                            val line = if (!dashed) Modifier else Modifier.drawBehind {
+                                val y = size.height - 0.5.dp.toPx()
+                                drawLine(
+                                    Color.White, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx(),
+                                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx())),
+                                )
+                            }
                             if (text != null) Text(
                                 text, color = Color.White, fontSize = if (cell < 30.dp) 7.sp else 9.sp, maxLines = 1, fontFamily = FontFamily.Monospace,
-                                modifier = if (!dashed) Modifier else Modifier.drawBehind {
-                                    val y = size.height - 0.5.dp.toPx()
-                                    drawLine(
-                                        Color.White, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx(),
-                                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx())),
-                                    )
-                                },
-                            )
+                                modifier = line,
+                            ) else if (dashed) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).fillMaxWidth(0.7f).height(2.dp).then(line))
                         }
                     }
                 }

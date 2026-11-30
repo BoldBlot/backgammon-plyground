@@ -336,6 +336,18 @@ class DeepDiveTest {
         assertTrue(com.boldblot.backgammonplyground.ui.positions.searchedDeeply(b, a, gone))
     }
 
+    /** Feedback 2026-11-30: after the initial pass the closest decisions are analyzed first. */
+    @Test
+    fun theNextPassStartsWithTheClosestDecisions() {
+        val R = com.boldblot.backgammonplyground.ui.deepdive.VersionResult
+        val gaps = listOf(0.30f, null, 0.01f, 0.12f, 0.01f)
+        assertEquals(listOf(2, 4, 3, 0, 1), R.order(gaps.indices.toList(), { 0 }, { gaps[it] }))
+        // Versions not analyzed yet come first, in the matrix's order, whatever the others' gaps.
+        assertEquals(listOf(1, 3, 2, 4, 0), R.order(gaps.indices.toList(), { if (it == 1 || it == 3) -1 else 0 }, { if (it == 1 || it == 3) null else gaps[it] }))
+        // A lower pass before a closer decision of a higher one.
+        assertEquals(listOf(0, 2), R.order(listOf(2, 0), { if (it == 0) 0 else 1 }, { gaps[it] }))
+    }
+
     /** Build 111: the full pass after an initial pass was saved as pass 1, so its values kept their brackets. */
     @Test
     fun theFullPassAfterTheInitialOneIsFinal() {

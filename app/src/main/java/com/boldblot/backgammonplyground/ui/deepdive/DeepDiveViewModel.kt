@@ -153,6 +153,13 @@ data class VersionResult(
          * analysis level). [had]: the pass of its last analysis (null: none). Build 111 saved the full pass after an
          * initial one as pass 1, not FINAL, so its values kept their brackets.
          */
+        /**
+         * [todo] in the order it is analyzed: the lowest pass first ([pass]; -1: not analyzed yet), and within a pass the
+         * closest decision first by the values it has ([gap]; none, as with one legal play: last). Ties keep their order.
+         */
+        fun order(todo: List<Int>, pass: (Int) -> Int, gap: (Int) -> Float?): List<Int> =
+            todo.sortedWith(compareBy<Int> { pass(it) }.thenBy { gap(it) ?: Float.MAX_VALUE })
+
         fun nextStage(had: Int?, stages: Int, compare: Boolean): Int = when {
             compare -> FINAL
             had == null -> if (stages > 0) 0 else FINAL
@@ -264,6 +271,12 @@ data class DeepDiveState(
     }
 
     private fun beaversIn(p: StudyPosition): Boolean = p.setup.matchLength == 0 && beavers
+
+    /**
+     * How close version [i]'s decision is: the best play's lead over the second, or the cube verdict's distance to the next
+     * in the view shown. Null: not analyzed, or nothing to choose.
+     */
+    fun gapOf(i: Int): Float? = if (base.isChecker) leadOf(i) else cubeLeadOf(i)
 
     /** The best play's lead over the second (version [i]'s analysis), or null. */
     fun leadOf(i: Int): Float? {
@@ -789,8 +802,16 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
                     s.deepDiveInitial > 0 -> stagesFor(s.deepDiveInitial, checker, cube, st.base.isChecker).let { (c, k) -> Mode(stages = c.size, checker = c, cube = k) }
                     else -> Mode()
                 }
-                // The lowest pass first: every version at 1-ply before any at 2-ply.
-                val i = st.versions.indices.filter { needsWork(st, it, mode) }.minByOrNull { st.results.getOrNull(it)?.stage?.takeIf { s0 -> st.results[it]?.analysis != null } ?: -1 } ?: break
+                // The lowest pass first (every version at 1-ply before any at 2-ply), then the closest decisions by the pass
+                // before, in the cube view shown now.
+                val i = VersionResult.order(
+                    st.versions.indices.filter { needsWork(st, it, mode) },
+                    pass = { st.results.getOrNull(it)?.takeIf { r -> r.analysis != null }?.stage ?: -1 }, gap = st::gapOf,
+                ).firstOrNull() ?: break
+                if (st.results.getOrNull(i)?.analysis != null) AppLog.i(
+                    "Deep dive: next ${st.versions[i].label}, closeness ${st.gapOf(i)?.let { "%.3f".format(java.util.Locale.US, it) } ?: "none"}" +
+                        if (st.base.isChecker) "" else " (${st.cubeView.name})",
+                )
                 val v = st.versions[i]
                 val legal = legalIn(st, i)
                 val todo = st.versions.indices.count { needsWork(st, it, mode) }

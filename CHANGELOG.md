@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.38 — 2026-11-30 (build 119, internal test)
+
+- Deep dive: after the initial pass, the closest decisions are analyzed first (the best play's lead over the next; for
+  the cube, the distance to the next decision in the view shown).
+- Deep dive, grid: squares not fully analyzed yet have the dashed underline in every view, with or without a number.
+- Deep dive: the second change is removed with a Remove chip with a bin icon.
+
 ## 0.9.37 — 2026-11-30 (build 118, internal test)
 
 - Settings → Advanced engine settings, "Slow analysis modes" (off): 2-ply and deeper run Fast, saved Standard and
