@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.40 — 2026-12-02 (build 121, internal test)
+
+- Analyze Position: the analysis settings are behind an Analysis settings button; under it, the engine and depth Analyze
+  will use (the checker play depth with dice, the cube depth without).
+- Board preview (Settings → Board): Catalin and Swirl checkers each have a different pattern.
+- Board designer: one checker is picked on the preview, to show the highlight colour.
+
 ## 0.9.39 — 2026-11-30 (build 120, internal test)
 
 - Deep dive, cube decisions in the Full view: each version shows two pills, No double / Double (or Too good) above

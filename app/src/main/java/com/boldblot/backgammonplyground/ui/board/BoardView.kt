@@ -444,7 +444,7 @@ object BoardDrawing {
     fun DrawScope.checkerIcon(center: Offset, r: Float, fill: Color, rim: Color, style: CheckerStyle = CheckerStyle.RIMMED) = checker(center, r, fill, rim, style)
 }
 
-internal fun DrawScope.checker(center: Offset, r: Float, fill: Color, rim: Color, style: CheckerStyle, seed: Int = 0) {
+internal fun DrawScope.checker(center: Offset, r: Float, fill: Color, rim: Color, style: CheckerStyle, seed: Int = 0, pattern: Int = CheckerPatterns.patternOf(seed)) {
     when (style) {
         CheckerStyle.RIMMED -> {
             drawCircle(fill, r, center)
@@ -462,7 +462,7 @@ internal fun DrawScope.checker(center: Offset, r: Float, fill: Color, rim: Color
         }
         CheckerStyle.CATALIN, CheckerStyle.SWIRL -> {
             val size = kotlin.math.ceil(2 * r).toInt()
-            drawImage(CheckerPatterns.image(style, fill, rim, size, CheckerPatterns.patternOf(seed)), center - Offset(size / 2f, size / 2f))
+            drawImage(CheckerPatterns.image(style, fill, rim, size, pattern), center - Offset(size / 2f, size / 2f))
         }
     }
 }

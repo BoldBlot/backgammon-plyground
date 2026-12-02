@@ -202,6 +202,8 @@ private fun BoardDesigner(s: Settings, update: ((Settings) -> Settings) -> Unit,
                     BoardView(
                         Board.INITIAL, m.aspectRatio(1.38f, matchHeightConstraintsFirst = wide), colors = colors, mirrored = s.mirrorBoard,
                         dice = listOf(DiceView(0, listOf(6, 5))),
+                        // One checker picked, to show the highlight colour.
+                        movable = setOf(23), selected = 23,
                     )
                 }
                 val controls: @Composable (Modifier) -> Unit = { m ->

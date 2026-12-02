@@ -35,7 +35,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Remove
@@ -495,11 +498,27 @@ private fun Controls(st: PositionState, vm: PositionViewModel, colors: BoardColo
                 }
             }
         }
-        Labelled("Analysis") {
-            AnalysisLevelPicker(
-                engine = st.engine, onEngine = vm::setEngine,
-                checker = st.checkerDepth, cube = st.cubeDepth, onChange = vm::setLevel, match = st.matchLength > 0,
+        // The analysis settings sit behind a button; the line under it states what Analyze will run with.
+        var settingsOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        Column {
+            TextButton(onClick = { settingsOpen = !settingsOpen }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) {
+                Icon(Icons.Default.Tune, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Analysis settings")
+                Icon(if (settingsOpen) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp))
+            }
+            Text(
+                if (st.hasDice) "${st.engine.label} · checker play ${st.checkerDepth.label()}" else "${st.engine.label} · cube ${st.cubeDepth.label(cube = true)}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
             )
+            if (settingsOpen) {
+                Spacer(Modifier.height(4.dp))
+                AnalysisLevelPicker(
+                    engine = st.engine, onEngine = vm::setEngine,
+                    checker = st.checkerDepth, cube = st.cubeDepth, onChange = vm::setLevel, match = st.matchLength > 0,
+                )
+            }
         }
         Button(onClick = vm::analyze, enabled = !st.analyzing, modifier = Modifier.fillMaxWidth()) {
             if (st.analyzing) {

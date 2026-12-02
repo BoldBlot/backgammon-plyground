@@ -213,7 +213,8 @@ fun BoardPreview(c: BoardColors, modifier: Modifier = Modifier) {
             }
             drawPath(path, if (k == 0) c.pointLight else c.pointDark)
             val (fill, rim) = if (k == 0) c.human to c.humanRim else c.cpu to c.cpuRim
-            for (n in 0..1) checker(Offset(left + w / 2, base - r - n * 2 * r), r, fill, rim, c.checkerStyle)
+            // Each checker has its own pattern (the patterned styles), as on the board.
+            for (n in 0..1) checker(Offset(left + w / 2, base - r - n * 2 * r), r, fill, rim, c.checkerStyle, pattern = k * 2 + n)
         }
     }
 }
