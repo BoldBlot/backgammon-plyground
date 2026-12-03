@@ -18,7 +18,7 @@ import java.io.File
  * scripts/fb-bench.sh (skipped otherwise). Input lines: `C <tab> id <tab> set|deck <tab> XGID <tab>
  * play=equity;play=equity...`. Each engine's best play costs what its card says (a play the card
  * does not list costs as much as its worst listed play). Settings by environment: FB_INPUT,
- * FB_OUT, FB_ENGINES (ptd,gnu,sage), FB_SET (part of the set|deck name), FB_LIMIT, FB_PLIES,
+ * FB_OUT, FB_ENGINES (ptd), FB_SET (part of the set|deck name), FB_LIMIT, FB_PLIES,
  * FB_FILTER (a MoveFilter: WIDE = pruned, as in the app; ALL = every play at full depth),
  * FB_CUBEFUL=1 (PureTD scores money checker plays with its cubeful network), FB_MONEY=1 (money positions only).
  */
@@ -44,9 +44,7 @@ class FlashbackBench {
         val engines = wanted.map { name ->
             name to when (name) {
                 "ptd" -> TestEngine.engine!!
-                "gnu" -> requireNotNull(TestEngine.gnubg) { "GNU Backgammon did not load" }
-                "sage" -> requireNotNull(TestEngine.sage) { "Open Sage did not load" }
-                else -> error("unknown engine $name (ptd, gnu, sage)")
+                else -> error("unknown engine $name (ptd)")
             }
         }
         TestEngine.engine!!.cubefulCheckers = System.getenv("FB_CUBEFUL") == "1"

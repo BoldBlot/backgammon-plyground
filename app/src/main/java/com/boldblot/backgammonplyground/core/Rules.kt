@@ -39,12 +39,6 @@ data class CubeContext(
     val cube: CubeState,
     val onRoll: Int,
 ) {
-    /** int[9] layout expected by the JNI bridge. */
-    fun toEngine(): IntArray = intArrayOf(
-        matchLength, score[0], score[1], if (crawford) 1 else 0,
-        if (jacoby && matchLength == 0) 1 else 0, 0, cube.value, cube.owner, onRoll,
-    )
-
     fun withOnRoll(player: Int) = copy(onRoll = player)
 }
 

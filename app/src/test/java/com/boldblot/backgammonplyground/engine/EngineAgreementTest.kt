@@ -14,11 +14,15 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import kotlin.math.abs
 
-/** The three engines through the same interface: well-known answers, and units that agree. */
+/**
+ * PureTD through the engine interface: well-known answers in the right units. Since 0.10.0 the library has no GNU
+ * Backgammon or Open Sage code or data, so these also show that luck (the first roll included), cube decisions and
+ * match equities work with PureTD alone.
+ */
 class EngineAgreementTest {
 
     private val engines: List<Pair<String, SearchEngine>> by lazy {
-        listOfNotNull(TestEngine.engine?.let { "PureTD" to it }, TestEngine.gnubg?.let { "GNU" to it }, TestEngine.sage?.let { "Sage" to it })
+        listOfNotNull(TestEngine.engine?.let { "PureTD" to it })
     }
 
     private fun money(onRoll: Int = Player.HUMAN) = CubeContext(0, listOf(0, 0), false, false, CubeState(), onRoll)
@@ -80,5 +84,22 @@ class EngineAgreementTest {
             println("$name luck 65 $l65, 21 $l21")
             assertTrue(name, l65 > 0f && l21 < 0f)
         }
+    }
+
+    @Test
+    fun luckWithoutOtherEnginesData() {
+        assumeTrue(TestEngine.engine != null)
+        // No GNU Backgammon or Open Sage data ships with the app; luck is PureTD's own (SearchEngine.luck).
+        val assets = java.io.File(requireNotNull(System.getProperty("bg.datadir"))).parentFile
+        assertFalse(java.io.File(assets, "gnubg").exists())
+        assertFalse(java.io.File(assets, "sage").exists())
+        val e = TestEngine.engine!!
+        // Over the 15 opening rolls (no doubles, all equally likely) the luck averages out to zero.
+        val rolls = (1..6).flatMap { a -> (a + 1..6).map { b -> a to b } }
+        val mean = rolls.map { (a, b) -> e.luck(Board.INITIAL, money(), a, b, firstRoll = true).toDouble() }.average()
+        assertEquals(0.0, mean, 1e-4)
+        // A later roll: luck works off the first roll too.
+        val l = e.luck(Board.INITIAL, money(), 6, 6, firstRoll = false)
+        assertTrue("66 is a good roll at the start", l > 0f)
     }
 }

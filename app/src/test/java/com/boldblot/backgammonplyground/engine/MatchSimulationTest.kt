@@ -47,13 +47,7 @@ class MatchSimulationTest {
     ): List<PerformanceTotals> {
         val e = engine!!
         val rnd = Random(seed)
-        val opponents = { k: EngineKind ->
-            when (k) {
-                EngineKind.PURETD -> e
-                EngineKind.GNUBG -> TestEngine.gnubg!!
-                EngineKind.SAGE -> TestEngine.sage!!
-            }
-        }
+        val opponents = { _: EngineKind -> e }
         val c = MatchController(e, DiceSource { rnd.nextInt(1, 7) }, AnalysisSettings(plies = 0, cubePlies = 0, cpuPlies = cpuPlies), opponents)
         val auto = humanPolicy == "auto"
         var m = MatchState(rules = rules, cpuLevel = level, mistakes = mistakes, engine = opponent)
@@ -118,17 +112,6 @@ class MatchSimulationTest {
             games++
         }
         return totals
-    }
-
-    @Test
-    fun gnuAndSageOpponentsPlayWholeMatches() {
-        assumeTrue(engine != null)
-        for (k in listOf(EngineKind.GNUBG, EngineKind.SAGE)) {
-            val money = playMatch(MatchRules(length = 0), seed = 11, humanPolicy = "best", maxGames = 3, opponent = k)
-            val match = playMatch(MatchRules(length = 3), seed = 12, humanPolicy = "random", opponent = k, level = CpuLevel.STRONG)
-            println("$k: money PR ${money[0].pr} / ${money[1].pr}, 3-point match PR ${match[0].pr} / ${match[1].pr}")
-            assertTrue(k.name, match[0].pr!! > 10.0)
-        }
     }
 
     @Test

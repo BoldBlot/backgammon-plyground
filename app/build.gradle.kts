@@ -27,6 +27,11 @@ val gpuCode: String = run {
     md.digest().take(6).joinToString("") { "%02x".format(it) }
 }
 
+/** PureTD's version, as engine/puretd/PURETD_VERSION records it: "<commit> <date>" → "<short commit> (<date>)". */
+val puretdVersion: String = rootProject.file("engine/puretd/PURETD_VERSION").readText().trim().split(Regex("\\s+")).let { p ->
+    p[0].take(7) + (p.getOrNull(1)?.let { " ($it)" } ?: "")
+}
+
 // Release signing is read from signing.properties (not committed). Without it
 // the release build falls back to the debug key so it can still be installed.
 val signingProps = Properties().apply {
@@ -45,19 +50,15 @@ android {
         targetSdk = 36
         // Play's upload code: one more for every bundle uploaded to Play (internal or closed). It is
         // also the build number the app shows, and each upload moves the version's last digit on.
-        versionCode = 121
-        versionName = "0.9.40"
+        versionCode = 122
+        versionName = "0.10.0"
         buildConfigField("String", "BUILD_LABEL", "\"$versionCode\"")
         buildConfigField("String", "GPU_CODE", "\"$gpuCode\"")
+        buildConfigField("String", "PURETD_VERSION", "\"$puretdVersion\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
-        }
-        externalNativeBuild {
-            cmake {
-                arguments += listOf("-DANDROID_STL=c++_static")
-            }
         }
     }
 
@@ -96,11 +97,6 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
-    }
-
-    androidResources {
-        // Engine databases are memory-mapped/read after extraction; keep them stored uncompressed.
-        noCompress += listOf("bd", "wd")
     }
 
 

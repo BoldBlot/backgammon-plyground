@@ -21,28 +21,8 @@ data class Move(val steps: List<Step>) {
 
     val isEmpty: Boolean get() = steps.isEmpty()
 
-    /** Engine representation: 8 ints (from, to) x 4, unused = -1. */
-    fun toEngine(): IntArray {
-        val out = IntArray(8) { -1 }
-        steps.forEachIndexed { i, s ->
-            out[2 * i] = s.from
-            out[2 * i + 1] = s.to
-        }
-        return out
-    }
-
     companion object {
         val NONE = Move(emptyList())
-
-        fun fromEngine(arr: IntArray, offset: Int = 0): Move {
-            val steps = ArrayList<Step>(4)
-            for (i in 0 until 4) {
-                val from = arr[offset + 2 * i]
-                if (from < 0) break
-                steps += Step(from, arr[offset + 2 * i + 1])
-            }
-            return Move(steps)
-        }
     }
 }
 

@@ -152,6 +152,7 @@ import com.boldblot.backgammonplyground.data.gpuSetting
 import com.boldblot.backgammonplyground.data.TrainingMode
 import com.boldblot.backgammonplyground.engine.EngineService
 import com.boldblot.backgammonplyground.ui.components.EngineChips
+import com.boldblot.backgammonplyground.ui.components.engineChoice
 import com.boldblot.backgammonplyground.ui.components.FOUR_PLY_CHECKER_NOTE
 import com.boldblot.backgammonplyground.ui.components.PRUNING
 import com.boldblot.backgammonplyground.ui.components.PRUNING_NOTE
@@ -368,7 +369,7 @@ fun NewMatchScreen(app: PlyGroundApp, hasMatch: Boolean, onStart: (MatchRules, C
             } else Toggle("Crawford rule", crawford, enabled = cube) { crawford = it }
         }
         val strength: @Composable () -> Unit = {
-            EngineChips(engine, { engine = it }, Modifier.padding(bottom = 4.dp))
+            if (engineChoice) EngineChips(engine, { engine = it }, Modifier.padding(bottom = 4.dp))
             LevelRow(CpuLevel.NEW_BEST.label, "Matches with PureTD: 3-ply, then short played-out games · otherwise as PR <1", level == CpuLevel.NEW_BEST) { level = CpuLevel.NEW_BEST }
             LevelRow("PR <1 · World champion", "Checker 3-ply, all moves, cube 3-ply · no mistakes", level == CpuLevel.MAXIMUM) { level = CpuLevel.MAXIMUM }
             LevelRow("PR <2 · World class", "Checker 2-ply, all moves, cube 2-ply · no mistakes · faster", level == CpuLevel.STRONG) { level = CpuLevel.STRONG }
@@ -1078,9 +1079,7 @@ private fun SettingsGroup.summary(s: Settings): String = when (this) {
     ).joinToString(" · ")
     SettingsGroup.ANALYSIS -> "${s.analysisEngine.label} · ${s.checkerDepth.label()} checker play · ${s.cubeDepth.label(cube = true)} cube" +
         if (s.matchChecker >= 0 || s.matchCube >= 0) " · matches ${s.checkerDepth(true).label()}, cube ${s.cubeDepth(true).label(cube = true)}" else ""
-    SettingsGroup.ENGINE -> if (s.analysisEngine != EngineKind.PURETD) {
-        "Background analysis shares the game's engine (${s.analysisEngine.label})"
-    } else {
+    SettingsGroup.ENGINE -> {
         val cores = Runtime.getRuntime().availableProcessors()
         "Game ${threadsOf(s.gameThreads, cores, false)} · analysis ${threadsOf(s.backgroundThreads, cores, true)}, " +
             "${s.backgroundPriority.label.lowercase()} priority" + if (s.analyzeDuringPlay) "" else ", between games"
@@ -1338,8 +1337,9 @@ private fun QuizSettings(app: PlyGroundApp, s: Settings, update: (f: (Settings) 
     Toggle("Analyze again what is below the standard", s.quizReanalyze) { v -> update { it.copy(quizReanalyze = v) } }
     Note(
         "When a position comes up, its analysis is made again if it is shallower than the quiz standard below " +
-            "(or was stopped early), by the same engine. Another engine you chose for a position is left alone. The " +
-            "new analysis replaces the saved one and the answer is judged by it.",
+            "(or was stopped early). An analysis by another engine (one read from an XG or GNU file, or one made by an " +
+            "engine the app no longer has) is left alone. The new analysis replaces the saved one and the answer is " +
+            "judged by it.",
     )
     Toggle("Own quiz standard", s.quizOwnDepths) { v -> update { it.copy(quizOwnDepths = v) } }
     Note(
@@ -1683,11 +1683,13 @@ private fun NewAutofilterDialog(s: Settings, onDismiss: () -> Unit, onAdd: (name
 
 @Composable
 private fun AnalysisSettings(app: PlyGroundApp, s: Settings, update: (f: (Settings) -> Settings) -> Unit, onSpeedTest: () -> Unit) {
-    Text("Engine", style = MaterialTheme.typography.bodyMedium)
-    EngineChips(s.analysisEngine, { e -> update { it.copy(analysisEngine = e) } }, Modifier.padding(vertical = 4.dp))
+    if (engineChoice) {
+        Text("Engine", style = MaterialTheme.typography.bodyMedium)
+        EngineChips(s.analysisEngine, { e -> update { it.copy(analysisEngine = e) } }, Modifier.padding(vertical = 4.dp))
+    }
     Note(
-        "Analyzes your games, hints and positions, and gives PR, errors and luck. The computer plays with " +
-            "the engine chosen in New match. Analyze again in the review can use another engine.",
+        "PureTD analyzes your games, hints and positions, and gives PR, errors and luck. The computer plays with " +
+            "PureTD too, at the strength chosen in New match.",
     )
     Text("Unlimited games", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
     Text("Checker play depth", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
@@ -1791,9 +1793,8 @@ private fun coreSpeeds(cores: Int): String? = runCatching<String?> {
 }.getOrNull()
 
 /**
- * Advanced engine settings: how the game's searches and the background analysis share the
- * phone's cores. Only PureTD can run a second copy for the analysis, so the settings unlock with
- * PureTD as the analysis engine (the button switches to it).
+ * Advanced engine settings: how the game's searches and the background analysis (a second copy of
+ * PureTD) share the phone's cores.
  */
 @Composable
 private fun EngineSettings(s: Settings, update: (f: (Settings) -> Settings) -> Unit) {
@@ -1801,7 +1802,7 @@ private fun EngineSettings(s: Settings, update: (f: (Settings) -> Settings) -> U
     val speeds = remember { coreSpeeds(cores) }
     Text(
         "What this does: when nothing about your decisions is shown during play, they are analyzed in the background. " +
-            "With PureTD as the analysis engine, that analysis runs on a second copy of PureTD on threads of its own, " +
+            "That analysis runs on a second copy of PureTD on threads of its own, " +
             "so the computer's moves, your rolls and hints never wait for it. These settings decide how many of the " +
             "phone's cores each side may use, and how much the analysis gives way to the game.",
         style = MaterialTheme.typography.bodySmall,
@@ -1815,23 +1816,7 @@ private fun EngineSettings(s: Settings, update: (f: (Settings) -> Settings) -> U
         "This phone: $cores cores" + (speeds?.let { " ($it)" } ?: "") + ".",
         style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp),
     )
-    val unlocked = s.analysisEngine == EngineKind.PURETD
-    if (!unlocked) {
-        Card(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-            Column(Modifier.padding(12.dp)) {
-                Text(
-                    "Multithreaded analysis is currently available only with PureTD. With ${s.analysisEngine.label} " +
-                        "analyzing (Settings → Analysis), the background analysis shares the game's engine, so it runs " +
-                        "only between games, while a summary is open.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Button(onClick = { update { it.copy(analysisEngine = EngineKind.PURETD) } }, modifier = Modifier.padding(top = 8.dp)) {
-                    Text("Override analysis engine: use PureTD")
-                }
-                Note("You can still play against any engine (New match).")
-            }
-        }
-    }
+    val unlocked = s.analysisEngine.current == EngineKind.PURETD
     HorizontalDivider(Modifier.padding(vertical = 12.dp))
     Toggle("Slow analysis modes", s.slowModes) { v ->
         com.boldblot.backgammonplyground.AppLog.i("Setting: slow analysis modes ${if (v) "on" else "off"}")
@@ -2033,7 +2018,7 @@ private fun DataSettings(app: PlyGroundApp, s: Settings, update: (f: (Settings) 
         value = name,
         onValueChange = { v -> name = v.take(30); update { it.copy(playerName = name) } },
         label = { Text("Your name in exported files") },
-        supportingText = { Text("Shown in .mat files for eXtreme Gammon and GNU Backgammon; the computer is named after its engine and PR, e.g. \"PureTD PR 4\" or \"GNU BG PR <1\".") },
+        supportingText = { Text("Shown in .mat files for eXtreme Gammon and GNU Backgammon; the computer is named after its engine and PR, e.g. \"PureTD PR 4\" or \"PureTD PR <1\".") },
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -2207,7 +2192,8 @@ fun AboutScreen(
             )
             Text("Backgammon PlyGround", style = MaterialTheme.typography.titleLarge)
             Text(
-                "Version ${com.boldblot.backgammonplyground.BuildConfig.VERSION_NAME}, build ${com.boldblot.backgammonplyground.BuildConfig.BUILD_LABEL}",
+                "Version ${com.boldblot.backgammonplyground.BuildConfig.VERSION_NAME}, build ${com.boldblot.backgammonplyground.BuildConfig.BUILD_LABEL} · " +
+                    "PureTD ${com.boldblot.backgammonplyground.BuildConfig.PURETD_VERSION}",
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
@@ -2223,16 +2209,9 @@ fun AboutScreen(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "Three backgammon engines play and analyze, each with its own neural networks and cube handling:",
-            )
-            Text(
-                "• PureTD by Alexander Strehl: its neural networks and move generator, with Bold Blot's own search, " +
-                    "bear-off database and cube handling, and the Kazaross XG2 match equity table.\n" +
-                    "• GNU Backgammon by the GNU Backgammon authors: its neural networks, bear-off database, cubeful " +
-                    "evaluation and the Kazaross XG2 match equity table.\n" +
-                    "• Open Sage by Mark Higgins: its production networks (stage 11), bear-off database, cubeful " +
-                    "search and match equity table.\n" +
-                    "Licences below.",
+                "PureTD by Alexander Strehl plays and analyzes: its neural networks and move generator, with Bold Blot's " +
+                    "own search, bear-off database and cube handling, and the Kazaross XG2 match equity table. " +
+                    "Licences and notices below.",
             )
             Spacer(Modifier.height(8.dp))
             Text(
@@ -2246,7 +2225,7 @@ fun AboutScreen(
             Text("PureTD", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text(
-                "PureTD backgammon engine by Alexander Strehl (github.com/alexstrehl/backgammon-ai-engine). " +
+                "PureTD backgammon engine by Alexander Strehl (github.com/alexstrehl/puretd). " +
                     "Copyright © 2026 Alex Strehl, MIT licence: permission is hereby " +
                     "granted, free of charge, to any person obtaining a copy of this software and associated " +
                     "documentation files (the \"Software\"), to deal in the Software without restriction, including " +
@@ -2262,25 +2241,17 @@ fun AboutScreen(
                 style = MaterialTheme.typography.bodySmall,
             )
             Spacer(Modifier.height(16.dp))
-            Text("GNU Backgammon", style = MaterialTheme.typography.titleMedium)
+            Text("Match equity table", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text(
-                "GNU Backgammon (gnu.org/software/gnubg), copyright © 1998-2003 Gary Wong and © 2000-2022 the GNU " +
-                    "Backgammon authors: Joseph Heled, Oystein Johansen, Jonathan Kinsey, David Montgomery, Jim " +
-                    "Segrave, Joern Thyssen, Gary Wong, Christian Anthon, Michael Petch, Philippe Michel and many " +
-                    "contributors. Free software under the GNU General Public License, version 3 or later. This app " +
-                    "uses its evaluation code, neural network weights and one-sided bear-off database, and the " +
-                    "Kazaross XG2 match equity table distributed with it.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Spacer(Modifier.height(16.dp))
-            Text("Open Sage", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "Open Sage backgammon engine by Mark Higgins (github.com/markbgsage/bgsage), copyright © 2026 Mark " +
-                    "Higgins, Mozilla Public License 2.0 (mozilla.org/MPL/2.0), covering its code, trained networks " +
-                    "and bear-off database. The source of the version used, unmodified, is in this app's source code " +
-                    "(github.com/BoldBlot/backgammon-plyground, folder engine/sage).",
+                "The Kazaross XG2 match equity table, as distributed with GNU Backgammon:\n" +
+                    "Copyright (C) 2011 Neil Kazaross\n" +
+                    "Table rolled up to 9 point match by eXtreme Gammon. Then uses R/K MET which was rolled up to 15 " +
+                    "and extrapolated to 25 points\n" +
+                    "Transcribed for use by GNUbg by Michael Petch <mpetch@capp-sysware.com>\n" +
+                    "Copying and distribution of this file, with or without modification, are permitted in any medium " +
+                    "without royalty provided the copyright notice and this notice are preserved. This file is offered " +
+                    "as-is, without any warranty.",
                 style = MaterialTheme.typography.bodySmall,
             )
             Spacer(Modifier.height(8.dp))

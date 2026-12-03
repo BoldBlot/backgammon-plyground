@@ -136,6 +136,11 @@ class Repository(private val db: AppDatabase) {
 
     suspend fun loadCurrent(): MatchState? = dao.current()?.let {
         runCatching { AppJson.decodeFromString<MatchState>(it.json) }.getOrNull()
+    }?.let { m ->
+        // A match against an engine no longer in the app (0.10.0) carries on against PureTD.
+        if (!m.engine.retired) m
+        else m.also { com.boldblot.backgammonplyground.AppLog.i("Match in progress against ${m.engine.label}: continues against PureTD") }
+            .copy(engine = m.engine.current)
     }
 
     suspend fun clearCurrent() = dao.clearCurrent()

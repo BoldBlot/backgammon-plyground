@@ -69,12 +69,4 @@ class BelowStandardTest {
         // Switched off, the quiz follows Settings → Analysis again.
         assertEquals(false, belowStandard(match, plain, own.copy(quizOwnDepths = false)))
     }
-
-    @Test
-    fun exportedAnalysisNamesTheLevelOfAGameAnalysis() {
-        val game = analysis(Depth(3, MoveFilter.WIDE).code).copy(label = PositionsRepository.GAME_ANALYSIS)
-        assertEquals("PureTD 3-ply, pruned", PositionsRepository.exportedAnalysis(game).label)
-        // Any other label is kept as it is.
-        assertEquals("x", PositionsRepository.exportedAnalysis(analysis(3)).label)
-    }
 }

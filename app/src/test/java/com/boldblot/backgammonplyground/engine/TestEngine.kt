@@ -2,7 +2,7 @@ package com.boldblot.backgammonplyground.engine
 
 import java.io.File
 
-/** The real engines for JVM tests, from a host build of the JNI library (scripts/host-tests.sh). */
+/** The real engine (PureTD) for JVM tests, from a host build of the JNI library (scripts/host-tests.sh). */
 object TestEngine {
     private val lib: String? by lazy { System.getProperty("bg.hostlib")?.also { EngineFiles.load(it) } }
 
@@ -30,21 +30,5 @@ object TestEngine {
         )
         check(handle != 0L) { "could not load the compact PureTD networks from $dir" }
         PureTdEngine(handle, netName = com.boldblot.backgammonplyground.core.PureTdNet.COMPACT.engineName)
-    }
-
-    val gnubg: GnubgEngine? by lazy {
-        lib ?: return@lazy null
-        GnubgEngine.open(File(assets, "gnubg").path)
-    }
-
-    val sage: SageEngine? by lazy {
-        lib ?: return@lazy null
-        val dir = File(assets, "sage")
-        val handle = SageNative.nativeOpen(
-            SageNative.NETWORKS.map { File(dir, it).path }.toTypedArray(), SageNative.HIDDEN,
-            File(dir, SageNative.BEAROFF).path, Runtime.getRuntime().availableProcessors(),
-        )
-        check(handle != 0L) { "could not load the Open Sage networks from $dir" }
-        SageEngine(handle)
     }
 }

@@ -322,8 +322,25 @@ const val OBSOLETE = " (obsolete)"
 
 fun plyLabel(plies: Int): String = Depth.of(plies).label()
 
-/** Engines the app can play and analyze with. */
-enum class EngineKind(val label: String) { PURETD("PureTD"), GNUBG("GNU BG"), SAGE("Open Sage") }
+/**
+ * Engines the app plays and analyzes with. Since 0.10.0 only PureTD: GNU BG and Open Sage stay as names, so that
+ * stored settings, matches and analyses that name them still load and old matches keep their opponent's name, but
+ * a choice of either plays and analyzes with PureTD ([current]). Never rename the values: they are stored.
+ */
+enum class EngineKind(val label: String) {
+    PURETD("PureTD"), GNUBG("GNU BG"), SAGE("Open Sage");
+
+    /** An engine no longer in the app (its stored choices use PureTD). */
+    val retired: Boolean get() = this != PURETD
+
+    /** The engine that plays and analyzes for this choice. */
+    val current: EngineKind get() = if (retired) PURETD else this
+
+    companion object {
+        /** The engines the app has: the ones offered in pickers. */
+        val available: List<EngineKind> = entries.filterNot { it.retired }
+    }
+}
 
 /**
  * PureTD's two network sizes (Advanced engine settings). [engineName] is what an analysis records:
@@ -334,13 +351,13 @@ enum class PureTdNet(val label: String, val cubeless: String, val cubeful: Strin
     COMPACT("Compact 4L", "prob5_compact.ptw", "cubeful_compact.ptw", "PureTD 4L", "Four hidden layers (512, 512, 256, 256): about 1.9 times faster, but weaker in full games (6 to 13 mEq per game in tests)."),
 }
 
-/** An evaluation engine (PureTD, GNU Backgammon, Open Sage). All methods are blocking. */
+/** An evaluation engine (PureTD). All methods are blocking. */
 interface AnalysisEngine {
     /** Progress and stop requests of the searches run while it is set (one-position analyses the user waits for). */
     var monitor: SearchMonitor?
         get() = null
         set(_) {}
-    /** "PureTD", "GNU BG", "Open Sage"; recorded with each analysis. */
+    /** "PureTD" ("PureTD 4L" for the compact net); recorded with each analysis. */
     val name: String get() = ""
     fun rankMoves(board: Board, ctx: CubeContext, d1: Int, d2: Int, plies: Int, played: Move?): RankResult
     fun chooseMove(board: Board, ctx: CubeContext, d1: Int, d2: Int, level: CpuLevel): Move

@@ -12,6 +12,11 @@
 #       tests (scripts/host-tests.sh, fresh build dir), builds the bundle, uploads it to internal,
 #       commits and pushes main (no tag), then rebuilds, deploys and commits the website changelog.
 #
+#   scripts/release.sh check-bundle [<aab>]
+#       The bundle checks alone (internal runs them after building): our native libraries export only JNI_OnLoad and
+#       Java_*, every native library carries no debug sections or symbol table, and no other engine's code or data is in the bundle. Prints
+#       counts only. If BG_RELEASE_CHECKS names a script, it runs too, with the bundle as its argument.
+#
 #   scripts/release.sh alpha --notes-file <file> --manual-done [--dry-run]
 #       Promotes the current build (already on internal) to alpha without rebuilding: drops the
 #       "internal test" marker from CHANGELOG.md, uploads the notes (en-CA, max 500 chars), commits,
@@ -89,6 +94,41 @@ website() { # website <commit message>
   git -C "$SITE" diff --cached --quiet || git -C "$SITE" commit -q -m "$1" -m "$CO_AUTHOR"
 }
 
+# check_bundle <aab>: the native libraries and assets of a built bundle (counts only; any failure stops the release).
+check_bundle() {
+  local aab=$1 ndk bin t fail=0 abi so n
+  [ -f "$aab" ] || die "no bundle at $aab"
+  ndk=$(ls -d "$HOME/Android/Sdk/ndk/"* 2>/dev/null | sort -V | tail -1)
+  bin=$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin
+  [ -x "$bin/llvm-nm" ] && [ -x "$bin/llvm-readelf" ] || die "llvm-nm / llvm-readelf not found in $bin"
+  t=$(mktemp -d); trap 'rm -rf "$t"' RETURN
+  unzip -q "$aab" 'base/lib/*' -d "$t" || die "could not unpack $aab"
+  for abi in arm64-v8a armeabi-v7a x86_64; do
+    [ -f "$t/base/lib/$abi/libbgjni.so" ] || { echo "  FAIL $abi: no libbgjni.so"; fail=1; }
+  done
+  for so in "$t"/base/lib/*/*.so; do
+    abi=$(basename "$(dirname "$so")"); lib=$(basename "$so")
+    # Our libraries (the engine is in both) export only JNI entry points; AndroidX's own libraries are left as they are.
+    if [ "$lib" = libbgjni.so ] || [ "$lib" = libvkgames.so ]; then
+      n=$("$bin/llvm-nm" -D --defined-only "$so" | awk '{print $NF}' | grep -vcE '^(JNI_OnLoad|Java_.*)$' || true)
+      [ "$n" = 0 ] || { echo "  FAIL $abi/$lib: $n exported symbols besides JNI_OnLoad and Java_*"; fail=1; }
+    fi
+    n=$("$bin/llvm-readelf" -S --wide "$so" | grep -c '\.debug_' || true)
+    [ "$n" = 0 ] || { echo "  FAIL $abi/$lib: $n debug sections"; fail=1; }
+    n=$("$bin/llvm-readelf" -S --wide "$so" | grep -cE '\.symtab' || true)
+    [ "$n" = 0 ] || { echo "  FAIL $abi/$lib: not stripped (symbol table present)"; fail=1; }
+    n=$("$bin/llvm-nm" -D "$so" | grep -ciE 'gnubg|EvaluatePosition|SanityCheck|bgbot' || true)
+    [ "$n" = 0 ] || { echo "  FAIL $abi/$lib: $n GNU Backgammon / Open Sage symbols"; fail=1; }
+  done
+  n=$(unzip -l "$aab" | grep -ciE 'base/assets/(gnubg|sage)/|\.(wd|bd)$|weights\.best' || true)
+  [ "$n" = 0 ] || { echo "  FAIL: $n GNU Backgammon / Open Sage data files in the bundle"; fail=1; }
+  [ "$fail" = 0 ] || die "bundle checks failed ($aab)"
+  echo "  bundle checks passed: $(ls "$t"/base/lib/*/lib{bgjni,vkgames}.so 2>/dev/null | wc -l) engine libraries export only JNI entry points; $(ls "$t"/base/lib/*/*.so | wc -l) libraries stripped; no other engines"
+  if [ -n "${BG_RELEASE_CHECKS:-}" ]; then
+    "$BG_RELEASE_CHECKS" "$aab" || die "BG_RELEASE_CHECKS failed"
+  fi
+}
+
 cmd=${1:-}; shift || true
 args=()
 notes_file=""; manual_done=0
@@ -103,6 +143,11 @@ while [ $# -gt 0 ]; do
 done
 
 case "$cmd" in
+check-bundle)
+  step "Bundle checks"
+  check_bundle "${args[0]:-$AAB}"
+  ;;
+
 next)
   echo "current: $(cur_name) (build $(cur_code))"
   echo "next:    $(bump_patch "$(cur_name)") (build $(( $(cur_code) + 1 )))"
@@ -139,6 +184,9 @@ internal)
   step "Bundle"
   run bundle "$ROOT/gradlew" -p "$ROOT" :app:bundleRelease --console=plain
   [ "$DRY" = 1 ] || echo "  $(du -h "$AAB" | cut -f1) $AAB"
+
+  step "Bundle checks"
+  if [ "$DRY" = 1 ]; then echo "  (dry run) check_bundle $AAB"; else check_bundle "$AAB"; fi
 
   step "Upload to Play internal"
   notes=$(top_entry_notes)

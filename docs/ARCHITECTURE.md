@@ -5,18 +5,17 @@ Compose UI (ui/*)  ──>  GameViewModel  ──>  MatchController (core, pure 
                                               │      │
                                               │      └── AnalysisEngine interface
                                               ▼             │
-                          Repository (Room, data/*)      EngineService (engine/*): PureTdEngine,
-                                                            │  GnubgEngine, SageEngine
+                          Repository (Room, data/*)      EngineService (engine/*): PureTdEngine
                                                             │ JNI (libbgjni)
                                                             ▼
-                                         engine/puretd, engine/gnubg, engine/sage
+                                                      engine/puretd
 ```
 
 ## Engine
 
-- Three engines share one checker search (`SearchEngine.kt`) over each engine's own evaluation:
-  PureTD, GNU Backgammon and Open Sage. Each has its own networks, bear-off database, cube
-  handling and match equity table.
+- One engine, PureTD: the checker search (`SearchEngine.kt`) over its evaluation. GNU Backgammon
+  and Open Sage were removed in 0.10.0; their names stay in `EngineKind` (stored settings, matches
+  and analyses still name them), and a choice of either plays and analyzes with PureTD.
 - `engine/puretd/bg_engine.c` and `bg_engine.h` are PureTD's move generator and board
   encoding, copied unchanged (MIT licence, version in `PURETD_VERSION`).
 - `engine/puretd/ptd.c` is ours: the network evaluation (PureTD's wide networks at full
@@ -29,29 +28,27 @@ Compose UI (ui/*)  ──>  GameViewModel  ──>  MatchController (core, pure 
 - Match play with PureTD also has searches that end in short played-out games
   (`core/AnalysisEngine.kt` `GameSearch`, `engine/GamesSearch.kt`): a funnel in
   `SearchEngine.rank` for checker plays, and No double against Double/take on the same dice for
-  cube decisions. Money games and the other engines fall back to the plies before the games.
+  cube decisions. Money games fall back to the plies before the games.
 - A search someone waits for is watched (`EngineService.run` with a `Waiting`): it reports to a
   `SearchMonitor`, shows in `ui/components/SearchOverlay.kt`, and can be stopped; it then
   returns what it has, with 100 added to its depth code (`Depth.incomplete`).
-- GNU Backgammon (`engine/gnubg`, our C API in `engine/src/bgengine.c`) and Open Sage
-  (`engine/sage`) are unchanged; the JNI bridges are in `app/src/main/cpp`.
-- Every engine call runs on one dedicated thread (`EngineService`), since the engines keep
-  state between calls. GNU Backgammon and Open Sage are loaded the first time they are used.
-  The background analysis has a second slot when PureTD analyzes: a second PureTD on the same
+- The JNI bridge is `app/src/main/cpp/ptd_jni.c`. `libbgjni.so` exports only `JNI_OnLoad` and the
+  `Java_*` functions: hidden visibility, the version script `engine/bgjni.map` and
+  `--exclude-libs,ALL`; `scripts/release.sh` checks the bundle's libraries for it.
+- Every engine call runs on one dedicated thread (`EngineService`), since the engine keeps
+  state between calls. The background analysis has a second slot: a second PureTD on the same
   (read-only) networks, on its own low-priority thread, so the game never waits for it. Thread
-  counts and that priority are the Advanced engine settings. GNU Backgammon (globals) and Open
-  Sage (one thread pool for all its copies) can't have a second copy; with them the background
-  analysis runs between games.
-- The same CMake project builds for Android (via the app's `externalNativeBuild`, with the C++
-  runtime linked in statically) and for the host, where a host `libbgjni.so` lets the JVM unit
-  tests use the real engines (`scripts/host-tests.sh`).
+  counts and that priority are the Advanced engine settings.
+- The same CMake project builds for Android (via the app's `externalNativeBuild`) and for the
+  host, where a host `libbgjni.so` lets the JVM unit tests use the real engine
+  (`scripts/host-tests.sh`).
 
 ## Core (pure Kotlin, JVM-testable)
 
-- `Board`: both sides in their own orientation (gnubg layout).
+- `Board`: both sides in their own orientation.
 - `MoveGenerator` / `MoveOptions`: legal moves with the max-dice and larger-die
   rules; `MoveOptions` supports step-by-step entry (tap/drag) by matching prefixes
-  of all legal step sequences. Cross-checked against gnubg's generator on
+  of all legal step sequences. Cross-checked against PureTD's generator on
   >10,000 random positions in `EngineCrossCheckTest`.
 - `GameState` / `MatchState`: immutable state machine (opening roll, cube actions,
   moves, scoring with Jacoby and Crawford). Serialized with kotlinx.serialization
@@ -117,10 +114,8 @@ side (with random mistakes) for testing.
 
 `scripts/host-tests.sh` runs:
 
-- `engine_test`: C tests of the engine API (opening moves at 0–2 ply, cube
-  decisions, luck, match equity table loading, move legality);
 - JVM unit tests: move generation rules, notation, scoring, Crawford/Jacoby, XG PR
-  rules (including the manual's worked example), the Kotlin vs gnubg move
+  rules (including the manual's worked example), the Kotlin vs PureTD move
   generator cross-check, and full simulated matches through `MatchController`
   (engine-best play gives PR ≈ 0, random play PR > 30).
 - Resignations: the thresholds and the "wins that count" rules (`ResignationTest`),

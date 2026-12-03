@@ -116,14 +116,14 @@ class XgRulesTest {
     }
 
     @Test
-    fun luckRatingUsesGnubgLevels() {
+    fun luckRatingLevels() {
         assertNull(XgRules.luckRating(0.0, 0))
-        // Average luck per roll x 10 against +-0.3 and +-0.6 (20 rolls).
-        assertEquals("None", XgRules.luckRating(0.5, 20))
-        assertEquals("Good dice, man!", XgRules.luckRating(0.7, 20))
-        assertEquals("Go to Las Vegas", XgRules.luckRating(1.3, 20))
-        assertEquals("Bad dice, man!", XgRules.luckRating(-0.7, 20))
-        assertEquals("Go to bed", XgRules.luckRating(-1.3, 20))
+        // Average luck per roll against +-0.03 and +-0.06 (20 rolls).
+        assertEquals("Average", XgRules.luckRating(0.5, 20))
+        assertEquals("Lucky", XgRules.luckRating(0.7, 20))
+        assertEquals("Very lucky", XgRules.luckRating(1.3, 20))
+        assertEquals("Unlucky", XgRules.luckRating(-0.7, 20))
+        assertEquals("Very unlucky", XgRules.luckRating(-1.3, 20))
     }
 
     @Test

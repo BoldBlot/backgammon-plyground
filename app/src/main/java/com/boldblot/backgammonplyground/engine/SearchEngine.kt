@@ -479,7 +479,7 @@ abstract class SearchEngine : AnalysisEngine {
         return (actual - mean).toFloat()
     }
 
-    // GNU Backgammon's position and match IDs come from core/PositionIds, not from the engines.
+    // GNU Backgammon's position and match IDs come from core/PositionIds, not from the engine.
     override fun positionId(board: Board, onRoll: Int): String = ""
     override fun matchId(ctx: CubeContext, d1: Int, d2: Int): String = ""
 

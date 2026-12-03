@@ -22,8 +22,8 @@ const val OFF = -1
 /**
  * Immutable backgammon position.
  *
- * Each player's checkers are stored in that player's own orientation, exactly like
- * GNU Backgammon: index 0..23 is the player's 1..24 point and index 24 is the bar.
+ * Each player's checkers are stored in that player's own orientation: index 0..23 is
+ * the player's 1..24 point and index 24 is the bar.
  * Borne-off checkers are implicit (15 minus the checkers on the board).
  * A player's point i is the opponent's point 23 - i.
  */
@@ -79,17 +79,6 @@ class Board private constructor(private val cells: IntArray) {
         return 23 - myBack > oppBack
     }
 
-    /** Board in the 50-int layout used by the native engine, with [onRoll] as the player on roll. */
-    fun toEngine(onRoll: Int): IntArray {
-        val out = IntArray(50)
-        val opp = Player.other(onRoll)
-        for (i in 0..24) {
-            out[i] = count(opp, i)
-            out[25 + i] = count(onRoll, i)
-        }
-        return out
-    }
-
     /** Applies one checker step for [player] (from/to in the player's orientation). */
     fun applyStep(player: Int, step: Step): Board {
         val c = cells.copyOf()
@@ -143,13 +132,6 @@ class Board private constructor(private val cells: IntArray) {
         fun fromList(cells: List<Int>): Board {
             require(cells.size == 50)
             return Board(cells.toIntArray())
-        }
-
-        /** Inverse of [toEngine]. */
-        fun fromEngine(engine: IntArray, onRoll: Int): Board {
-            val onRollSide = engine.copyOfRange(25, 50)
-            val oppSide = engine.copyOfRange(0, 25)
-            return if (onRoll == Player.HUMAN) fromSides(onRollSide, oppSide) else fromSides(oppSide, onRollSide)
         }
     }
 }

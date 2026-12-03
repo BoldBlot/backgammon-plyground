@@ -1,7 +1,7 @@
 package com.boldblot.backgammonplyground.core
 
 /**
- * Legal move generation following the standard rules (as implemented by GNU Backgammon):
+ * Legal move generation following the standard rules of backgammon:
  *  - checkers on the bar must enter first;
  *  - a player must use as many dice as possible;
  *  - if either die can be played but not both, the larger one must be played if possible;

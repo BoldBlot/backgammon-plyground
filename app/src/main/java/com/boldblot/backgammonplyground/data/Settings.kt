@@ -590,18 +590,20 @@ fun gpuCheckKey(net: PureTdNet): String =
 private const val GPU_CODE_102_107 = "17056f7bc687"
 
 /**
- * GPU code that plays the games exactly as [GPU_CODE_102_107] does, so its checks stay valid: 0.9.27 only added the GPU load
- * limit's pauses between steps (same values, same timings per step).
+ * GPU code that plays the games exactly as [GPU_CODE_102_107] does, so its checks stay valid: 0.9.27 (3f23f7f327da) only
+ * added the GPU load limit's pauses between steps (same values, same timings per step); 0.10.0 (7da79f923330) only took
+ * an unused function out of PureTD's bg_engine.c and updated its licence and version files.
  */
-private val GPU_CODE_SAME_GAMES = setOf(GPU_CODE_102_107, "3f23f7f327da")
+private val GPU_CODE_SAME_GAMES = setOf(GPU_CODE_102_107, "3f23f7f327da", "7da79f923330")
 
-/** Whether a stored check [key] is valid now ([gpuCheckKey], or a key of builds 102-107 while the games are unchanged). */
+/** Whether a stored check [key] is valid now ([gpuCheckKey], or a key of builds 102 on while the games are unchanged). */
 fun gpuCheckValid(key: String, net: PureTdNet): Boolean {
     if (key == gpuCheckKey(net)) return true
     if (com.boldblot.backgammonplyground.BuildConfig.GPU_CODE !in GPU_CODE_SAME_GAMES) return false
     if (key.substringAfter('/') != gpuCheckKey(net).substringAfter('/')) return false
     val first = key.substringBefore('/')
-    return first == "g699d23e2258d" || first == "g$GPU_CODE_102_107" || first.toIntOrNull() in 102..104
+    return first == "g699d23e2258d" || (first.startsWith("g") && first.drop(1) in GPU_CODE_SAME_GAMES) ||
+        first.toIntOrNull() in 102..104
 }
 
 /** Why the GPU games are off although they are switched on: null when they can run ([gpuSetting] not null) or are off. */
@@ -814,8 +816,9 @@ class SettingsStore(private val context: Context) {
                 p[Keys.maxMistake] ?: d.mistakes.maxMistake,
             ),
             cpuAnalysis = p[Keys.cpuAnalysis] ?: d.cpuAnalysis,
-            opponentEngine = p.enum(Keys.opponentEngine, d.opponentEngine),
-            analysisEngine = p.enum(Keys.analysisEngine, d.analysisEngine),
+            // GNU BG or Open Sage chosen before 0.10.0: PureTD.
+            opponentEngine = p.enum(Keys.opponentEngine, d.opponentEngine).current,
+            analysisEngine = p.enum(Keys.analysisEngine, d.analysisEngine).current,
             playerName = p[Keys.playerName] ?: d.playerName,
             meFirstInFiles = p[Keys.meFirstInFiles] ?: d.meFirstInFiles,
             checkerPlies = (p[Keys.checkerPlies] ?: d.checkerPlies).coerceIn(1, Depth.MAX_SEARCH_PLIES),

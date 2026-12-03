@@ -5,6 +5,8 @@ import com.boldblot.backgammonplyground.core.Labels
 import com.boldblot.backgammonplyground.core.MyAnswer
 import com.boldblot.backgammonplyground.core.PositionAnalysis
 import com.boldblot.backgammonplyground.core.StudyPosition
+import com.boldblot.backgammonplyground.core.PositionSeries
+import com.boldblot.backgammonplyground.AppLog
 import kotlinx.serialization.Serializable
 
 /** A saved position with its stored parts decoded. */
@@ -28,7 +30,10 @@ data class SavedPosition(
 /** A position deleted with Undo in reach: the row and the folders it was in. */
 data class DeletedPosition(val entity: PositionEntity, val folders: List<Long>)
 
-/** The file My positions exports and imports: plain JSON, readable by other programs. */
+/**
+ * The file My positions exported up to 0.9.40 (plain JSON with folders, notes, answers and analyses). Still imported;
+ * since 0.10.0 the export is plain text, one XGID per line ([PositionsRepository.exportText]).
+ */
 @Serializable
 data class PositionsFile(
     val format: String = FORMAT,
@@ -480,27 +485,19 @@ class PositionsRepository(db: AppDatabase) {
 
     // ---- files --------------------------------------------------------------------------------
 
-    /** The positions of [categoryIds] (or just [positionIds]) as a [PositionsFile]. */
+    /**
+     * The positions of [categoryIds] (or just [positionIds]) as plain text, one XGID per line ([exportText]): the
+     * positions only, no analysis, notes or answers. PlyGround, XG and other programs read the lines back.
+     */
     suspend fun export(categoryIds: Collection<Long>, positionIds: Collection<Long> = emptyList()): String {
-        val names = dao.categories().associate { it.id to it.name }
         val list = if (positionIds.isNotEmpty()) positionIds.mapNotNull { dao.position(it) } else {
             val l = dao.inCategories(categoryIds.filter { it != UNCATEGORIZED }).toMutableList()
             if (UNCATEGORIZED in categoryIds) l += dao.uncategorizedPositions()
             l.distinctBy { it.id }
         }
-        val records = list.map { e ->
-            val cats = dao.categoriesOf(e.id).mapNotNull { names[it] }
-                .filter { positionIds.isNotEmpty() || categoryIds.any { c -> names[c] == it } }
-            PositionRecord(
-                xgid = e.xgid, doubled = e.doubled, beavers = e.beavers, note = e.note, source = e.source, categories = cats,
-                myAnswer = e.myAnswer?.let { runCatching { AppJson.decodeFromString<MyAnswer>(it) }.getOrNull() },
-                analysis = e.analysis?.let { runCatching { AppJson.decodeFromString<PositionAnalysis>(it) }.getOrNull() }?.let(::exportedAnalysis),
-                labels = storedLabels(e.labels)?.let { Labels.sorted(it) } ?: emptyList(),
-                played = e.played?.let { runCatching { AppJson.decodeFromString<MyAnswer>(it) }.getOrNull() },
-            )
+        return exportText(list.map { Triple(it.xgid, it.doubled, it.beavers) }).also {
+            AppLog.i("My positions export: ${list.size} positions as XGIDs (${it.length} characters)")
         }
-        val file = PositionsFile(categories = records.flatMap { it.categories }.distinct(), positions = records)
-        return EXPORT_JSON.encodeToString(PositionsFile.serializer(), file)
     }
 
     /** Reads a [PositionsFile], or plain text with one XGID or GNU ID per line. */
@@ -553,12 +550,13 @@ class PositionsRepository(db: AppDatabase) {
         const val GAME_ANALYSIS = "Game analysis"
 
         /**
-         * An analysis as the exported file carries it: with the engine and level named in its label. A position saved
-         * from a game has the label "Game analysis", which does not say what searched it (the plays do).
+         * The export's text: one XGID per line for each stored (xgid, doubled, beavers), with the double on offer for
+         * a take or pass (as Analyze Position gets it). Positions only: evaluations never leave the app in bulk.
          */
-        fun exportedAnalysis(a: PositionAnalysis): PositionAnalysis =
-            if (a.label != GAME_ANALYSIS && a.label.isNotBlank()) a
-            else a.copy(label = a.checker?.label ?: a.cube?.label ?: a.label)
+        fun exportText(positions: List<Triple<String, Boolean, Boolean>>): String =
+            positions.mapNotNull { (xgid, doubled, beavers) ->
+                runCatching { PositionSeries.analyzeId(StudyPosition.stored(xgid, doubled, beavers)) }.getOrNull()
+            }.joinToString("\n", postfix = "\n")
 
         /** Stored when the player took every label off ("" = never set: the labels come from the position). */
         private const val NO_LABELS = "-"
@@ -573,11 +571,6 @@ class PositionsRepository(db: AppDatabase) {
             else -> Labels.decode(text)
         }
 
-        private val EXPORT_JSON = kotlinx.serialization.json.Json {
-            prettyPrint = true
-            encodeDefaults = false
-            ignoreUnknownKeys = true
-        }
     }
 }
 

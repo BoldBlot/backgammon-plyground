@@ -1,8 +1,8 @@
 # Backgammon PlyGround
 
-An Android backgammon trainer with three engines: **PureTD** (with Bold Blot's 4-ply search,
-cube-aware cube decisions and match play; see [what we added](engine/puretd/README.md#what-bold-blot-added-to-puretd)),
-**GNU Backgammon** and **Open Sage**.
+An Android backgammon trainer built on the **PureTD** engine by Alexander Strehl, with Bold Blot's 4-ply
+search, cube-aware cube decisions and match play (see
+[what we added](engine/puretd/README.md#what-bold-blot-added-to-puretd)).
 The name is written exactly so: "Backgammon PlyGround", capital P and G.
 Play against the computer, get prompted when you make a mistake, see how big
 the mistake was and what the best plays were, track your statistics, and
@@ -13,11 +13,11 @@ Errors and the Performance Rating (PR) follow the definitions published by
 
 ## Features
 
-- **Play the computer** (PureTD, GNU Backgammon or Open Sage) at a chosen PR, from PR <2 (World class) to
+- **Play the computer** (PureTD) at a chosen PR, from PR <2 (World class) to
   PR 15, or a custom mistake rate; money sessions (Jacoby, beavers and raccoons optional) or
   matches of 1–99 points (Crawford rule), with the doubling cube.
 - **Practice prompts.** After each of your checker plays and cube decisions the
-  game analyses it with the engine chosen in Settings (XG ply numbering: checker play 3-ply with pruning, searching the 5 best moves and any within 0.16, at most 16, and cube
+  game analyses it at the depths chosen in Settings (XG ply numbering: checker play 3-ply with pruning, searching the 5 best moves and any within 0.16, at most 16, and cube
   decisions 4-ply by default, 1- to 4-ply selectable; the computer's decisions can be left
   unanalyzed so it moves sooner). If it is an XG *Error* (> 0.020) or
   *Blunder* (> 0.080), a panel shows the error, your play versus the best play as
@@ -28,14 +28,13 @@ Errors and the Performance Rating (PR) follow the definitions published by
   error*, red *Cube blunder*; tap it for the cube analysis), so it can't be missed while
   you play on.
 - **Game and match summary** at the end of each game: result and score, your PR and the
-  computer's with XG's rating, luck with GNU Backgammon's luck rating, and checker and
+  computer's with XG's rating, a luck rating, and checker and
   cube errors / blunders for both sides, for the game or for the whole match / session
   so far (games won and, at the end of a match, the rating change).
 - **Analyze Position**: set up any position by tapping the board (or import an XGID / GNU ID),
   choose who is on roll, the dice (ranked best moves with arrows) or none (cube decision,
   with the take / pass view when your opponent is on roll), money or match score, Crawford
-  and the cube, choose the engine (PureTD, GNU Backgammon or Open Sage) and the depths, and
-  analyze it: the engines often disagree, and seeing where is part of the training.
+  and the cube, choose the depths, and analyze it.
 - **Autofinish**: the engine (3-ply, moves within ±0.04) plays your side to the end of the game
   (pause per move configurable); tap anywhere to stop. Not counted in statistics.
 - **Hint** button for checker plays and cube decisions (hinted decisions are not
@@ -140,8 +139,8 @@ is signed with the debug key. On Google Play this key is the upload key: Play Ap
 Signing re-signs the bundle with Google's app signing key.
 
 **16 KB pages.** Google Play requires 64-bit native libraries aligned to 16 KB pages. The
-only native library is the engines' JNI bridge (`libbgjni`, with the C++ runtime linked in
-statically for Open Sage). After
+main native library is the engine's JNI bridge (`libbgjni`; `libvkgames` is the experimental GPU
+path). It exports only `JNI_OnLoad` and the `Java_*` functions (`engine/bgjni.map`). After
 changing native code, check with `llvm-readelf -lW` that every arm64-v8a and x86_64 library
 has `LOAD` alignment `0x4000`.
 
@@ -150,23 +149,17 @@ has `LOAD` alignment `0x4000`.
 `cubeful_wide.ptw` (cubeful equity, used at the leaves of the cube search). They are exported
 from PureTD's checkpoints with `engine/tools/export_puretd.py`. The bear-off database is built
 on the phone at first start and cached; PureTD's match play uses the Kazaross XG2 match equity
-table (`core/KazarossMet.kt`). `assets/gnubg` holds GNU Backgammon's networks (`gnubg.wd`), one-sided
-bear-off database and the Kazaross XG2 match equity table; the two-sided bear-off database is
-left out to keep the app small. `assets/sage` holds Open Sage's production model (stage 11: 21
-network files, some shared between game plans) and its one-sided bear-off database, unchanged
-from its release.
+table (`core/KazarossMet.kt`).
 
 ## Project layout
 
 | Path | Contents |
 | --- | --- |
 | `engine/puretd/` | PureTD's move generator and board encoding (unchanged, MIT) and our network evaluation and search (`ptd.c`); see its README |
-| `engine/gnubg/`, `engine/compat/`, `engine/src/` | GNU Backgammon's evaluation code (unchanged, GPL v3), a small glib shim, and our C API over it (`bgengine.c`) |
-| `engine/sage/` | Open Sage's engine library (unchanged, MPL 2.0, from bgsage commit 98a6d84) |
 | `engine/tools/` | `export_puretd.py`: PureTD checkpoints to the app's `.ptw` network files |
-| `app/src/main/cpp/` | JNI bridges for the three engines (one library, `libbgjni`) |
+| `app/src/main/cpp/` | The engine's JNI bridge (`libbgjni`) |
 | `app/src/main/java/com/boldblot/backgammonplyground/core/` | Pure Kotlin: board, move generation, rules, match state machine, XG analysis and PR, statistics |
-| `app/src/main/java/com/boldblot/backgammonplyground/engine/` | Kotlin side of the engines (one search over each engine's evaluation), engine threads (the game's, and the background analysis' with PureTD) |
+| `app/src/main/java/com/boldblot/backgammonplyground/engine/` | Kotlin side of the engine (search over PureTD's evaluation), engine threads (the game's, and the background analysis') |
 | `app/src/main/java/com/boldblot/backgammonplyground/data/` | Room database, settings, statistics queries |
 | `app/src/main/java/com/boldblot/backgammonplyground/ui/` | Jetpack Compose screens |
 | `docs/` | Design notes |
@@ -190,14 +183,12 @@ based on it, must show the notice "Based on Backgammon PlyGround by Bold Blot (b
 their About screen, or in an equivalent place where their credits are shown. The term applies
 from version 0.9.12 and is also stated at the top of [LICENSE](LICENSE).
 
-The GNU Backgammon code it includes stays under the GNU GPL v3 or later and is combined
-with the rest as section 13 of both licences allows. It includes:
+It includes:
 
-- the PureTD engine by Alexander Strehl (MIT licence, `engine/puretd/LICENSE-PureTD`);
-- GNU Backgammon's evaluation code, networks, bear-off database and match equity table, by
-  the GNU Backgammon authors (GPL v3 or later, `engine/gnubg/COPYING`, `engine/gnubg/AUTHORS`);
-- the Open Sage engine, networks and bear-off database by Mark Higgins (Mozilla Public
-  License 2.0, `engine/sage/LICENSE-OpenSage`; source: github.com/markbgsage/bgsage);
+- the PureTD engine by Alexander Strehl (MIT licence, `engine/puretd/LICENSE-PureTD`;
+  source: github.com/alexstrehl/puretd);
+- the Kazaross XG2 match equity table (copyright 2011 Neil Kazaross, transcribed by Michael Petch;
+  its notice is in `core/KazarossMet.kt` and the app's About screen);
 - the Archivo typeface (SIL Open Font License,
 `app/src/main/assets/licenses/archivo-OFL.txt`). eXtreme Gammon is a trademark of GameSite
 2000 Ltd.; this project is not affiliated with it.

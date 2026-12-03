@@ -18,6 +18,7 @@ class GpuCheckKeyTest {
         assertTrue(gpuCheckValid("104/$rest", net))
         assertTrue(gpuCheckValid("g699d23e2258d/$rest", net))   // builds 105-106
         assertTrue(gpuCheckValid("g17056f7bc687/$rest", net))   // build 107 (0.9.27 only added the load limit's pauses)
+        assertTrue(gpuCheckValid("g3f23f7f327da/$rest", net))   // builds 108-121 (0.10.0 only removed an unused C function)
         assertFalse(gpuCheckValid("101/$rest", net))
         assertFalse(gpuCheckValid("103/OTHER/x/y", net))
     }

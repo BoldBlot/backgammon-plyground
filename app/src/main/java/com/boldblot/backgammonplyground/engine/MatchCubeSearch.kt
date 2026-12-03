@@ -5,8 +5,8 @@ import com.boldblot.backgammonplyground.core.MatchCube
 import com.boldblot.backgammonplyground.core.MatchEquityTable
 
 /**
- * Cube-aware match cube search, in match-winning chance (MWC), ported from
- * engine/sage/boldblot/match_cube_search.py: every cube state is followed through the tree and the
+ * Cube-aware match cube search, in match-winning chance (MWC), ported from Bold Blot's own
+ * research code (match_cube_search.py): every cube state is followed through the tree and the
  * side on roll decides at each turn (double when min(DT, DP) beats ND). The tree ([tree], from
  * PureTdNative.nativeCubeTree) has the moves picked by the cubeless network at 1-ply; its leaves
  * are valued by our match Janowski ([MatchCube]) with its own cube decision. A state is (owner,

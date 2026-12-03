@@ -6,7 +6,7 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Writes games in the Jellyfish ".mat" match format, which both eXtreme Gammon and
- * GNU Backgammon import. The layout follows gnubg's own "export match mat":
+ * GNU Backgammon import, laid out as GNU Backgammon's own .mat files are:
  *
  * ```
  *  5 point match

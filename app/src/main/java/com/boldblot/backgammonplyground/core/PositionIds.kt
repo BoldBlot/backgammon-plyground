@@ -24,7 +24,7 @@ data class PositionSetup(
     val format: String,
 )
 
-/** Reads and writes XGIDs and GNU Backgammon Position / Match IDs (layouts as in gnubg 1.08's positionid.c and matchid.c). */
+/** Reads and writes XGIDs and GNU Backgammon Position / Match IDs (the bit layouts the GNU Backgammon manual documents). */
 object PositionIds {
 
     /** Reads an XGID or a GNU ID out of [text] (a pasted line may carry labels around it). */
@@ -226,7 +226,7 @@ object PositionIds {
         return gnuChars(key, 14) + ":" + gnuChars(m, 12)
     }
 
-    /** gnubg's base64: each group of 3 bytes, written high bit first. */
+    /** The IDs' base64: each group of 3 bytes, written high bit first. */
     private fun gnuChars(bytes: ByteArray, chars: Int) = ids(bytes, chars)
 
     private fun checked(human: IntArray, cpu: IntArray): Board {

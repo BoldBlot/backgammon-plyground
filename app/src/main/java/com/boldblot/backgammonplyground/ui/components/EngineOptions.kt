@@ -23,12 +23,15 @@ import com.boldblot.backgammonplyground.core.MoveFilter
 /** The Standard and Pruned searches are offered (Settings → Advanced engine settings, "Slow analysis modes"). */
 val LocalSlowModes = staticCompositionLocalOf { false }
 
-/** One chip per engine. */
+/** There is an engine to choose (more than one in the app; since 0.10.0 there is only PureTD). */
+val engineChoice: Boolean get() = EngineKind.available.size > 1
+
+/** One chip per engine in the app. */
 @Composable
 fun EngineChips(selected: EngineKind, onSelect: (EngineKind) -> Unit, modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        EngineKind.entries.forEach { e ->
-            FilterChip(selected = selected == e, onClick = { onSelect(e) }, label = { Text(e.label) })
+        EngineKind.available.forEach { e ->
+            FilterChip(selected = selected.current == e, onClick = { onSelect(e) }, label = { Text(e.label) })
         }
     }
 }
@@ -67,16 +70,18 @@ fun AnalysisLevelPicker(
     extra: (@Composable () -> Unit)? = null,
 ) {
     val small = MaterialTheme.typography.bodySmall
-    val games = match && engine == EngineKind.PURETD
+    val games = match && engine.current == EngineKind.PURETD
     if (landscape) {
         Row(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Engine", style = small)
-                EngineChips(engine, { e ->
-                    onEngine(e)
-                    if (e != EngineKind.PURETD && (checker.search != null || cube.search != null)) onChange(checker.plain, Depth(cube.plies))
-                })
-                Text("Checker play depth", style = small, modifier = Modifier.padding(top = 4.dp))
+                if (engineChoice) {
+                    Text("Engine", style = small)
+                    EngineChips(engine, { e ->
+                        onEngine(e)
+                        if (e != EngineKind.PURETD && (checker.search != null || cube.search != null)) onChange(checker.plain, Depth(cube.plies))
+                    })
+                }
+                Text("Checker play depth", style = small, modifier = Modifier.padding(top = if (engineChoice) 4.dp else 0.dp))
                 CheckerDepthPicker(checker, games, compact = true) { onChange(it, cube) }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -88,13 +93,15 @@ fun AnalysisLevelPicker(
         return
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("Engine", style = small)
-        EngineChips(engine, { e ->
-            onEngine(e)
-            // The other engines play no games out: back to the plies before them.
-            if (e != EngineKind.PURETD && (checker.search != null || cube.search != null)) onChange(checker.plain, Depth(cube.plies))
-        })
-        Text("Checker play depth", style = small, modifier = Modifier.padding(top = 4.dp))
+        if (engineChoice) {
+            Text("Engine", style = small)
+            EngineChips(engine, { e ->
+                onEngine(e)
+                // An engine without played-out games: back to the plies before them.
+                if (e != EngineKind.PURETD && (checker.search != null || cube.search != null)) onChange(checker.plain, Depth(cube.plies))
+            })
+        }
+        Text("Checker play depth", style = small, modifier = Modifier.padding(top = if (engineChoice) 4.dp else 0.dp))
         CheckerDepthPicker(checker, games) { onChange(it, cube) }
         Text("Cube depth", style = small, modifier = Modifier.padding(top = 4.dp))
         CubeDepthPicker(cube, games) { onChange(checker, it) }

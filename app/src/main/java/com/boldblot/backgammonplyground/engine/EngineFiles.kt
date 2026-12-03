@@ -26,7 +26,7 @@ object EngineFiles {
         }
     }
 
-    /** The one native library with all three engines. */
+    /** The native library with the engine (PureTD). */
     private var loaded = false
 
     @Synchronized

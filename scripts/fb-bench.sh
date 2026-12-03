@@ -8,7 +8,7 @@
 #
 #   scripts/fb-bench.sh                          # PureTD on all 172 Boot Camp positions
 #   scripts/fb-bench.sh --limit 40               # the first 40 only (a minute or so)
-#   scripts/fb-bench.sh --engines ptd,sage --set Backgames
+#   scripts/fb-bench.sh --set Backgames
 #   scripts/fb-bench.sh --filter ALL             # pruning off: every play at full depth
 #   scripts/fb-bench.sh --set "Opening Replies" --plies 2
 #   scripts/fb-bench.sh --portable               # the unit tests' build (same numbers as the phone's code)

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.0 — 2026-12-03 (build 122, internal test)
+
+- PureTD is now the only engine: GNU Backgammon and Open Sage were removed (the app is about 15 MB smaller on the
+  phone). A match in progress against either carries on against PureTD; past matches keep their opponent's name, and
+  analyses they made stay as they are.
+- My positions → Export writes a text file with one XGID per line (positions only, no analysis or notes). Files
+  exported before still import.
+- Luck ratings in the game summary: Very lucky, Lucky, Average, Unlucky, Very unlucky.
+- About: the PureTD version is shown, and the Kazaross XG2 match equity table's notice in full.
+- PureTD's move generator updated to Alex Strehl's current release (no change in play).
+
 ## 0.9.40 — 2026-12-02 (build 121, internal test)
 
 - Analyze Position: the analysis settings are behind an Analysis settings button; under it, the engine and depth Analyze

@@ -1,7 +1,7 @@
 # PureTD engine
 
 - `bg_engine.c`, `bg_engine.h`: PureTD's move generator and board encoding, copied unchanged from
-  github.com/alexstrehl/backgammon-ai-engine at the commit in `PURETD_VERSION`
+  github.com/alexstrehl/puretd at the commit in `PURETD_VERSION`
   (MIT licence, `LICENSE-PureTD`).
 - `ptd.c`, `ptd.h`: our network evaluation, bear-off database and search, written for the app.
 - Networks: `app/src/main/assets/puretd/*.ptw`, PureTD's weights at full precision (float32),
@@ -22,8 +22,8 @@ What it and the app add:
   at every turn, PureTD's cubeful network at the leaves, moves inside the tree picked by the
   cubeless network.
 - **Match play**, all of it:
-  - our own match equity table and match Janowski (`core/CubeMath.kt`), computed from a model,
-    not copied from another program; checker play in matches uses them to turn the network's
+  - the Kazaross XG2 match equity table (`core/KazarossMet.kt`) and our own match Janowski
+    (`core/CubeMath.kt`); checker play in matches uses them to turn the network's
     probabilities into match equity;
   - a cube-aware match cube search (`ptd_cube_tree` here, `engine/MatchCubeSearch.kt` in the
     app): the money search's approach in match-winning chance, every cube state followed through

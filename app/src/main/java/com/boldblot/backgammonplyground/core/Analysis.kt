@@ -61,18 +61,18 @@ object XgRules {
     }
 
     /**
-     * GNU Backgammon's luck rating for a player's [luck] over [rolls] rolls: the average luck
-     * per roll × 10, against gnubg's levels ±0.3 and ±0.6. Null when there were no rolls.
+     * A word for a player's [luck] over [rolls] rolls: the average luck per roll, against ±0.03 and
+     * ±0.06 equity. Null when there were no rolls.
      */
     fun luckRating(luck: Double, rolls: Int): String? {
         if (rolls == 0) return null
         val r = luck / rolls * 10
         return when {
-            r > 0.6 -> "Go to Las Vegas"
-            r > 0.3 -> "Good dice, man!"
-            r < -0.6 -> "Go to bed"
-            r < -0.3 -> "Bad dice, man!"
-            else -> "None"
+            r > 0.6 -> "Very lucky"
+            r > 0.3 -> "Lucky"
+            r < -0.6 -> "Very unlucky"
+            r < -0.3 -> "Unlucky"
+            else -> "Average"
         }
     }
 

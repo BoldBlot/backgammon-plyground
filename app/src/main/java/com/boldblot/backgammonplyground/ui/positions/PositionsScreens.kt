@@ -168,8 +168,8 @@ internal fun Title(text: String) {
 
 /** What My positions can import (⋮ → Import a file…, or a file opened or shared with PlyGround). */
 private const val IMPORT_FORMATS =
-    "Import (⋮ → Import a file…) reads a Backgammon PlyGround positions file (.plyground.json, made with ⋮ → Export…), " +
-        "or a text file with one position per line: an XGID (XGID=…) or a GNU Backgammon Position ID, with its Match ID " +
+    "Import (⋮ → Import a file…) reads a text file with one position per line (as ⋮ → Export… writes it), or a " +
+        "positions file from PlyGround 0.9 (.plyground.json). Each line: an XGID (XGID=…) or a GNU Backgammon Position ID, with its Match ID " +
         "if it has one (4HPwATDgc/ABMA:cAkAAAAAAAAA). Lines that are not positions are skipped."
 
 // ---- My positions: categories and quiz ------------------------------------------------------------
@@ -364,9 +364,9 @@ fun MyPositionsScreen(
         ExportDialog(categories.orEmpty(), uncategorized, onDismiss = { exporting = false }) { ids ->
             exporting = false
             scope.launch {
-                val json = app.positions.export(ids)
+                val text = app.positions.export(ids)
                 val names = categories.orEmpty().filter { it.id in ids }.map { it.name }
-                sharePositions(context, if (names.size == 1) names.single() else "My positions", json)
+                sharePositions(context, if (names.size == 1) names.single() else "My positions", text)
             }
         }
     }
@@ -433,8 +433,8 @@ private fun ExportDialog(categories: List<CategoryCount>, uncategorized: Int, on
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    "One file with the positions as XGIDs, their folders, notes, your answers and the analysis. " +
-                        "Share it by Bluetooth, Quick Share, email or any other app; PlyGround imports it.",
+                    "A text file with the positions, one XGID per line (no analysis, notes or answers). Share it by " +
+                        "Bluetooth, Quick Share, email or any other app; PlyGround, XG and other programs read it.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 categories.filter { it.count > 0 }.forEach { c ->
@@ -511,15 +511,15 @@ private fun CheckRow(label: String, checked: Boolean, onToggle: () -> Unit) {
     }
 }
 
-/** Opens the share sheet for an exported positions file. */
-fun sharePositions(context: Context, name: String, json: String) {
+/** Opens the share sheet for exported positions ([text]: one XGID per line). */
+fun sharePositions(context: Context, name: String, text: String) {
     val dir = File(context.cacheDir, "exports").also { it.mkdirs() }
     dir.listFiles()?.forEach { it.delete() }
     val clean = name.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().ifEmpty { "Positions" }
-    val file = File(dir, "$clean.plyground.json").also { it.writeText(json) }
+    val file = File(dir, "$clean XGIDs.txt").also { it.writeText(text) }
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
     val send = Intent(Intent.ACTION_SEND).apply {
-        type = "application/json"
+        type = "text/plain"
         putExtra(Intent.EXTRA_STREAM, uri)
         putExtra(Intent.EXTRA_SUBJECT, "Backgammon PlyGround positions: $name")
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

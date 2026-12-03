@@ -79,10 +79,10 @@ error of 0.035 in 13 decisions → performance 0.0108 → PR 5.38 (Expert).
 - **NJ / GNUBG error rate**: 1000 × your total error / (your moves + the computer's
   moves), in millipoints per move, as defined by Backgammon NJ.
 - **Luck** of a roll: equity of the best play with that roll minus the average over
-  all 36 rolls (30 for the opening roll), at 1-ply, as GNU Backgammon defines it.
-- **Luck rating** (game summary): GNU Backgammon's, from the average luck per roll
-  × 10: above 0.6 "Go to Las Vegas", above 0.3 "Good dice, man!", below −0.6 "Go to
-  bed", below −0.3 "Bad dice, man!", otherwise "None".
+  all 36 rolls (30 for the opening roll), at 1-ply.
+- **Luck rating** (game summary): from the average luck per roll: above 0.06 "Very
+  lucky", above 0.03 "Lucky", below −0.06 "Very unlucky", below −0.03 "Unlucky",
+  otherwise "Average".
 - **Rating**: FIBS formula. P(win) = 1 − 1/(10^(D·√N/2000) + 1); the winner gains
   4·√N·(1 − P), the loser loses 4·√N·P, times max(1, 5 − experience/100) for new
   players. The computer levels have fixed ratings (Beginner 1400 … Grandmaster 2050),

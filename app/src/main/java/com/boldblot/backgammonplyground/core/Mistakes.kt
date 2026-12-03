@@ -147,7 +147,8 @@ class MistakeMaker(private val rate: MistakeRate, private val rng: Random = Rand
 
 /**
  * The opponent as stored with a match: a [CpuLevel] name, or "MISTAKES:<errors>:<blunders>" for a
- * mistake-rate opponent, after "<engine>@" for an engine other than PureTD ("GNUBG@MAXIMUM").
+ * mistake-rate opponent, after "<engine>@" for an engine other than PureTD ("GNUBG@MAXIMUM", matches played
+ * against GNU BG or Open Sage before 0.10.0, which keep that name in the history).
  */
 object Opponent {
     private const val IMPORTED = "IMPORTED|"

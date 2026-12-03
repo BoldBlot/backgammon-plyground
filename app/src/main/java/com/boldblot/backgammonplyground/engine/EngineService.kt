@@ -24,6 +24,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.io.File
 import com.boldblot.backgammonplyground.AppLog
+import com.boldblot.backgammonplyground.BuildConfig
 import java.util.EnumMap
 import java.util.concurrent.Executors
 
@@ -70,15 +71,14 @@ private class ActivityElement(val a: EngineActivity) : kotlin.coroutines.Abstrac
 data class SearchProgress(val id: Long, val waiting: Waiting, val what: String, val done: Int, val total: Int, val startedAt: Long, val limitMs: Long)
 
 /**
- * Owns the engines (PureTD, GNU Backgammon, Open Sage). They are not thread-safe, so every call
+ * Owns the engine (PureTD, one copy per network size). It is not thread-safe, so every call
  * goes through [run] (or the [analysis] / [of] views called inside it), which executes on one
  * dedicated thread, the game's slot (the deeper searches spread their own work over
- * [gameThreads] cores). PureTD loads at start; the others the first time they are used.
+ * [gameThreads] cores). PureTD loads at start.
  *
- * The background analysis has a slot of its own when PureTD analyzes ([twoSlots]): a second
- * PureTD on the same networks, on its own thread ([runBackground]) with [backgroundThreads] and
- * [backgroundLow] priority, so the game never waits for it. GNU Backgammon (globals) and Open
- * Sage (one thread pool for all its copies) can't have a second copy.
+ * The background analysis has a slot of its own ([twoSlots]): a second PureTD on the same networks,
+ * on its own thread ([runBackground]) with [backgroundThreads] and [backgroundLow] priority, so the
+ * game never waits for it.
  */
 class EngineService(private val context: Context) {
 
@@ -100,7 +100,6 @@ class EngineService(private val context: Context) {
     /** The active network's engine. Call after [start], on the engine thread. */
     val engine: PureTdEngine get() = ptd(net).engine
     private val ptdHandle: Long get() = ptd(net).handle
-    private var sageHandle = 0L
 
     /** The GPU check's setting the GPU games run with: the shader's multiply-add mode and tile. */
     data class GpuSetting(val fma: Boolean, val tile: String)
@@ -311,8 +310,8 @@ class EngineService(private val context: Context) {
         if (a.kind == ActivityKind.BACKGROUND) a.engine?.stopNow() else stopSearch()
     }
 
-    /** The background analysis has its own slot (only PureTD can have a second copy). */
-    val twoSlots: Boolean get() = analysisKind == EngineKind.PURETD
+    /** The background analysis has its own slot (a second PureTD). */
+    val twoSlots: Boolean get() = analysisKind.current == EngineKind.PURETD
 
     /** The background slot's thread and its PureTD (on the game PureTD's networks). */
     private val backgroundDispatcher: CoroutineDispatcher = Executors.newSingleThreadExecutor { r ->
@@ -320,29 +319,18 @@ class EngineService(private val context: Context) {
     }.asCoroutineDispatcher()
     private val backgrounds = EnumMap<PureTdNet, Ptd>(PureTdNet::class.java)
 
-    private val engines = EnumMap<EngineKind, SearchEngine>(EngineKind::class.java)
+    /** Retired engines asked for (each logged once). */
+    private val retiredAsked = java.util.Collections.synchronizedSet(mutableSetOf<EngineKind>())
 
     private val ready = CompletableDeferred<Unit>()
 
     /** The engine that analyzes (Settings → Analysis), for [analysis]. */
     @Volatile var analysisKind: EngineKind = EngineKind.PURETD
 
-    /** [kind]'s engine, loaded on first use. Call on the engine thread. */
-    fun get(kind: EngineKind): SearchEngine = if (kind == EngineKind.PURETD) engine.also { it.cubefulCheckers = cubefulCheckers } else engines.getOrPut(kind) {
-        when (kind) {
-            EngineKind.PURETD -> error("PureTD is opened by ptd()")
-            EngineKind.GNUBG -> GnubgEngine.open(GnubgNative.files(context).path)
-            EngineKind.SAGE -> {
-                val dir = SageNative.files(context)
-                val handle = SageNative.nativeOpen(
-                    SageNative.NETWORKS.map { File(dir, it).path }.toTypedArray(), SageNative.HIDDEN,
-                    File(dir, SageNative.BEAROFF).path, Runtime.getRuntime().availableProcessors(),
-                )
-                check(handle != 0L) { "Open Sage engine failed to load its networks" }
-                sageHandle = handle
-                SageEngine(handle)
-            }
-        }
+    /** [kind]'s engine: PureTD (a retired engine's choice is played and analyzed by PureTD). Call on the engine thread. */
+    fun get(kind: EngineKind): SearchEngine {
+        if (kind.retired && retiredAsked.add(kind)) AppLog.i("${kind.label} is no longer in the app: PureTD plays and analyzes instead")
+        return engine.also { it.cubefulCheckers = cubefulCheckers }
     }
 
     /**
@@ -351,7 +339,7 @@ class EngineService(private val context: Context) {
      */
     fun view(kind: () -> EngineKind): AnalysisEngine = object : AnalysisEngine {
         private val e get() = get(kind())
-        override val name: String get() = kind().label
+        override val name: String get() = kind().current.label
         override fun rankMoves(board: Board, ctx: CubeContext, d1: Int, d2: Int, plies: Int, played: Move?) = e.rankMoves(board, ctx, d1, d2, plies, played)
         override fun chooseMove(board: Board, ctx: CubeContext, d1: Int, d2: Int, level: CpuLevel) = e.chooseMove(board, ctx, d1, d2, level)
         override fun bestPlayChances(board: Board, ctx: CubeContext, d1: Int, d2: Int) = e.bestPlayChances(board, ctx, d1, d2)
@@ -374,20 +362,39 @@ class EngineService(private val context: Context) {
         if (ready.isCompleted) return
         withContext(dispatcher) {
             if (ready.isCompleted) return@withContext
-            PureTdNative.load()
+            runCatching { PureTdNative.load() }.onFailure { AppLog.error("Engine library failed to load", it); throw it }
+            AppLog.i("Engine library loaded: PureTD ${BuildConfig.PURETD_VERSION}")
+            removeRetiredFiles()
             ptd(net)
             ready.complete(Unit)
         }
     }
 
+    /** Engine data of GNU Backgammon and Open Sage left on the phone by versions before 0.10.0: removed once. */
+    private fun removeRetiredFiles() {
+        for (name in listOf("gnubg", "sage")) {
+            val dir = File(context.filesDir, name)
+            if (!dir.exists()) continue
+            val bytes = dir.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
+            val ok = dir.deleteRecursively()
+            AppLog.i("Removed the old $name engine files (${bytes / 1024} KB)${if (ok) "" else ": not all could be deleted"}")
+        }
+    }
+
     /** [n]'s PureTD, opened on first use (the wide nets' bear-off database is built once, about a second, and cached). */
     @Synchronized private fun ptd(n: PureTdNet): Ptd = ptds.getOrPut(n) {
+        val t0 = android.os.SystemClock.elapsedRealtime()
         val dir = PureTdNative.files(context)
         val handle = PureTdNative.nativeOpen(
             File(dir, n.cubeless).path, File(dir, n.cubeful).path,
             File(context.filesDir, "puretd-bearoff.bin").path, Runtime.getRuntime().availableProcessors(),
         )
-        check(handle != 0L) { "PureTD engine failed to load its networks" }
+        if (handle == 0L) {
+            AppLog.error("PureTD ${BuildConfig.PURETD_VERSION} failed to open networks ${n.label} (${n.cubeless}, ${n.cubeful})")
+            error("PureTD engine failed to load its networks")
+        }
+        AppLog.i("Engine opened: PureTD ${BuildConfig.PURETD_VERSION}, networks ${n.label} (${n.cubeless}, ${n.cubeful}), " +
+            "${android.os.SystemClock.elapsedRealtime() - t0} ms")
         Ptd(handle, PureTdEngine(handle, netName = n.engineName))
     }
 
@@ -429,7 +436,6 @@ class EngineService(private val context: Context) {
     }
 
     private suspend fun <T> onEngineThread(kind: EngineKind?, waiting: Waiting?, threads: Int, block: SearchEngine.() -> T): T {
-            if (sageHandle != 0L) SageNative.nativeSetThreads(sageHandle, threads)
             val e = get(kind ?: analysisKind)
             // The analysis of one position always plays its games out.
             e.gamesOnErrorsOnly = gamesOnErrorsOnly && waiting != Waiting.ANALYSIS

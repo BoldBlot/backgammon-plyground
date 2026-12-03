@@ -1,0 +1,8 @@
+/* What libbgjni.so (and libvkgames.so) export: the JNI functions only. Everything else, the engine included, stays
+   local. (No JNI_OnLoad is defined; add it here if one is.) */
+{
+  global:
+    Java_*;
+  local:
+    *;
+};
