@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.1 — 2026-12-04 (build 123, internal test)
+
+- Races in games: once contact is broken, checker plays are no longer played out with T-Roller games (4-ply ranks close
+  race plays as well, in about half the time), so the analysis keeps up with quick plays at the end of a game.
+- Settings → Analysis → Races: the deepest search in a race, 4-ply (default), 3-ply, 2-ply or 1-ply, for slower phones.
+  It applies to the computer's play and the analysis during a game, not to the quiz, Analyze Position or Analyze
+  again. Below 4-ply, race cube decisions are capped too.
+
 ## 0.10.0 — 2026-12-03 (build 122, internal test)
 
 - PureTD is now the only engine: GNU Backgammon and Open Sage were removed (the app is about 15 MB smaller on the

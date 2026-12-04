@@ -8,6 +8,9 @@ import com.boldblot.backgammonplyground.core.CubeContext
 import com.boldblot.backgammonplyground.core.CubeEval
 import com.boldblot.backgammonplyground.core.Depth
 import com.boldblot.backgammonplyground.core.GameSearch
+import com.boldblot.backgammonplyground.core.PositionIds
+import com.boldblot.backgammonplyground.core.PositionSetup
+import com.boldblot.backgammonplyground.AppLog
 import com.boldblot.backgammonplyground.core.SearchMonitor
 import com.boldblot.backgammonplyground.core.MAX_PLIES
 import com.boldblot.backgammonplyground.core.Move
@@ -57,6 +60,13 @@ abstract class SearchEngine : AnalysisEngine {
      */
     @Volatile var gatesOnly: Boolean = false
 
+    /** The deepest search in a pure race, XG plies (Settings → Analysis → Races; [Depth.inRace]); 0 = no race rule. Set per call by
+     * [EngineService]: only a game's own searches (the computer's play, the analysis during the game) have it. */
+    @Volatile var raceDepth: Int = 0
+
+    /** The last race depth change logged (one line per decision, not per call). */
+    private var raceLogged: Any? = null
+
     /** With [gamesOnErrorsOnly]: the largest equity gap (normalized) between the best and the second play that is played out. */
     @Volatile var gamesGap: Float = DEFAULT_GAMES_GAP
 
@@ -84,7 +94,24 @@ abstract class SearchEngine : AnalysisEngine {
     protected open fun gamesCube(board: Board, ctx: CubeContext, search: GameSearch, base: CubeEval): Pair<CubeEval, Boolean>? = null
 
     /** The plain code a search runs with: the half of a dual code for [ctx], without games where they cannot be played. */
-    private fun codeFor(plies: Int, ctx: CubeContext, cube: Boolean): Int {
+    private fun codeFor(board: Board, plies: Int, ctx: CubeContext, cube: Boolean): Int {
+        val code = plainCodeFor(plies, ctx, cube)
+        if (raceDepth <= 0 || !board.isRace()) return code
+        val race = Depth.inRace(code, raceDepth, cube)
+        if (race != code) {
+            val key = listOf(board, ctx, cube, code, race)
+            if (key != raceLogged) {
+                raceLogged = key
+                val xgid = runCatching {
+                    PositionIds.toXgid(PositionSetup(board, ctx.onRoll, cube = ctx.cube, matchLength = ctx.matchLength, score = ctx.score, crawford = ctx.crawford, jacoby = ctx.jacoby, format = "XGID"))
+                }.getOrDefault("?")
+                AppLog.i("Race: ${if (cube) "cube" else "checker"} depth $code -> $race (race setting $raceDepth-ply) $xgid")
+            }
+        }
+        return race
+    }
+
+    private fun plainCodeFor(plies: Int, ctx: CubeContext, cube: Boolean): Int {
         val code = Depth.resolve(plies, ctx.matchLength > 0)
         val d = Depth.of(code)
         val gs = d.search ?: return code
@@ -106,7 +133,7 @@ abstract class SearchEngine : AnalysisEngine {
     private var cachedPlies: Int = 0
 
     override fun rankMoves(board: Board, ctx: CubeContext, d1: Int, d2: Int, plies: Int, played: Move?): RankResult {
-        val code = codeFor(plies, ctx, cube = false)
+        val code = codeFor(board, plies, ctx, cube = false)
         if (monitor?.stop != true) clearStop()
         val games = Depth.of(code).search?.takeIf { it.games > 0 }
         if (games == null || !gamesOnErrorsOnly || cacheKey == keyOf(board, ctx, d1, d2, code)) return ranked(board, ctx, d1, d2, code, played)
@@ -200,7 +227,7 @@ abstract class SearchEngine : AnalysisEngine {
      * dive, a play set later): no new ranking of every play. Null when stopped.
      */
     fun valuePlay(board: Board, ctx: CubeContext, move: Move, plies: Int): Candidate? {
-        val code = codeFor(plies, ctx, cube = false)
+        val code = codeFor(board, plies, ctx, cube = false)
         val d = Depth.of(code)
         val s = d.search
         val post = board.applyMove(ctx.onRoll, move)
@@ -385,11 +412,11 @@ abstract class SearchEngine : AnalysisEngine {
     private var cubeCached: CubeEval? = null
 
     private fun cubeKeyOf(board: Board, ctx: CubeContext, plies: Int) =
-        listOf(board, ctx, Depth.of(codeFor(plies, ctx, cube = true)).let { it.search ?: (it.plies to (it.filter == MoveFilter.FAST)) }, rankingMode)
+        listOf(board, ctx, Depth.of(codeFor(board, plies, ctx, cube = true)).let { it.search ?: (it.plies to (it.filter == MoveFilter.FAST)) }, rankingMode)
 
     final override fun cubeDecision(board: Board, ctx: CubeContext, plies: Int): CubeEval {
         cachedCube(board, ctx, plies)?.let { return it }
-        val code = codeFor(plies, ctx, cube = true)
+        val code = codeFor(board, plies, ctx, cube = true)
         val mon = monitor
         if (mon?.stop != true) clearStop()
         val d = Depth.of(code)

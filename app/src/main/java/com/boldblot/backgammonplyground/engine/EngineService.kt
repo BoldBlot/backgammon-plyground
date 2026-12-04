@@ -242,6 +242,8 @@ class EngineService(private val context: Context) {
     /** [SearchEngine.gatesOnly] for the background analysis (Settings → Advanced engine settings). */
     @Volatile var backgroundGatesOnly: Boolean = true
     @Volatile var gamesGap: Float = SearchEngine.DEFAULT_GAMES_GAP
+    /** [SearchEngine.raceDepth] (Settings → Analysis → Races) for a game's own searches ([GameRun]); other searches have no race rule. */
+    @Volatile var raceDepth: Int = com.boldblot.backgammonplyground.core.Depth.RACE_DEFAULT
 
     private val _activity = MutableStateFlow<List<EngineActivity>>(emptyList())
 
@@ -440,6 +442,7 @@ class EngineService(private val context: Context) {
             // The analysis of one position always plays its games out.
             e.gamesOnErrorsOnly = gamesOnErrorsOnly && waiting != Waiting.ANALYSIS
             e.gamesGap = gamesGap
+            e.raceDepth = if (kotlinx.coroutines.currentCoroutineContext()[GameRun] != null) raceDepth else 0
             // Nobody waits and it is not the computer's move: the background's T-Roller stops at its gate.
             e.gatesOnly = false   // T-Roller on a tap was removed in build 110: the background plays its games again
             (e as? PureTdEngine)?.let { it.gameThreads = threads; it.workerInit = { Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT) } }
@@ -485,6 +488,7 @@ class EngineService(private val context: Context) {
         start()
         // Only the match's background analysis stops at the T-Roller gate (not the quiz's look-ahead).
         val gates = false   // T-Roller on a tap was removed in build 110
+        val race = if (kotlinx.coroutines.currentCoroutineContext()[GameRun] != null) raceDepth else 0
         return withContext(backgroundDispatcher) {
             Process.setThreadPriority(if (backgroundLow) Process.THREAD_PRIORITY_BACKGROUND else Process.THREAD_PRIORITY_DEFAULT)
             val threads = backgroundThreads.coerceIn(1, cores)
@@ -494,6 +498,7 @@ class EngineService(private val context: Context) {
             b.engine.cubefulCheckers = cubefulCheckers
             b.engine.gamesOnErrorsOnly = gamesOnErrorsOnly
             b.engine.gamesGap = gamesGap
+            b.engine.raceDepth = race
             b.engine.gatesOnly = gates
             b.engine.gameThreads = threads
             val priority = if (backgroundLow) Process.THREAD_PRIORITY_BACKGROUND else Process.THREAD_PRIORITY_DEFAULT
@@ -515,6 +520,11 @@ class EngineService(private val context: Context) {
         /** The background analysis' default: a quarter of the cores, at least 1. */
         fun defaultBackgroundThreads(cores: Int) = (cores / 4).coerceAtLeast(1)
     }
+}
+
+/** Marks a coroutine as a game's own engine work (the computer's play, the analysis during the game): [SearchEngine.raceDepth] applies. */
+class GameRun : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<GameRun>
 }
 
 /** Marks a coroutine as the match's background analysis in the main slot (one slot): [SearchEngine.gatesOnly] applies. */

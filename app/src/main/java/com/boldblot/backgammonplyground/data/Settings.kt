@@ -282,6 +282,8 @@ data class Settings(
     val backgroundGatesOnly: Boolean = true,
     /** The largest equity gap between the best and the second play that [gamesOnErrorsOnly] still plays out. */
     val gamesGap: Float = 0.005f,
+    /** The deepest search in a pure race, XG plies, in games only: the computer's play and the analysis during the game (0.10.1; [Depth.inRace]). */
+    val raceDepth: Int = Depth.RACE_DEFAULT,
     /** The quiz analyzes a position again, when it comes up, if its analysis is below the standard of Settings → Analysis (build 86). */
     val quizReanalyze: Boolean = false,
     /** Quiz: how many cards after the one shown are analyzed ahead (0 = none; 0.9.25). */
@@ -687,6 +689,7 @@ class SettingsStore(private val context: Context) {
         val gamesOnErrorsOnly = booleanPreferencesKey("games_on_errors_only")
         val backgroundGatesOnly = booleanPreferencesKey("background_gates_only")
         val gamesGap = floatPreferencesKey("games_gap")
+        val raceDepth = intPreferencesKey("race_depth")
         val quizReanalyze = booleanPreferencesKey("quiz_reanalyze")
         val quizLookAhead = intPreferencesKey("quiz_look_ahead")
         val quizAnswerFirst = booleanPreferencesKey("quiz_answer_first")
@@ -854,6 +857,7 @@ class SettingsStore(private val context: Context) {
             gamesOnErrorsOnly = p[Keys.gamesOnErrorsOnly] ?: d.gamesOnErrorsOnly,
             backgroundGatesOnly = p[Keys.backgroundGatesOnly] ?: d.backgroundGatesOnly,
             gamesGap = p[Keys.gamesGap] ?: d.gamesGap,
+            raceDepth = (p[Keys.raceDepth] ?: d.raceDepth).takeIf { it in Depth.RACE_DEPTHS } ?: d.raceDepth,
             quizReanalyze = p[Keys.quizReanalyze] ?: d.quizReanalyze,
             quizLookAhead = p[Keys.quizLookAhead] ?: d.quizLookAhead,
             quizAnswerFirst = p[Keys.quizAnswerFirst] ?: d.quizAnswerFirst,
@@ -1015,6 +1019,7 @@ class SettingsStore(private val context: Context) {
             p[Keys.gamesOnErrorsOnly] = s.gamesOnErrorsOnly
             p[Keys.backgroundGatesOnly] = s.backgroundGatesOnly
             p[Keys.gamesGap] = s.gamesGap
+            p[Keys.raceDepth] = s.raceDepth
             p[Keys.quizReanalyze] = s.quizReanalyze
             p[Keys.quizLookAhead] = s.quizLookAhead
             p[Keys.quizAnswerFirst] = s.quizAnswerFirst

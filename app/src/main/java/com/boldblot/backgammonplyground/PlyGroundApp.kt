@@ -126,6 +126,7 @@ class PlyGroundApp : Application() {
                 engine.backgroundGatesOnly = it.backgroundGatesOnly
                 com.boldblot.backgammonplyground.engine.GpuGames.load = it.gpuLoad
                 engine.gamesGap = it.gamesGap
+                engine.raceDepth = it.raceDepth
             }
         }
     }

@@ -388,7 +388,7 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
     private suspend fun <T> engine(text: String? = null, block: () -> T): T {
         _state.update { it.copy(busy = true, busyText = text) }
         try {
-            return engineService.run(waiting = Waiting.PLAY) { block() }
+            return kotlinx.coroutines.withContext(com.boldblot.backgammonplyground.engine.GameRun()) { engineService.run(waiting = Waiting.PLAY) { block() } }
         } catch (e: Throwable) {
             if (e !is kotlinx.coroutines.CancellationException) AppLog.error("Engine call failed (${text ?: "no text"})", e)
             throw e
@@ -435,7 +435,7 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
         meterJob?.cancel()
         if (m.game.phase == Phase.OVER) return
         meterJob = viewModelScope.launch {
-            val probs = engineService.run { WinningChances.forHuman(this, m) }
+            val probs = kotlinx.coroutines.withContext(com.boldblot.backgammonplyground.engine.GameRun()) { engineService.run { WinningChances.forHuman(this, m) } }
             _state.update { it.copy(meter = probs) }
         }
     }
@@ -499,7 +499,7 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
         if (aheadFor == m) return
         aheadFor = m
         viewModelScope.launch {
-            runCatching { engineService.run { work() } }.onFailure {
+            runCatching { kotlinx.coroutines.withContext(com.boldblot.backgammonplyground.engine.GameRun()) { engineService.run { work() } } }.onFailure {
                 if (it !is kotlinx.coroutines.CancellationException) AppLog.error("Analysis ahead failed", it)
             }
         }
@@ -525,12 +525,12 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
         if (cpuStepsFor == m) return
         cpuStepsFor = m
         val first = viewModelScope.async {
-            engineService.run(waiting = Waiting.PLAY) { controller.cpuStep(m).let { Triple(m, it.first, it.second) } }
+            kotlinx.coroutines.withContext(com.boldblot.backgammonplyground.engine.GameRun()) { engineService.run(waiting = Waiting.PLAY) { controller.cpuStep(m).let { Triple(m, it.first, it.second) } } }
         }
         val second = viewModelScope.async {
             val f = first.await()
             if (f.third != MatchController.CpuAction.Rolled) null
-            else engineService.run(waiting = Waiting.PLAY) { controller.cpuStep(f.second).let { Triple(f.second, it.first, it.second) } }
+            else kotlinx.coroutines.withContext(com.boldblot.backgammonplyground.engine.GameRun()) { engineService.run(waiting = Waiting.PLAY) { controller.cpuStep(f.second).let { Triple(f.second, it.first, it.second) } } }
         }
         cpuSteps = listOf(first, second)
     }
@@ -1421,7 +1421,7 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
                 Reanalysis(this, s.checkerCode, s.cubeCode, shortcut = true).decision(p.decision, p.matchLength, p.jacoby)
             }
             kotlinx.coroutines.withContext(com.boldblot.backgammonplyground.engine.EngineLabel("Match analysis: game ${p.gameNumber}, decision ${p.index}", owned = true)) {
-                kotlinx.coroutines.withContext(com.boldblot.backgammonplyground.engine.BackgroundRun()) { if (engineService.twoSlots) engineService.runBackground(work) else engineService.run(block = work) }
+                kotlinx.coroutines.withContext(com.boldblot.backgammonplyground.engine.BackgroundRun() + com.boldblot.backgammonplyground.engine.GameRun()) { if (engineService.twoSlots) engineService.runBackground(work) else engineService.run(block = work) }
             }.also {
                 val ms = (android.os.SystemClock.elapsedRealtime() - started).toDouble()
                 analysisMillis = if (analysisMillis == 0.0) ms else analysisMillis * 0.8 + ms * 0.2
