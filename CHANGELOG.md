@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.2 — 2026-12-05 (build 124, internal test)
+
+- Deep dive: a second tap on a version's row (or bar) folds its details again. The version stays selected on the board.
+
 ## 0.10.1 — 2026-12-04 (build 123, internal test)
 
 - Races in games: once contact is broken, checker plays are no longer played out with T-Roller games (4-ply ranks close

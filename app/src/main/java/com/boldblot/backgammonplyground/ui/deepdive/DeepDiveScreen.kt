@@ -682,7 +682,7 @@ private fun Results(st: DeepDiveState, vm: DeepDiveViewModel, chartCapture: com.
             Row(
                 Modifier.fillMaxWidth()
                     .background(if (i == st.selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent, RoundedCornerShape(10.dp))
-                    .clickable { vm.select(i) }.padding(horizontal = 8.dp, vertical = 6.dp),
+                    .clickable { vm.tapRow(i) }.padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Column(Modifier.weight(1f)) {
@@ -691,7 +691,7 @@ private fun Results(st: DeepDiveState, vm: DeepDiveViewModel, chartCapture: com.
                 }
                 TrackedPills(st, i, unit)
             }
-            if (i == st.selected) VersionDetails(st, vm, i, unit)
+            if (i == st.selected && st.detailsOpen) VersionDetails(st, vm, i, unit)
         }
     }
 }
@@ -1182,7 +1182,6 @@ private fun BestGrid(st: DeepDiveState, onSelect: (Int) -> Unit) {
 /** Several checkers along the chart: no natural order, so the versions ranked by the first decision's loss. */
 @Composable
 private fun RankedBars(st: DeepDiveState, vm: DeepDiveViewModel, unit: ErrorUnit) {
-    val onSelect: (Int) -> Unit = vm::select
     val ids = st.row.filterNotNull()
     fun first(i: Int) = st.losses.getOrNull(i)?.getOrNull(0)
     val order = ids.sortedWith(compareBy({ first(it) !is Loss.Value }, { (first(it) as? Loss.Value)?.v ?: Float.MAX_VALUE }))
@@ -1195,7 +1194,7 @@ private fun RankedBars(st: DeepDiveState, vm: DeepDiveViewModel, unit: ErrorUnit
             Column(
                 Modifier.fillMaxWidth()
                     .background(if (i == st.selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent, RoundedCornerShape(10.dp))
-                    .clickable { onSelect(i) }.padding(horizontal = 8.dp, vertical = 6.dp),
+                    .clickable { vm.tapRow(i) }.padding(horizontal = 8.dp, vertical = 6.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -1208,7 +1207,7 @@ private fun RankedBars(st: DeepDiveState, vm: DeepDiveViewModel, unit: ErrorUnit
                 }
                 TrackedPills(st, i, unit)
             }
-            if (i == st.selected) VersionDetails(st, vm, i, unit)
+            if (i == st.selected && st.detailsOpen) VersionDetails(st, vm, i, unit)
         }
     }
 }

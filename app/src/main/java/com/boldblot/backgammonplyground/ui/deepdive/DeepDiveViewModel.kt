@@ -229,6 +229,8 @@ data class DeepDiveState(
     val losses: List<List<Loss>> = emptyList(),
     val running: Boolean = false,
     val selected: Int = 0,
+    /** Whether the selected version's details show under its row (a second tap on the row folds them). */
+    val detailsOpen: Boolean = true,
     /** Which change runs along the chart (with two). */
     val primary: Int = 0,
     /** The analysis each version gets (null until Settings are read). */
@@ -938,7 +940,10 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
         _state.update { it.copy(versions = emptyList(), axes = emptyList(), results = emptyList(), losses = emptyList(), selected = 0, saved = false) }
     }
 
-    fun select(i: Int) = _state.update { it.copy(selected = i.coerceIn(0, maxOf(0, it.versions.lastIndex))) }
+    fun select(i: Int) = _state.update { it.copy(selected = i.coerceIn(0, maxOf(0, it.versions.lastIndex)), detailsOpen = true) }
+
+    /** A tap on a version's row: selects it, or (already selected) folds / unfolds its details. */
+    fun tapRow(i: Int) = _state.update { if (i == it.selected) it.copy(detailsOpen = !it.detailsOpen) else it.copy(selected = i.coerceIn(0, maxOf(0, it.versions.lastIndex)), detailsOpen = true) }
 
     /** Shows value [j] of the second change: the version there at the same step of the first, or its nearest. */
     fun selectSlice(j: Int) = _state.update { st ->
