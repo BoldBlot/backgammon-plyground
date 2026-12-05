@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.3 — 2026-12-05 (build 125, internal test)
+
+- Background analysis: between games and after the match, the analysis kept running on the CPU while the GPU sat idle.
+  It now keeps the GPU's games whenever nothing else is searching, so the last decisions of a game or match finish
+  sooner (race cube decisions in about 1 s instead of 7 s).
+- Races: 3-ply is the new default for the deepest race search (Settings → Analysis → Races). 4-ply runs on the CPU
+  only, and close race plays took 10 to 23 s each on a phone; 3-ply picks the same plays in a fraction of the time.
+  Race cube decisions keep their search at 3-ply and 4-ply. The setting starts at 3-ply once: if you had picked a
+  depth, pick it again.
+
 ## 0.10.2 — 2026-12-05 (build 124)
 
 - Deep dive: a second tap on a version's row (or bar) folds its details again. The version stays selected on the board.

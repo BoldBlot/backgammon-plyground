@@ -118,8 +118,9 @@ class EngineService(private val context: Context) {
 
     /**
      * Advanced engine settings: during a game ([inGame]) the GPU games belong to the background analysis, and the game's own
-     * searches play their games on the CPU. Outside a game the GPU goes back to the main analysis, once the background
-     * position in progress is done: one engine holds the GPU at a time, never both.
+     * searches play their games on the CPU. Outside a game the GPU goes back to the main analysis once the background
+     * position in progress is done, unless the main analysis is idle while the background one runs (between games, the
+     * match's last decisions): then the background keeps it (0.10.3). One engine holds the GPU at a time, never both.
      */
     @Volatile var gpuToBackground: Boolean = false
         set(v) { field = v; settleGpu() }
@@ -127,7 +128,8 @@ class EngineService(private val context: Context) {
     @Volatile var inGame: Boolean = false
         set(v) { if (field != v) { field = v; settleGpu() } }
 
-    private enum class GpuSlot { MAIN, BACKGROUND }
+    internal enum class GpuSlot { MAIN, BACKGROUND }
+
     private val gpuLock = Any()
     private var gpuOwner = GpuSlot.MAIN
     private var mainBusy = false
@@ -148,10 +150,10 @@ class EngineService(private val context: Context) {
             main?.gpu = null; back?.gpu = null
             return@synchronized
         }
-        val want = if (gpuToBackground && inGame && twoSlots) GpuSlot.BACKGROUND else GpuSlot.MAIN
+        val want = gpuSlotWanted(gpuToBackground, inGame, twoSlots, mainBusy, backBusy)
         if (gpuOwner != want && !(if (gpuOwner == GpuSlot.MAIN) mainBusy else backBusy) && (want == GpuSlot.MAIN || back != null)) {
             gpuOwner = want
-            AppLog.i("GPU games moved to the ${if (want == GpuSlot.MAIN) "main analysis" else "background analysis"} (in game: $inGame, setting: $gpuToBackground)")
+            AppLog.i("GPU games moved to the ${if (want == GpuSlot.MAIN) "main analysis" else "background analysis"} (in game: $inGame, setting: $gpuToBackground, main busy: $mainBusy, background busy: $backBusy)")
         }
         main?.gpu = if (gpuOwner == GpuSlot.MAIN) open.third else null
         back?.gpu = if (gpuOwner == GpuSlot.BACKGROUND) open.third else null
@@ -519,6 +521,13 @@ class EngineService(private val context: Context) {
     companion object {
         /** The background analysis' default: a quarter of the cores, at least 1. */
         fun defaultBackgroundThreads(cores: Int) = (cores / 4).coerceAtLeast(1)
+        /**
+         * The slot that should hold the GPU games: the background analysis during a game (with the setting and two slots), and
+         * also outside a game while it runs and the main analysis is idle, so the match's last decisions don't fall back to the
+         * CPU (0.10.3); the main analysis otherwise.
+         */
+        internal fun gpuSlotWanted(setting: Boolean, inGame: Boolean, twoSlots: Boolean, mainBusy: Boolean, backBusy: Boolean): GpuSlot =
+            if (setting && twoSlots && (inGame || (backBusy && !mainBusy))) GpuSlot.BACKGROUND else GpuSlot.MAIN
     }
 }
 

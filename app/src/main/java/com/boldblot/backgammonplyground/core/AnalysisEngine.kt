@@ -265,18 +265,24 @@ data class Depth(val plies: Int, val filter: MoveFilter = MoveFilter.ALL, val se
         const val INCOMPLETE = 100
         private const val DUAL = 1000
 
-        /** The deepest search in a pure race by default (Settings → Analysis → Races). */
-        const val RACE_DEFAULT = 4
+        /**
+         * The deepest search in a pure race by default (Settings → Analysis → Races): 3-ply since 0.10.3. 4-ply runs on the CPU
+         * only, so on a phone with T-Roller on the GPU it saved little (10-23 s a close race play); 3-ply picked the same plays
+         * in a real match's 15 race positions at 3-15 times less.
+         */
+        const val RACE_DEFAULT = 3
+        /** Race cube decisions keep their search at this cap and above (3-ply and 4-ply); below it they are capped too. */
+        const val RACE_CUBE_KEEP = 3
         /** The race depths offered: XG plies. */
         val RACE_DEPTHS = listOf(4, 3, 2, 1)
 
         /**
          * The plain code [code] searches with in a pure race during a game (0.10.1): the computer's play and the game's analysis. Checker
          * play: never played-out games (4-ply ranks close race plays as well as T-Roller 48, at half the time; notes on the late-game
-         * test), and at most [cap] plies. Cube decisions keep their search unless [cap] is below [RACE_DEFAULT].
+         * test), and at most [cap] plies. Cube decisions keep their search unless [cap] is below [RACE_CUBE_KEEP].
          */
         fun inRace(code: Int, cap: Int, cube: Boolean): Int {
-            if (cube && cap >= RACE_DEFAULT) return code
+            if (cube && cap >= RACE_CUBE_KEEP) return code
             val d = of(code)
             val p = if (d.search != null) d.plain.copy(incomplete = false) else d
             if (p.plies <= cap) return p.code

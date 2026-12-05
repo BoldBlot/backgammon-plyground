@@ -1733,10 +1733,10 @@ private fun AnalysisSettings(app: PlyGroundApp, s: Settings, update: (f: (Settin
     Text("Races", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
     Chips("Deepest search once contact is broken", Depth.RACE_DEPTHS, s.raceDepth, { "$it-ply" }) { n -> update { it.copy(raceDepth = n) } }
     Note(
-        "In a pure race checker plays are never played out: 4-ply ranks them as well as T-Roller, in half the time. " +
-            "On a slower phone, a shallower depth keeps the analysis up with quick plays at the end of a game. " +
+        "In a pure race checker plays are never played out. 3-ply ranks them almost always as 4-ply does, several " +
+            "times faster, so the analysis keeps up with quick plays at the end of a game. " +
             "Games only: the computer's play and the analysis during a game (not the quiz, Analyze Position or Analyze " +
-            "again). Below 4-ply, cube decisions too.",
+            "again). Below 3-ply, cube decisions too.",
     )
     Text("Long searches", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
     LimitPicker("An analysis offers to stop after", s.analysisLimit) { n -> update { it.copy(analysisLimit = n) } }

@@ -690,6 +690,8 @@ class SettingsStore(private val context: Context) {
         val backgroundGatesOnly = booleanPreferencesKey("background_gates_only")
         val gamesGap = floatPreferencesKey("games_gap")
         val raceDepth = intPreferencesKey("race_depth")
+        /** [raceDepth] was saved since 3-ply became its default (0.10.3): what 0.10.1-0.10.2 saved is not a choice. */
+        val raceDepthChosen = booleanPreferencesKey("race_depth_chosen")
         val quizReanalyze = booleanPreferencesKey("quiz_reanalyze")
         val quizLookAhead = intPreferencesKey("quiz_look_ahead")
         val quizAnswerFirst = booleanPreferencesKey("quiz_answer_first")
@@ -857,7 +859,7 @@ class SettingsStore(private val context: Context) {
             gamesOnErrorsOnly = p[Keys.gamesOnErrorsOnly] ?: d.gamesOnErrorsOnly,
             backgroundGatesOnly = p[Keys.backgroundGatesOnly] ?: d.backgroundGatesOnly,
             gamesGap = p[Keys.gamesGap] ?: d.gamesGap,
-            raceDepth = (p[Keys.raceDepth] ?: d.raceDepth).takeIf { it in Depth.RACE_DEPTHS } ?: d.raceDepth,
+            raceDepth = p[Keys.raceDepth].takeIf { p[Keys.raceDepthChosen] == true && it in Depth.RACE_DEPTHS } ?: d.raceDepth,
             quizReanalyze = p[Keys.quizReanalyze] ?: d.quizReanalyze,
             quizLookAhead = p[Keys.quizLookAhead] ?: d.quizLookAhead,
             quizAnswerFirst = p[Keys.quizAnswerFirst] ?: d.quizAnswerFirst,
@@ -1020,6 +1022,7 @@ class SettingsStore(private val context: Context) {
             p[Keys.backgroundGatesOnly] = s.backgroundGatesOnly
             p[Keys.gamesGap] = s.gamesGap
             p[Keys.raceDepth] = s.raceDepth
+            p[Keys.raceDepthChosen] = true
             p[Keys.quizReanalyze] = s.quizReanalyze
             p[Keys.quizLookAhead] = s.quizLookAhead
             p[Keys.quizAnswerFirst] = s.quizAnswerFirst
