@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.10.2 — 2026-12-05 (build 124, internal test)
+## 0.10.2 — 2026-12-05 (build 124)
 
 - Deep dive: a second tap on a version's row (or bar) folds its details again. The version stays selected on the board.
 
