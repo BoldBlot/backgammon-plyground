@@ -75,6 +75,19 @@ enum class MeterMode(val label: String) { OFF("Off"), BAR("Bar"), BAR_AND_NUMBER
  */
 enum class QuickCubeCheck(val label: String, val plies: Int) { OFF("Off", 0), ONE("1-ply", 1), TWO("2-ply", 2) }
 
+/** Deep dive grid, Colour mode: how a square shows the followed plays that are close to the best. */
+enum class GridFill(val label: String) {
+    SOLID("Solid"), FIXED_BARS("Fixed bars"), BARS("Expandable bars"), BLOCKS("Blocks")
+}
+
+/** Deep dive colours: the standard set, two for colour-blind users, or the user's own. */
+enum class DivePalette(val label: String, val note: String) {
+    STANDARD("Standard", "The original colours."),
+    RED_GREEN("Red-green", "For protanopia and deuteranopia (the common red-green colour blindness): blue, orange, pink, sky blue."),
+    BLUE_YELLOW("Blue-yellow", "For tritanopia: red, teal, sky blue, plum."),
+    CUSTOM("Custom", "Pick each colour yourself."),
+}
+
 /** How errors (equity lost) are shown everywhere: equity (-0.026) or thousandths of it (-26.0 mEq). */
 enum class ErrorUnit(val label: String) { EQ("Eq (0.026)"), MEQ("mEq (26.0)") }
 
@@ -242,6 +255,11 @@ data class Settings(
     val deepDiveInitial: Int = 1,
     /** Deep dive, the 2D board's "within" count: plays within this equity of the best. */
     val deepDiveClose: Float = 0.02f,
+    /** Deep dive grid, Colour mode: how close plays share a square. */
+    val deepDiveGridFill: GridFill = GridFill.SOLID,
+    /** Deep dive colours; [deepDiveCustomColours] ("AARRGGBB" x5: plays 1-4, too good) are used with [DivePalette.CUSTOM]. */
+    val deepDivePalette: DivePalette = DivePalette.STANDARD,
+    val deepDiveCustomColours: String = "",
     /** Deep dive comparison: only the followed plays, ply by ply up to [deepDiveCompareMax], a play left once it loses [deepDiveCompareCut]. */
     val deepDiveCompare: Boolean = false,
     val deepDiveCompareMax: Int = 3,
@@ -668,6 +686,9 @@ class SettingsStore(private val context: Context) {
         val deepDiveAutoBest = booleanPreferencesKey("deep_dive_auto_best")
         val deepDiveStaggered = booleanPreferencesKey("deep_dive_staggered")
         val deepDiveClose = floatPreferencesKey("deep_dive_close")
+        val deepDiveGridFill = stringPreferencesKey("deep_dive_grid_fill")
+        val deepDivePalette = stringPreferencesKey("deep_dive_palette")
+        val deepDiveCustomColours = stringPreferencesKey("deep_dive_custom_colours")
         val deepDiveInitial = intPreferencesKey("deep_dive_initial")
         /** [deepDiveInitial] was saved since 1-ply became its default: what an older version saved is not a choice. */
         val deepDiveInitialChosen = booleanPreferencesKey("deep_dive_initial_chosen")
@@ -838,6 +859,9 @@ class SettingsStore(private val context: Context) {
             deepDiveAutoBest = p[Keys.deepDiveAutoBest] ?: d.deepDiveAutoBest,
             deepDiveStaggered = p[Keys.deepDiveStaggered] ?: d.deepDiveStaggered,
             deepDiveClose = p[Keys.deepDiveClose] ?: d.deepDiveClose,
+            deepDiveGridFill = p.enum(Keys.deepDiveGridFill, d.deepDiveGridFill),
+            deepDivePalette = p.enum(Keys.deepDivePalette, d.deepDivePalette),
+            deepDiveCustomColours = p[Keys.deepDiveCustomColours] ?: d.deepDiveCustomColours,
             // Step up (build 108) on: the initial pass at 1-ply.
             // From 0.9.39 everyone starts at 1-ply once (older versions saved Off with any setting); then the choice stays.
             deepDiveInitial = p[Keys.deepDiveInitial].takeIf { p[Keys.deepDiveInitialChosen] == true } ?: d.deepDiveInitial,
@@ -1001,6 +1025,9 @@ class SettingsStore(private val context: Context) {
             p[Keys.deepDiveAutoBest] = s.deepDiveAutoBest
             p[Keys.deepDiveStaggered] = s.deepDiveStaggered
             p[Keys.deepDiveClose] = s.deepDiveClose
+            p[Keys.deepDiveGridFill] = s.deepDiveGridFill.name
+            p[Keys.deepDivePalette] = s.deepDivePalette.name
+            p[Keys.deepDiveCustomColours] = s.deepDiveCustomColours
             p[Keys.deepDiveInitial] = s.deepDiveInitial
             p[Keys.deepDiveInitialChosen] = true
             p[Keys.deepDiveCompare] = s.deepDiveCompare

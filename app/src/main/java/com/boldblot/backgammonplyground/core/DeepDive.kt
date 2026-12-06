@@ -429,6 +429,36 @@ object DeepDive {
     }
 
     /**
+     * The verdict that would win if the nearest decision turned over: [cubeLead] is the distance to it (the grid's bars
+     * and blocks give it a part of that size). In the two narrow views, the other choice (for the answer: the runner-up
+     * of take, pass and beaver). In the full view, from No double the double with the taker's right answer, from a
+     * double the nearer of No double and the other answer, from Too good the double.
+     */
+    fun cubeNeighbour(eval: CubeEval, scope: CubeScope, beavers: Boolean, doubled: Boolean): CubeBest? {
+        val verdict = cubeVerdict(eval, scope, beavers, doubled) ?: return null
+        val doubling = kotlin.math.abs(eval.noDouble - DecisionMath.afterDouble(eval, beavers))
+        val (take, pass, beaver) = DecisionMath.responseEquities(eval, beavers)
+        val ranked = listOfNotNull(CubeBest.TAKE to take, CubeBest.PASS to pass, beaver?.let { CubeBest.BEAVER to it }).sortedByDescending { it.second }
+        val answer = ranked[0].second - ranked[1].second
+        // The runner-up answer, as a verdict of the full view.
+        val doubleThen = when (ranked[1].first) {
+            CubeBest.TAKE -> CubeBest.DOUBLE_TAKE
+            CubeBest.PASS -> CubeBest.DOUBLE_PASS
+            else -> CubeBest.DOUBLE_BEAVER
+        }
+        return when (scope) {
+            CubeScope.DOUBLE -> if (verdict == CubeBest.DOUBLE) CubeBest.NO_DOUBLE else CubeBest.DOUBLE
+            CubeScope.TAKE -> ranked[1].first
+            CubeScope.ALL -> when (verdict) {
+                CubeBest.NO_DOUBLE -> if (eval.doubleTake <= eval.doublePass) CubeBest.DOUBLE_TAKE else CubeBest.DOUBLE_PASS
+                CubeBest.TOO_GOOD -> if (doubling <= answer) CubeBest.DOUBLE_PASS else CubeBest.DOUBLE_TAKE
+                CubeBest.DOUBLE_BEAVER -> doubleThen
+                else -> if (doubling <= answer) CubeBest.NO_DOUBLE else doubleThen
+            }
+        }
+    }
+
+    /**
      * [eval]'s best action: too good when not doubling beats Double/pass and the pass is right. [beavers] with [doubled] (a
      * take decision): a take worth less than nothing to the doubler is a beaver (on roll, the beaver makes No double best).
      */

@@ -1,6 +1,7 @@
 package com.boldblot.backgammonplyground.core
 
 import com.boldblot.backgammonplyground.core.DeepDive.Change
+import com.boldblot.backgammonplyground.core.DeepDive.CubeBest
 import com.boldblot.backgammonplyground.core.DeepDive.Slot
 import com.boldblot.backgammonplyground.core.DeepDive.Tracked
 import org.junit.Assert.assertEquals
@@ -370,5 +371,26 @@ class DeepDiveTest {
         assertEquals(R.FINAL, R.nextStage(null, 0, compare = false))
         assertEquals(R.FINAL, R.nextStage(R.FINAL, 1, compare = false))
         assertEquals(R.FINAL, R.nextStage(null, 1, compare = true))
+    }
+
+    @Test
+    fun cubeNeighbourIsTheVerdictThatWinsWhenTheNearestDecisionTurnsOver() {
+        fun e(nd: Float, dt: Float, dp: Float) = CubeEval(nd, dt, dp, maxOf(nd, minOf(dt, dp)), false, false, false, true, emptyList())
+        val all = DeepDive.CubeScope.ALL
+        fun near(eval: CubeEval, scope: DeepDive.CubeScope = all) = DeepDive.cubeNeighbour(eval, scope, false, false)
+        // No double: the double, with the taker's right answer (here a take).
+        assertEquals(CubeBest.DOUBLE_TAKE, near(e(0.5f, 0.4f, 1f)))
+        assertEquals(CubeBest.DOUBLE, near(e(0.5f, 0.4f, 1f), DeepDive.CubeScope.DOUBLE))
+        assertEquals(CubeBest.PASS, near(e(0.5f, 0.4f, 1f), DeepDive.CubeScope.TAKE))
+        // Double, take: No double when that is nearer, else the other answer.
+        assertEquals(CubeBest.NO_DOUBLE, near(e(0.3f, 0.6f, 1f)))
+        assertEquals(CubeBest.DOUBLE_PASS, near(e(0f, 0.5f, 0.55f)))
+        // Double, pass: the take (the other answer is the nearer turn-over here).
+        assertEquals(CubeBest.DOUBLE_TAKE, near(e(0f, 0.9f, 0.8f)))
+        // Too good: the double, with the answer that is nearer to turning over.
+        assertEquals(CubeBest.DOUBLE_PASS, near(e(0.9f, 1.1f, 0.8f)))
+        assertEquals(CubeBest.DOUBLE_TAKE, near(e(1.2f, 1.1f, 0.8f)))
+        // No cube to turn: no neighbour.
+        assertNull(DeepDive.cubeNeighbour(e(0.1f, 0.2f, 1f).copy(cubeAvailable = false), all, false, false))
     }
 }

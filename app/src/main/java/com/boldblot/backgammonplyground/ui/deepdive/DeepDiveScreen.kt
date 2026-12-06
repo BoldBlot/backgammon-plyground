@@ -6,7 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -97,6 +99,7 @@ import com.boldblot.backgammonplyground.core.DeepDive.Tracked
 import com.boldblot.backgammonplyground.core.Player
 import com.boldblot.backgammonplyground.core.MoveNotation
 import com.boldblot.backgammonplyground.data.ErrorUnit
+import com.boldblot.backgammonplyground.data.GridFill
 import com.boldblot.backgammonplyground.data.Settings
 import com.boldblot.backgammonplyground.ui.board.BoardColors
 import com.boldblot.backgammonplyground.ui.board.BoardView
@@ -125,8 +128,11 @@ private fun fillOf(l: Loss?): Color = when {
 
 private fun inkOf(l: Loss?): Color = if (fillOf(l) == SmallFill) Color.Black else Color.White
 
-/** Text and lines on [fill]: dark on the warm yellow of Double. */
-private fun inkOn(fill: Color): Color = if (fill == DoubleYellow) Color(0xFF1A1A1A) else Color.White
+/** Text and lines on [fill]: dark on the light colours (the warm yellow of Double, a light custom colour), else white. */
+private fun inkOn(fill: Color): Color = if (fill.luminance() > 0.4f) Color(0xFF1A1A1A) else Color.White
+
+/** The best play's equity on a grid square: "+.512", "-.034", "+1.250". */
+private fun squareEq(v: Float): String = eq(v).replace("+0.", "+.").replace("-0.", "-.")
 
 /** The loss as the pills show it: "best", "-0.041" (or "-41.0"), "[!]" where the decision cannot be made. */
 private fun lossText(l: Loss?, unit: ErrorUnit): String = when (l) {
@@ -659,7 +665,10 @@ private fun Results(st: DeepDiveState, vm: DeepDiveViewModel, chartCapture: com.
     }
     ViewChips(st, vm)
     if (st.ranked) RankedBars(st, vm, unit) else LossChart(st, vm::select, unit)
-    if (sec != null) BestGrid(st, vm::select)
+    if (sec != null) {
+        GridOptions(st, vm)
+        BestGrid(st, vm::select)
+    }
     // Hidden copies in the colours of shared pictures (Display, "Shared pictures"), recorded for Share and never drawn:
     // zero height and clipped, so they take no room and no taps. Square corners: no rounded shape around them.
     androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(0.dp).clipToBounds()) {
@@ -810,7 +819,7 @@ private fun VerdictPills(st: DeepDiveState, i: Int) {
     }
     val verdicts = st.cubeVerdictsOf(i)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        if (verdicts != null) for (v in verdicts.toList()) pill(v.label, cubeBestColor(v))
+        if (verdicts != null) for (v in verdicts.toList()) pill(v.label, st.colours.cubeBest(v))
         else {
             val r = st.results.getOrNull(i)
             pill(if (r?.analysis != null || r?.failed == true) "[!]" else "…", GreyFill)
@@ -916,17 +925,28 @@ private fun ViewChips(st: DeepDiveState, vm: DeepDiveViewModel) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         FilterChip(selected = !st.absolute, onClick = { vm.setAbsolute(false) }, label = { Text("Loss to best") })
         FilterChip(selected = st.absolute, onClick = { vm.setAbsolute(true) }, label = { Text("Equity") })
-        // Cube grids: the colour alone, or with the distance to the next decision.
-        if (st.secondary != null) for (m in GridMode.entries.filter { st.base.isChecker || it != GridMode.CLOSE }) FilterChip(
-            selected = st.gridMode == m, onClick = { vm.setGridMode(m) },
-            label = { Text(if (m == GridMode.CLOSE) "Within ${String.format(java.util.Locale.US, "%.3f", st.closeWithin).removePrefix("0")}" else m.label) },
-        )
         // A cube decision: the whole of it, or one decision's two choices, each against the other.
         if (!st.base.isChecker) for (cv in CubeScope.entries) FilterChip(
             selected = st.cubeView == cv, onClick = { vm.setCubeView(cv) }, label = { Text(cv.label) },
         )
         if (!st.base.isChecker && st.versions.any { it.position.setup.matchLength == 0 }) FilterChip(
             selected = st.beavers, onClick = { vm.setBeavers(!st.beavers) }, label = { Text("Beavers (unlimited)") },
+        )
+    }
+}
+
+/**
+ * Below the chart, over the grid of two changes: what its squares show. Colour fills them as Settings → Deep dive says
+ * (solid, bars or blocks); the others fill with the leading colour and write the lead, the best play's equity, or how
+ * many plays are within the limit.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GridOptions(st: DeepDiveState, vm: DeepDiveViewModel) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        for (m in GridMode.entries.filter { st.base.isChecker || it != GridMode.CLOSE }) FilterChip(
+            selected = st.gridMode == m, onClick = { vm.setGridMode(m) },
+            label = { Text(if (m == GridMode.CLOSE) "Within ${String.format(java.util.Locale.US, "%.3f", st.closeWithin).removePrefix("0")}" else m.label) },
         )
     }
 }
@@ -1089,14 +1109,31 @@ private fun BestGrid(st: DeepDiveState, onSelect: (Int) -> Unit) {
     val at = HashMap<Pair<Int, Int>, Int>()
     st.versions.forEachIndexed { i, v -> at[v.coords[st.primary] to v.coords[sec]] = i }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    // The empty part of a bar square: a shade over the panel.
+    val emptyFill = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
     val cube = !st.base.isChecker
+    val cubeCols = st.cubeColumns
     val unit = LocalErrorUnit.current
     Text(
         if (cube) when (st.cubeView) {
             DeepDive.CubeScope.ALL -> "The best cube action (the doubler's view)"
             DeepDive.CubeScope.DOUBLE -> "Double or not (the doubler's view)"
             DeepDive.CubeScope.TAKE -> "The answer to a double"
-        } + if (st.gridMode == GridMode.LEAD) ", with the distance to the next decision" else "" else "Which followed play is best (grey: none of them)",
+        } + when (st.gridMode) {
+            GridMode.LEAD -> ", with the distance to the next decision"
+            GridMode.EQUITY -> ", with its equity"
+            else -> if (st.gridMode == GridMode.COLOUR && st.gridFill != GridFill.SOLID) ", the nearest other action as big as it is close" else ""
+        } else {
+            val within = String.format(java.util.Locale.US, "%.3f", st.closeWithin).removePrefix("0")
+            when (st.gridMode) {
+                GridMode.COLOUR ->
+                    if (st.gridFill != GridFill.SOLID) "Followed plays within $within of the best, as big as they are close (grey: another play is best)"
+                    else "Which followed play is best (grey: none of them)"
+                GridMode.LEAD -> "Which followed play is best (grey: none of them), with the best play's lead over the second"
+                GridMode.EQUITY -> "Which followed play is best (grey: none of them), with the best play's equity"
+                GridMode.CLOSE -> "How many followed plays are within $within of the best (grey: another play is best)"
+            }
+        },
         style = MaterialTheme.typography.labelMedium, color = muted,
     )
     // The axes named: across, then down.
@@ -1120,28 +1157,58 @@ private fun BestGrid(st: DeepDiveState, onSelect: (Int) -> Unit) {
                     cols.indices.forEach { c ->
                         val i = at[c to r]
                         val pending = i != null && st.losses.getOrNull(i).orEmpty().let { ls -> ls.indices.any { st.tracked[it] != null && ls[it] == Loss.Pending } }
+                        // Colour mode with bars or blocks: the parts of the square (null: one solid colour).
+                        var parts: GridParts? = null
                         val fill = when {
                             i == null -> Color.Transparent
                             // Cube decisions: the best action's own colour (four of them, five with beavers).
-                            cube -> st.cubeBestOf(i)?.let { cubeBestColor(it) } ?: if (pending) MaterialTheme.colorScheme.surfaceVariant else GreyFill
+                            cube -> {
+                                val verdict = st.cubeBestOf(i)
+                                val near = if (verdict != null && st.gridMode == GridMode.COLOUR && st.gridFill != GridFill.SOLID) st.cubeNeighbourOf(i) else null
+                                if (verdict != null && near != null) {
+                                    // The verdict fills; the nearest other verdict gets a part as big as it is close (its distance, [cubeLeadOf]).
+                                    val gap = st.cubeLeadOf(i)
+                                    val entries = cubeCols.mapIndexed { k, b -> GridEntry(k, when (b) { verdict -> 0f; near -> gap; else -> null }) }
+                                    parts = gridParts(st.gridFill, entries, st.closeWithin, bestUnselected = false, aspect = cell.value / 24f)
+                                    emptyFill
+                                } else verdict?.let { st.colours.cubeBest(it) } ?: if (pending) MaterialTheme.colorScheme.surfaceVariant else GreyFill
+                            }
                             else -> {
                                 val ls = st.losses.getOrNull(i).orEmpty()
                                 val k = ls.indices.firstOrNull { st.tracked[it] != null && (ls[it] as? Loss.Value)?.best == true }
-                                when {
+                                if (st.gridMode == GridMode.COLOUR && st.gridFill != GridFill.SOLID && !(pending && k == null)) {
+                                    // The best play is not followed (no followed play is best): grey says so, the parts show how close the followed ones are.
+                                    val entries = ls.indices.filter { st.tracked[it] != null }.map { GridEntry(it, (ls[it] as? Loss.Value)?.v) }
+                                    val g = gridParts(st.gridFill, entries, st.closeWithin, bestUnselected = k == null, aspect = cell.value / 24f)
+                                    parts = g
+                                    if (g.greyBackground) GreyFill else emptyFill
+                                } else when {
                                     k != null -> st.colorOf(k)
                                     pending -> MaterialTheme.colorScheme.surfaceVariant
                                     else -> GreyFill
                                 }
                             }
                         }
-                        // What the square says: the best play's lead over the next ("+.034"), or how many plays are close.
-                        val text = if (i == null) null else if (cube) st.cubeLeadOf(i)?.takeIf { st.gridMode == GridMode.LEAD }?.let { leadText(it, unit) } else when (st.gridMode) {
+                        // What the square says: the best play's lead over the next ("+.034"), its equity, or how many plays are close.
+                        val text = if (i == null) null else if (cube) when (st.gridMode) {
+                            GridMode.LEAD -> st.cubeLeadOf(i)?.let { leadText(it, unit) }
+                            GridMode.EQUITY -> st.equityOf(i, -1)?.let { squareEq(it) }
+                            else -> null
+                        } else when (st.gridMode) {
                             GridMode.COLOUR -> null
                             GridMode.LEAD -> st.leadOf(i)?.let { "+" + String.format(java.util.Locale.US, "%.3f", it).removePrefix("0") }
+                            GridMode.EQUITY -> st.equityOf(i, -1)?.let { squareEq(it) }
                             GridMode.CLOSE -> st.closeOf(i)?.toString()
                         }
+                        val shown = parts
                         Box(
-                            Modifier.size(width = cell, height = 24.dp).background(fill, RoundedCornerShape(4.dp))
+                            Modifier.size(width = cell, height = 24.dp).clip(RoundedCornerShape(4.dp)).background(fill, RoundedCornerShape(4.dp))
+                                .then(if (shown == null) Modifier else Modifier.drawBehind {
+                                    for (p in shown.parts) drawRect(
+                                        if (p.slot == GREY_SLOT) GreyFill else if (cube) st.colours.cubeBest(cubeCols[p.slot]) else st.colorOf(p.slot),
+                                        Offset(p.x * size.width, p.y * size.height), androidx.compose.ui.geometry.Size(p.w * size.width, p.h * size.height),
+                                    )
+                                })
                                 .then(if (i == st.selected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(4.dp)) else Modifier)
                                 .then(if (i != null) Modifier.clickable { onSelect(i) } else Modifier),
                             contentAlignment = Alignment.Center,
@@ -1171,7 +1238,7 @@ private fun BestGrid(st: DeepDiveState, onSelect: (Int) -> Unit) {
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             // Beavers only where one shows.
             for (b in st.cubeView.verdicts) if (b in shown || (b != DeepDive.CubeBest.DOUBLE_BEAVER && b != DeepDive.CubeBest.BEAVER)) Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(10.dp).background(cubeBestColor(b), RoundedCornerShape(2.dp)))
+                Box(Modifier.size(10.dp).background(st.colours.cubeBest(b), RoundedCornerShape(2.dp)))
                 Spacer(Modifier.width(4.dp))
                 Text(b.label, style = MaterialTheme.typography.labelSmall)
             }

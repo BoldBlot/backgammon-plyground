@@ -1062,7 +1062,11 @@ private fun DeepDiveSettings(s: Settings, update: (f: (Settings) -> Settings) ->
     )
     Text("Close plays: within ${"%.3f".format(java.util.Locale.US, s.deepDiveClose)}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
     Slider(value = s.deepDiveClose, valueRange = 0.005f..0.1f, steps = 18, onValueChange = { v -> update { it.copy(deepDiveClose = (Math.round(v * 200) / 200f).coerceIn(0.005f, 0.1f)) } })
-    Note("The grid of two changes can show, in each square, how many plays are within this of the best.")
+    Note(
+        "The grid of two changes can show, in each square, how many plays are within this of the best. The bars and blocks " +
+            "of the grid's Colour option use it too: a play at this distance is a thin sliver, the best play fills the square.",
+    )
+    com.boldblot.backgammonplyground.ui.deepdive.DiveColourSettings(s, update)
 }
 
 /** The pages of Settings, each opened from the Settings list. */

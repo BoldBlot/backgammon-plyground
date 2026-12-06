@@ -23,6 +23,7 @@ import com.boldblot.backgammonplyground.core.PositionAnalysis
 import com.boldblot.backgammonplyground.core.PositionIds
 import com.boldblot.backgammonplyground.core.PositionSeries
 import com.boldblot.backgammonplyground.core.StudyPosition
+import com.boldblot.backgammonplyground.data.GridFill
 import com.boldblot.backgammonplyground.data.PositionSetsRepository
 import com.boldblot.backgammonplyground.ui.components.bestCubeLabel
 import com.boldblot.backgammonplyground.ui.components.describeAction
@@ -35,7 +36,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -169,8 +172,11 @@ data class VersionResult(
     }
 }
 
-/** What each square of the grid of two changes shows besides its colour. */
-enum class GridMode(val label: String) { COLOUR("Colour"), LEAD("Lead"), CLOSE("Close plays") }
+/**
+ * What the squares of the grid of two changes show: the fill of Settings → Deep dive (Colour), or the leading colour with
+ * the lead, the best play's equity, or how many plays are close.
+ */
+enum class GridMode(val label: String) { COLOUR("Colour"), LEAD("Lead"), EQUITY("Equity"), CLOSE("Close plays") }
 
 /** The loss of one followed decision in one version. */
 sealed interface Loss {
@@ -180,33 +186,6 @@ sealed interface Loss {
     data class Value(val v: Float) : Loss {
         val best: Boolean get() = v <= DeepDive.TIE
     }
-}
-
-/** The colours of the followed decisions: chart lines, arrows, highlights, legend slots. */
-val TrackColors = listOf(Color(0xFF1E88E5), Color(0xFFF4511E), Color(0xFF8E24AA), Color(0xFF00897B))
-
-/** Double, as against No double: a warm yellow, with dark text on it. */
-val DoubleYellow = Color(0xFFFFBE26)
-
-/** Cube actions always in the same colours: no double blue, (double,) take orange-red, (double,) pass purple, double yellow. */
-fun cubeColor(kind: DecisionKind): Color = when (kind) {
-    DecisionKind.NO_DOUBLE -> TrackColors[0]
-    DecisionKind.TAKE, DecisionKind.BEAVER -> TrackColors[1]
-    DecisionKind.PASS -> TrackColors[2]
-    DecisionKind.DOUBLE -> DoubleYellow
-    else -> TrackColors[3]
-}
-
-/** The cube actions' colours on the grid: the slots' colours, too good green, beaver teal. */
-fun cubeBestColor(b: DeepDive.CubeBest): Color = when (b) {
-    DeepDive.CubeBest.NO_DOUBLE -> TrackColors[0]
-    DeepDive.CubeBest.DOUBLE_TAKE -> TrackColors[1]
-    DeepDive.CubeBest.DOUBLE_PASS -> TrackColors[2]
-    DeepDive.CubeBest.TOO_GOOD -> Color(0xFF43A047)
-    DeepDive.CubeBest.DOUBLE_BEAVER, DeepDive.CubeBest.BEAVER -> TrackColors[3]
-    DeepDive.CubeBest.DOUBLE -> DoubleYellow
-    DeepDive.CubeBest.TAKE -> TrackColors[1]
-    DeepDive.CubeBest.PASS -> TrackColors[2]
 }
 
 data class DeepDiveState(
@@ -257,6 +236,9 @@ data class DeepDiveState(
     val cubeView: CubeScope = CubeScope.ALL,
     /** Plays within this of the best count as close (Settings → Deep dive). */
     val closeWithin: Float = 0.02f,
+    /** Settings → Deep dive: how Colour mode fills a square, and the colours of the slots (read live). */
+    val gridFill: GridFill = GridFill.SOLID,
+    val colours: DiveColours = DiveColours.STANDARD,
 ) {
     /** The followed decision [focus] points at (the first when that slot is empty). */
     val focusSlot: Int get() = focus.takeIf { tracked.getOrNull(it) != null } ?: 0
@@ -276,6 +258,17 @@ data class DeepDiveState(
         val p = versions.getOrNull(i)?.position ?: return null
         return DeepDive.cubeLead(e, cubeView, beaversIn(p), p.doubled)
     }
+
+    /** The verdict next to version [i]'s, at [cubeLeadOf]'s distance ([DeepDive.cubeNeighbour]), or null. */
+    fun cubeNeighbourOf(i: Int): DeepDive.CubeBest? {
+        val e = results.getOrNull(i)?.analysis?.cube ?: return null
+        val p = versions.getOrNull(i)?.position ?: return null
+        return DeepDive.cubeNeighbour(e, cubeView, beaversIn(p), p.doubled)
+    }
+
+    /** The verdicts the cube grid's bars stand for: the view's, with beavers only where they are allowed. */
+    val cubeColumns: List<DeepDive.CubeBest>
+        get() = cubeView.verdicts.filter { beavers || (it != DeepDive.CubeBest.DOUBLE_BEAVER && it != DeepDive.CubeBest.BEAVER) }
 
     /** A cube decision in the full view: shown by its two verdicts, not by each followed action's loss. */
     val fullCube: Boolean get() = !base.isChecker && cubeView == CubeScope.ALL
@@ -421,7 +414,7 @@ data class DeepDiveState(
     }
 
     /** Slot [k]'s colour: cube actions by kind (the same colour every time), plays by slot. */
-    fun colorOf(k: Int): Color = (tracked.getOrNull(k) as? Tracked.Cube)?.let { cubeColor(it.kind) } ?: TrackColors[k.coerceIn(0, TrackColors.lastIndex)]
+    fun colorOf(k: Int): Color = (tracked.getOrNull(k) as? Tracked.Cube)?.let { colours.cube(it.kind) } ?: colours.plays[k.coerceIn(0, colours.plays.lastIndex)]
 
     val firstText: String get() = text(tracked[0]!!)
 
@@ -545,6 +538,13 @@ class DeepDiveViewModel(val app: PlyGroundApp, private val request: DeepDiveRequ
                     beavers = request.base.beavers,
                 )
             }
+        }
+        // The grid's fill, the colours and the close limit follow Settings → Deep dive live (also from the ⋯ menu's Settings).
+        viewModelScope.launch {
+            app.settings.settings
+                .map { Triple(it.deepDiveGridFill, DiveColours.of(it.deepDivePalette, it.deepDiveCustomColours), it.deepDiveClose) }
+                .distinctUntilChanged()
+                .collect { (fill, colours, close) -> _state.update { it.copy(gridFill = fill, colours = colours, closeWithin = close) } }
         }
     }
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.10.4 — 2026-12-06 (build 126, internal test)
+
+- Deep dive, the grid of two changes: its options moved from the top to just above the grid, where they belong:
+  Colour, Lead, Equity and Within (the close limit). The chart keeps its own options (Loss to best, Equity).
+  Equity is new: each square shows the best play's equity.
+- Deep dive, Colour: the colours can show how close the other followed plays are. Settings → Deep dive → Grid fill:
+  Solid (as before), Fixed bars (a bar per followed play, as high as it is close), Expandable bars (only the plays
+  within the close limit, sharing the width) and Blocks (the square split into blocks as big as the plays are close).
+  When the best play is not one you follow, the bars get a grey background (blocks: a grey block). On cube grids the
+  verdict fills the square and the nearest other action gets a part as big as it is close.
+- Deep dive, Settings → Deep dive → Colours: palettes for colour blindness (Red-green, Blue-yellow) and a Custom one
+  where each of the four play colours and "too good to double" can be picked. The chart, arrows, legend and grid all
+  follow. Double stays yellow.
+- Deep dive: the captions under the grid's options now say what each option shows.
+
 ## 0.10.3 — 2026-12-05 (build 125)
 
 - Background analysis: between games and after the match, the analysis kept running on the CPU while the GPU sat idle.
