@@ -9,7 +9,10 @@ import androidx.lifecycle.viewModelScope
 import com.boldblot.backgammonplyground.AppLog
 import com.boldblot.backgammonplyground.PlyGroundApp
 import com.boldblot.backgammonplyground.core.AnalysisSettings
+import com.boldblot.backgammonplyground.core.BAR
 import com.boldblot.backgammonplyground.core.Board
+import com.boldblot.backgammonplyground.core.OFF
+import com.boldblot.backgammonplyground.core.TapPlays
 import com.boldblot.backgammonplyground.core.DecisionKind
 import com.boldblot.backgammonplyground.core.DiceSource
 import com.boldblot.backgammonplyground.core.MatchController
@@ -460,6 +463,21 @@ class QuizViewModel(
         val st = _state.value
         val opts = options ?: return
         if (st.busy || st.result != null || st.moveComplete) return
+        val start = st.current?.position?.board ?: return
+        // The bear-off tray: the play that bears off the most checkers. When several do, the first, never the
+        // engine's pick: the quiz must not give the answer away.
+        if (target == OFF) {
+            val play = TapPlays.bearOffMost(start, Player.HUMAN, opts.distinctMoves).firstOrNull()
+            if (play == null) flash() else apply(play.steps)
+            return
+        }
+        // A point with none of the player's checkers (empty, or an opponent's blot): make it, on top of the steps made.
+        if (target != BAR && st.board.count(Player.HUMAN, target) == 0) {
+            val play = TapPlays.makePoint(start, Player.HUMAN, opts.distinctMoves, target, st.steps).firstOrNull()
+            AppLog.i("Quiz: tap on point $target to make it: " + (play?.steps?.joinToString(" ") ?: "no play makes it"))
+            if (play == null) flash() else apply(play.steps)
+            return
+        }
         val step = opts.tapStep(st.steps, target, st.diceOrder)
         if (step == null) flash() else apply(st.steps + step)
     }

@@ -41,7 +41,7 @@ import com.boldblot.backgammonplyground.data.DivePalette
 import com.boldblot.backgammonplyground.data.GridFill
 import com.boldblot.backgammonplyground.data.Settings
 
-private val SlotNames = listOf("Play 1", "Play 2", "Play 3", "Play 4", "Too good")
+private val SlotNames = listOf("Play 1", "Play 2", "Play 3", "Play 4", "Too good", "Double")
 
 /** What each fill does, in a line. */
 private fun GridFill.note(): String = when (this) {
@@ -101,8 +101,8 @@ fun DiveColourSettings(s: Settings, update: (f: (Settings) -> Settings) -> Unit)
     if (s.deepDivePalette == DivePalette.CUSTOM) Text("Tap a colour to change it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(
         "Play 1 to 4 are the followed plays and the cube actions (no double, take, pass, beaver); Too good is the cube grid's " +
-            "\"too good to double\". Double stays yellow. The red-green and blue-yellow sets are suggestions picked to differ in " +
-            "lightness as well as hue; if they do not suit you, use Custom.",
+            "\"too good to double\"; Double is the cube's Double, as against No double. The red-green and blue-yellow sets are " +
+            "suggestions picked to differ in lightness as well as hue; if they do not suit you, use Custom.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     editing?.let { k ->

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.5 — 2026-12-06 (build 127, internal test)
+
+- Quiz: tapping an empty point (or an opponent's blot) now makes that point, as it does in a game and in Analyze
+  Position, and tapping the bear-off tray bears off as many checkers as the roll allows. Before, only a tap on one of
+  your own checkers did anything. When several plays make the point the quiz takes the first rather than the engine's
+  pick, so it never gives the answer away.
+- Deep dive, Settings → Deep dive → Colours: Double (as against No double) is now a sixth colour of every palette, and
+  Custom can change it. It is still yellow in Standard; the Red-green and Blue-yellow sets have a yellow of their own.
+
 ## 0.10.4 — 2026-12-06 (build 126, internal test)
 
 - Deep dive, the grid of two changes: its options moved from the top to just above the grid, where they belong:
