@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.10.5 — 2026-12-06 (build 127, internal test)
+## 0.10.5 — 2026-12-06 (build 127)
 
 - Quiz: tapping an empty point (or an opponent's blot) now makes that point, as it does in a game and in Analyze
   Position, and tapping the bear-off tray bears off as many checkers as the roll allows. Before, only a tap on one of
