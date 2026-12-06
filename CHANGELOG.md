@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.10.3 — 2026-12-05 (build 125, internal test)
+## 0.10.3 — 2026-12-05 (build 125)
 
 - Background analysis: between games and after the match, the analysis kept running on the CPU while the GPU sat idle.
   It now keeps the GPU's games whenever nothing else is searching, so the last decisions of a game or match finish
