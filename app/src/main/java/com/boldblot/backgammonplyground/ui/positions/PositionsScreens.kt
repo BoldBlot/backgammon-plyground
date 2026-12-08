@@ -577,9 +577,9 @@ fun CategoryPositionsScreen(
         title = name + (list?.let { " (${it.size})" } ?: ""), onBack = onBack, railRight = settings.railRight, snackbar = snackbar,
         options = all.takeUnless { it.isNullOrEmpty() }?.let { shown ->
             {
-                SortChip(com.boldblot.backgammonplyground.data.PositionsSort.entries, settings.positionsSort, { it.label }) { o ->
+                SortChip(com.boldblot.backgammonplyground.data.PositionsSort.entries, settings.positionsSort, { it.label }, chip = { it.short }, onSelect = { o ->
                     scope.launch { app.settings.update { it.copy(positionsSort = o) } }
-                }
+                })
                 LabelFilterButton(
                     settings.labelKeys, filter, { f -> scope.launch { app.settings.update { it.copy(positionsFilter = f) } } }, quiz = true,
                     count = { f -> shown.count { passesFilter(it, f, settings) } }, total = shown.size, ids = true,
@@ -591,7 +591,7 @@ fun CategoryPositionsScreen(
                 val shown = list.orEmpty().map { it.id }.toSet()
                 val allOn = sel.containsAll(shown) && shown.isNotEmpty()
                 SelectionActions(sel.size, allOn, onAll = { selected = if (allOn) emptySet() else shown }, onDone = { selected = null }) {
-                    if (folder != null) FolderAction("Remove from folder", Icons.Default.FolderOff, enabled = sel.isNotEmpty()) {
+                    if (folder != null) FolderAction("Remove", Icons.Default.FolderOff, enabled = sel.isNotEmpty()) {
                         val ids = sel
                         selected = null
                         scope.launch {
@@ -600,19 +600,19 @@ fun CategoryPositionsScreen(
                             Toast.makeText(context, "Removed ${ids.size} from \u201c$name\u201d.", Toast.LENGTH_SHORT).show()
                         }
                     }
-                    FolderAction("Move to folder", Icons.AutoMirrored.Filled.DriveFileMove, enabled = sel.isNotEmpty()) { transfer = true to sel.toList() }
-                    FolderAction("Copy to folder", Icons.Default.FolderCopy, enabled = sel.isNotEmpty()) { transfer = false to sel.toList() }
+                    FolderAction("Move", Icons.AutoMirrored.Filled.DriveFileMove, enabled = sel.isNotEmpty()) { transfer = true to sel.toList() }
+                    FolderAction("Copy", Icons.Default.FolderCopy, enabled = sel.isNotEmpty()) { transfer = false to sel.toList() }
                     FolderAction("Delete", Icons.Default.Delete, enabled = sel.isNotEmpty()) { deleteIds = sel.toList() }
                 }
             }
         } ?: if (list.isNullOrEmpty()) null else {
             {
                 FolderAction("Quiz", Icons.Default.School) { onQuiz(listOfNotNull(categoryId), filter) }
-                // Move, Copy and Delete take what the list shows: the folder's positions that pass the filter.
-                val which = if (filter.isEmpty()) "all" else "${list.size}"
-                FolderAction("Move $which", Icons.AutoMirrored.Filled.DriveFileMove) { transfer = true to list.map { it.id } }
-                FolderAction("Copy $which", Icons.Default.FolderCopy) { transfer = false to list.map { it.id } }
-                FolderAction(if (filter.isEmpty()) "Delete all" else "Delete ${list.size}", Icons.Default.Delete) { deleteIds = list.map { it.id } }
+                // Move, Copy and Delete take what the list shows: the folder's positions that pass the filter. One-word
+                // labels keep the four on one row; the title has the count, and each dialog says how many.
+                FolderAction("Move", Icons.AutoMirrored.Filled.DriveFileMove) { transfer = true to list.map { it.id } }
+                FolderAction("Copy", Icons.Default.FolderCopy) { transfer = false to list.map { it.id } }
+                FolderAction("Delete", Icons.Default.Delete) { deleteIds = list.map { it.id } }
             }
         },
     ) { area ->

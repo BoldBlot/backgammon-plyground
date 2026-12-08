@@ -46,6 +46,7 @@ import com.boldblot.backgammonplyground.core.QuizFilter
  * in use) by group, ticked when in [selected]. Within a group the ticks mean "any of them",
  * across groups "all of them".
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LabelFilterButton(
     keys: List<String>, selected: Set<String>, onChange: (Set<String>) -> Unit, modifier: Modifier = Modifier,
@@ -55,7 +56,7 @@ fun LabelFilterButton(
     quiz: Boolean = false,
     /**
      * How many of the [total] items in the list pass a filter: each option then shows how many would pass
-     * with it ticked (with the ticks already made), and the button how many pass now ("Filter: 12 of 40").
+     * with it ticked (with the ticks already made), and the button how many pass now ("12/40").
      */
     count: ((Set<String>) -> Int)? = null,
     total: Int = 0,
@@ -70,80 +71,88 @@ fun LabelFilterButton(
     val passing = if (count != null && on.isNotEmpty()) count(on) else null
     /** "Race (12)": the option's title and how many pass with it ticked. */
     fun title(text: String, key: String): String = if (count == null) text else "$text (${count(on + key)})"
-    Box(modifier) {
-        if (compact && passing != null) {
-            TextButton(onClick = { open = true }) {
-                Icon(Icons.Default.FilterList, "Filter")
-                Text(" $passing of $total")
-            }
-        } else if (compact) {
-            IconButton(onClick = { open = true }) {
-                Icon(
-                    Icons.Default.FilterList, if (on.isEmpty()) "Filter" else "Filter (${on.size} on)",
-                    tint = if (on.isEmpty()) LocalContentColor.current else MaterialTheme.colorScheme.primary,
-                )
-            }
-        } else FilterChip(
-            selected = on.isNotEmpty(), onClick = { open = true },
-            label = {
-                Text(
-                    when {
-                        on.isEmpty() -> "Filter"
-                        passing != null -> "Filter: $passing of $total"
-                        else -> "Filter (${on.size})"
-                    },
-                )
-            },
-            leadingIcon = { Icon(Icons.Default.FilterList, null) },
-        )
-        val menuScroll = rememberScrollState()
-        DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.scrollbar(menuScroll), scrollState = menuScroll) {
-            if (on.isNotEmpty()) {
-                DropdownMenuItem(text = { Text("Clear filter") }, onClick = { onChange(emptySet()); open = false })
-                HorizontalDivider()
-            }
-            if (ids) {
-                Text(
-                    "ID#", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp),
-                )
-                on.filter { Labels.isId(it) }.sorted().forEach { k ->
-                    DropdownMenuItem(
-                        text = { Text(Labels.title(k)) },
-                        leadingIcon = { Checkbox(checked = true, onCheckedChange = null) },
-                        onClick = { onChange(on - k) },
+    // The button and, while a filter is on, Clear beside it (under it where there is no room: the landscape side column).
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box {
+            if (compact && passing != null) {
+                TextButton(onClick = { open = true }) {
+                    Icon(Icons.Default.FilterList, "Filter")
+                    Text(" $passing of $total")
+                }
+            } else if (compact) {
+                IconButton(onClick = { open = true }) {
+                    Icon(
+                        Icons.Default.FilterList, if (on.isEmpty()) "Filter" else "Filter (${on.size} on)",
+                        tint = if (on.isEmpty()) LocalContentColor.current else MaterialTheme.colorScheme.primary,
                     )
                 }
-                DropdownMenuItem(text = { Text("Add an ID…") }, onClick = { open = false; typing = true })
-            }
-            keys.groupBy { Labels.group(it) }.forEach { (group, inGroup) ->
-                Text(
-                    group.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp),
-                )
-                inGroup.forEach { k ->
-                    DropdownMenuItem(
-                        text = { Text(title(Labels.title(k), k)) },
-                        leadingIcon = { Checkbox(checked = k in on, onCheckedChange = null) },
-                        onClick = { onChange(if (k in on) on - k else on + k) },
+            } else FilterChip(
+                selected = on.isNotEmpty(), onClick = { open = true },
+                label = {
+                    Text(
+                        when {
+                            on.isEmpty() -> "Filter"
+                            passing != null -> "$passing/$total"
+                            else -> "Filter (${on.size})"
+                        },
                     )
+                },
+                leadingIcon = { Icon(Icons.Default.FilterList, null) },
+            )
+            val menuScroll = rememberScrollState()
+            DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.scrollbar(menuScroll), scrollState = menuScroll) {
+                if (on.isNotEmpty()) {
+                    DropdownMenuItem(text = { Text("Clear filter") }, onClick = { onChange(emptySet()); open = false })
+                    HorizontalDivider()
+                }
+                if (ids) {
+                    Text(
+                        "ID#", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp),
+                    )
+                    on.filter { Labels.isId(it) }.sorted().forEach { k ->
+                        DropdownMenuItem(
+                            text = { Text(Labels.title(k)) },
+                            leadingIcon = { Checkbox(checked = true, onCheckedChange = null) },
+                            onClick = { onChange(on - k) },
+                        )
+                    }
+                    DropdownMenuItem(text = { Text("Add an ID…") }, onClick = { open = false; typing = true })
+                }
+                keys.groupBy { Labels.group(it) }.forEach { (group, inGroup) ->
+                    Text(
+                        group.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp),
+                    )
+                    inGroup.forEach { k ->
+                        DropdownMenuItem(
+                            text = { Text(title(Labels.title(k), k)) },
+                            leadingIcon = { Checkbox(checked = k in on, onCheckedChange = null) },
+                            onClick = { onChange(if (k in on) on - k else on + k) },
+                        )
+                    }
+                }
+                if (quiz) QuizFilter.entries.groupBy { it.group }.forEach { (group, inGroup) ->
+                    Text(
+                        group.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp),
+                    )
+                    inGroup.forEach { f ->
+                        DropdownMenuItem(
+                            text = { Text(title(f.title, f.key)) },
+                            leadingIcon = { Checkbox(checked = f.key in on, onCheckedChange = null) },
+                            onClick = { onChange(if (f.key in on) on - f.key else on + f.key) },
+                        )
+                    }
                 }
             }
-            if (quiz) QuizFilter.entries.groupBy { it.group }.forEach { (group, inGroup) ->
-                Text(
-                    group.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp),
-                )
-                inGroup.forEach { f ->
-                    DropdownMenuItem(
-                        text = { Text(title(f.title, f.key)) },
-                        leadingIcon = { Checkbox(checked = f.key in on, onCheckedChange = null) },
-                        onClick = { onChange(if (f.key in on) on - f.key else on + f.key) },
-                    )
-                }
-            }
+            if (typing) IdDialog(onDismiss = { typing = false }) { id -> typing = false; onChange(on + Labels.idKey(id)) }
         }
-        if (typing) IdDialog(onDismiss = { typing = false }) { id -> typing = false; onChange(on + Labels.idKey(id)) }
+        if (!compact && on.isNotEmpty()) FilterChip(
+            selected = false,
+            onClick = { com.boldblot.backgammonplyground.AppLog.i("Filter cleared (${on.size} on)"); onChange(emptySet()) },
+            label = { Text("Clear") }, leadingIcon = { Icon(Icons.Default.FilterList, null) },
+        )
     }
 }
 

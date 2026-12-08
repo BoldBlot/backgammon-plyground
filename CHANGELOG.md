@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.7 — 2026-12-08 (build 129, internal test)
+
+- My positions: a Clear button beside Filter while a filter is on (also in Learned, New errors, New Marked and the
+  quiz menu).
+- A folder's Quiz, Move, Copy and Delete now fit on one row, and the selection buttons take less room.
+- To keep the filter row on one line, an active filter shows as 12/140 and the sort button uses short names.
+
 ## 0.10.6 — 2026-12-08 (build 128, internal test)
 
 - Fixed: checker mistakes judged as you played (as with Show mistakes immediately) were not saved to My positions or

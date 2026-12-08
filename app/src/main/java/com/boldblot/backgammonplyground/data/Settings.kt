@@ -134,14 +134,15 @@ enum class ErrorsMode(val label: String) {
 enum class ErrorsSort(val label: String) { NO_FOLDER("No folder"), SPLIT("Checker and Cube folders") }
 
 /** Order of the blunder list. */
-enum class BlunderSort(val label: String) { BIGGEST("Biggest first"), NEWEST("Newest first") }
+enum class BlunderSort(val label: String, val short: String) { BIGGEST("Biggest first", "Biggest"), NEWEST("Newest first", "Newest") }
 
 /**
  * The order of a My positions folder. BIGGEST and NEWEST keep [BlunderSort]'s names (the stored value, shared up to 0.9.0);
  * the balance orders go by quiz answers right minus missed, positions never answered last.
  */
-enum class PositionsSort(val label: String) {
-    BIGGEST("Biggest first"), NEWEST("Newest first"), BALANCE_LOW("Quiz balance: lowest first"), BALANCE_HIGH("Quiz balance: highest first");
+enum class PositionsSort(val label: String, /** On the chip, which shares its row with Filter and Clear. */ val short: String) {
+    BIGGEST("Biggest first", "Biggest"), NEWEST("Newest first", "Newest"),
+    BALANCE_LOW("Quiz balance: lowest first", "Balance \u2191"), BALANCE_HIGH("Quiz balance: highest first", "Balance \u2193");
 
     /** [all] (newest first, as stored) in this order; [error]: what was played in the game cost, null when not known. */
     fun <T> sort(all: List<T>, error: (T) -> Float?, balance: (T) -> Int, answered: (T) -> Boolean): List<T> = when (this) {

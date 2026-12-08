@@ -84,9 +84,9 @@ fun LearnedScreen(app: PlyGroundApp, onOpen: (Long) -> Unit, onBack: () -> Unit)
         topActions = { IconButton(onClick = { help = !help }) { Icon(Icons.AutoMirrored.Filled.HelpOutline, "Help") } },
         options = if (s == null || all.isNullOrEmpty()) null else {
             {
-                SortChip(com.boldblot.backgammonplyground.data.PositionsSort.entries, s.learnedSort, { it.label }) { o ->
+                SortChip(com.boldblot.backgammonplyground.data.PositionsSort.entries, s.learnedSort, { it.label }, chip = { it.short }, onSelect = { o ->
                     scope.launch { app.settings.update { it.copy(learnedSort = o) } }
-                }
+                })
                 LabelFilterButton(
                     s.labelKeys, filter, { f -> scope.launch { app.settings.update { it.copy(learnedFilter = f) } } }, quiz = true,
                     count = { f -> all.orEmpty().count { passesFilter(it, f, s) } }, total = all.orEmpty().size, ids = true,

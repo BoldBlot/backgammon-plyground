@@ -876,9 +876,9 @@ fun NewErrorsScreen(app: PlyGroundApp, onOpen: (Long) -> Unit, onBack: () -> Uni
         onBack = onBack, railRight = settings?.railRight ?: false, snackbar = snackbar,
         options = if (errors.isNullOrEmpty()) null else {
             {
-                com.boldblot.backgammonplyground.ui.positions.SortChip(BlunderSort.entries, sort, { it.label }) { o ->
+                com.boldblot.backgammonplyground.ui.positions.SortChip(BlunderSort.entries, sort, { it.label }, chip = { it.short }, onSelect = { o ->
                     scope.launch { app.settings.update { s -> s.copy(blunderSort = o) } }
-                }
+                })
                 LabelFilterButton(filterKeys, filter, setFilter, count = { f -> errors.orEmpty().count { Labels.matches(it.labels, f) } }, total = errors.orEmpty().size)
             }
         },
