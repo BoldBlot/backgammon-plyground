@@ -1,9 +1,9 @@
 # Changelog
 
-## 0.10.9 — 2026-12-08 (build 131, internal test)
+## 0.10.9 — 2026-12-08 (build 131)
 
 - New: **Sync with desktop**, on the main menu and in Settings, Data and help. Scan the QR code that Backgammon
-  PlyGround for desktop 0.5.0 (experimental) shows under File, Sync with phone, and the Match Library and its analyses,
+  PlyGround for desktop (0.5.0 or newer) shows under File, Sync with phone, and the Match Library and its analyses,
   errors, My positions, folders, sets, quiz history, your labels and board designs are brought up to date on both.
 - The two talk directly over your own Wi-Fi, encrypted with a key that is only in the QR code. Nothing goes over the
   internet. The app now asks for network access, and for the camera the first time you scan.
