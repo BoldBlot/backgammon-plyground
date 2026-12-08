@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.10.8 — 2026-12-08 (build 130, internal test)
+## 0.10.8 — 2026-12-08 (build 130)
 
 - The Clear filter button is now filled, like the action buttons, so it stands out.
 
