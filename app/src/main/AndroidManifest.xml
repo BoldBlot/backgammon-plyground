@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Sync with desktop: a direct connection over the local network. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Only to scan the desktop's QR code; asked for at the first scan. A phone without a camera can still install. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <application
         android:name=".PlyGroundApp"
@@ -29,6 +38,13 @@
             <intent-filter>
                 <action android:name="com.boldblot.backgammonplyground.action.IMPORT_SET" />
                 <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- Sync with desktop: the desktop app's QR code, read by a camera app. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="plyground-sync" />
             </intent-filter>
             <!-- My positions: a positions file (or XGIDs as text) opened or shared with PlyGround is imported. -->
             <intent-filter>
@@ -61,6 +77,12 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <!-- The QR code scanner, upright or sideways as the phone is held. -->
+        <activity
+            android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:screenOrientation="fullSensor"
+            tools:replace="screenOrientation" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

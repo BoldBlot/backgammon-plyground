@@ -50,8 +50,8 @@ android {
         targetSdk = 36
         // Play's upload code: one more for every bundle uploaded to Play (internal or closed). It is
         // also the build number the app shows, and each upload moves the version's last digit on.
-        versionCode = 130
-        versionName = "0.10.8"
+        versionCode = 131
+        versionName = "0.10.9"
         buildConfigField("String", "BUILD_LABEL", "\"$versionCode\"")
         buildConfigField("String", "GPU_CODE", "\"$gpuCode\"")
         buildConfigField("String", "PURETD_VERSION", "\"$puretdVersion\"")
@@ -144,6 +144,8 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.serialization.json)
+    // Sync with desktop: reads the QR code on the phone itself (ZXing, Apache 2.0); nothing is sent anywhere.
+    implementation(libs.zxing.android.embedded)
     implementation(libs.kotlinx.coroutines.android)
 
     debugImplementation(libs.androidx.compose.ui.tooling)

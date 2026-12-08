@@ -184,6 +184,7 @@ fun HomeScreen(
     onStats: () -> Unit,
     onHistory: () -> Unit,
     onSettings: () -> Unit,
+    onSync: () -> Unit,
     onAbout: () -> Unit,
     /** A notice under the version ("GPU games are off ..."), tapped: [onNotice]. */
     notice: String? = null,
@@ -255,6 +256,8 @@ fun HomeScreen(
                 OutlinedButton(onClick = onHistory, modifier = w) { Text("Match Library") }
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(onClick = onSettings, modifier = w) { Text("Settings") }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = onSync, modifier = w) { Text("Sync with desktop") }
                 Spacer(Modifier.height(10.dp))
                 val uri = LocalUriHandler.current
                 OutlinedButton(onClick = { uri.openUri(MANUAL_URL) }, modifier = w) { Text("Manual") }
@@ -1104,7 +1107,7 @@ private fun SettingsGroup.summary(s: Settings): String = when (this) {
     SettingsGroup.QUIZ -> "Right answers, cube questions, repeating, Learned"
     SettingsGroup.POSITIONS -> "New errors, labels (${s.labelKeys.size} in use), autofilters"
     SettingsGroup.DEEP_DIVE -> if (s.deepDiveAutoBest) "Best plays followed automatically" else "Best plays listed under the legend"
-    SettingsGroup.DATA -> "Your name in exported files, clearing data, error report"
+    SettingsGroup.DATA -> "Sync with desktop, your name in exported files, clearing data, error report"
 }
 
 /** Settings: the list of groups ([group] null) or one group's page. */
@@ -2040,6 +2043,10 @@ private fun DataSettings(app: PlyGroundApp, s: Settings, update: (f: (Settings) 
             "starts on the first player. Off (the default): the computer is first in exports and you start as the second player.",
     )
     HorizontalDivider(Modifier.padding(vertical = 12.dp))
+    Header("Sync with desktop")
+    Note("Brings this phone and PlyGround desktop up to date with each other, over your own Wi-Fi.")
+    OutlinedButton(onClick = { app.pendingSync.value = "" }, modifier = Modifier.padding(top = 4.dp)) { Text("Sync with desktop") }
+    HorizontalDivider(Modifier.padding(vertical = 12.dp))
     Header("Match Library")
     var limit by remember { mutableStateOf(s.libraryMax.toString()) }
     val count by produceState(0, s.libraryMax) { value = app.repository.history().size }
@@ -2277,7 +2284,8 @@ fun AboutScreen(
                     "by Bold Blot (boldblot.com)\" in their About screen or wherever their credits are shown. Source " +
                     "code at github.com/BoldBlot/backgammon-plyground. Titles use the Archivo " +
                     "typeface, copyright The Archivo Project Authors, under the SIL Open Font License 1.1 (included " +
-                    "in the app as licenses/archivo-OFL.txt).",
+                    "in the app as licenses/archivo-OFL.txt). QR codes are read with ZXing and ZXing Android " +
+                    "Embedded (Apache License 2.0).",
                 style = MaterialTheme.typography.bodySmall,
             )
         }

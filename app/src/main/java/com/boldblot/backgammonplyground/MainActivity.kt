@@ -107,6 +107,11 @@ class MainActivity : ComponentActivity() {
             app.pendingAnalyze.value = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
             return
         }
+        // The desktop's sync code, read by the camera app.
+        if (intent?.action == Intent.ACTION_VIEW && intent.data?.scheme == com.boldblot.backgammonplyground.data.sync.SyncLink.SCHEME) {
+            app.pendingSync.value = intent.dataString
+            return
+        }
         // Another app's series of positions for a new set.
         if (intent?.action == ACTION_IMPORT_SET) {
             app.pendingSet.value = PendingSet(
@@ -200,6 +205,13 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(pendingSet != null) {
             if (pendingSet != null && nav.currentDestination?.route != "history") nav.navigate("history")
         }
+        val pendingSync by app.pendingSync.collectAsState()
+        LaunchedEffect(pendingSync) {
+            val link = pendingSync ?: return@LaunchedEffect
+            // The screen takes a link itself; opening it alone is done here.
+            if (link.isEmpty()) app.pendingSync.value = null
+            if (nav.currentDestination?.route != "sync") nav.navigate("sync")
+        }
         val pendingAnalyze by app.pendingAnalyze.collectAsState()
         LaunchedEffect(pendingAnalyze) {
             val text = pendingAnalyze ?: return@LaunchedEffect
@@ -253,6 +265,7 @@ class MainActivity : ComponentActivity() {
                     onStats = { nav.navigate("stats") },
                     onHistory = { nav.navigate("history") },
                     onSettings = { nav.navigate("settings") },
+                    onSync = { nav.navigate("sync") },
                     onAbout = { nav.navigate("about") },
                     notice = gpuOff?.let { "GPU games are off until you run the GPU check again (Advanced engine settings)." },
                     onNotice = { nav.navigate("settings/ENGINE") },
@@ -441,6 +454,9 @@ class MainActivity : ComponentActivity() {
             composable("settings/{group}") { entry ->
                 val group = SettingsGroup.entries.firstOrNull { it.name == entry.arguments?.getString("group") }
                 SettingsScreen(app, onBack = { nav.popBackStack() }, onSpeedTest = { nav.navigate("speedtest") }, group = group)
+            }
+            composable("sync") {
+                com.boldblot.backgammonplyground.ui.sync.SyncScreen(app, onBack = { nav.popBackStack() })
             }
             composable("about") {
                 val settingsNow by app.settings.settings.collectAsState(initial = null)

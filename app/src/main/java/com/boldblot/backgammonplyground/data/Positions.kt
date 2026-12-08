@@ -75,7 +75,7 @@ data class ImportPreview(
 }
 
 /** My positions: saved positions in categories, their analyses, the player's own answers and quiz results. */
-class PositionsRepository(db: AppDatabase) {
+class PositionsRepository(private val db: AppDatabase) {
 
     private val dao = db.positions()
 
@@ -431,7 +431,7 @@ class PositionsRepository(db: AppDatabase) {
      */
     suspend fun learn(id: Long, keep: Int) {
         dao.setLearned(id, System.currentTimeMillis())
-        dao.learned().drop(keep.coerceAtLeast(0)).forEach { remove(it.id) }
+        trimLearned(keep)
     }
 
     /** My positions (not in Learned, not favourites) whose quiz balance is at least [min]: the ones a lower threshold would have moved. */
@@ -459,7 +459,8 @@ class PositionsRepository(db: AppDatabase) {
     /** Trims Learned to its newest [keep] (after the setting changes); returns how many were deleted. */
     suspend fun trimLearned(keep: Int): Int {
         val old = dao.learned().drop(keep.coerceAtLeast(0))
-        old.forEach { remove(it.id) }
+        // This device's limit: not a deletion for a synced device.
+        old.forEach { db.sync().dropPosition(it.id) }
         return old.size
     }
 

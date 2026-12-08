@@ -42,6 +42,8 @@ class PlyGroundApp : Application() {
     val pendingMatchFile = MutableStateFlow<ByteArray?>(null)
     /** A position (XGID) another app sent to Analyze Position ([MainActivity.ACTION_ANALYZE_POSITION]), waiting to be set up there. */
     val pendingAnalyze = MutableStateFlow<String?>(null)
+    /** Sync with desktop to be opened: a sync link from outside, or "" for the screen alone. */
+    val pendingSync = MutableStateFlow<String?>(null)
     /** With [pendingAnalyze]: the play to set as the decision (a set position's move played), read once. */
     var pendingAnalyzePlayed: com.boldblot.backgammonplyground.core.Move? = null
     /** A series of positions for a new set (another app's [MainActivity.ACTION_IMPORT_SET], or My positions' import), waiting for the Match Library's Sets. */
@@ -148,7 +150,7 @@ class PlyGroundApp : Application() {
     /** The automatic methods' New errors: only the [keep] newest errors left out stay. */
     private suspend fun trimNewErrors(keep: Int) {
         val ids = repository.blunders(com.boldblot.backgammonplyground.data.BlunderSort.NEWEST).map { it.entity.id }
-        NewErrors.overflow(ids, keep).takeIf { it.isNotEmpty() }?.let { repository.removeBlunders(it) }
+        NewErrors.overflow(ids, keep).takeIf { it.isNotEmpty() }?.let { repository.trimBlunders(it) }
     }
 
     /** The GPU check's last full report (Advanced engine settings), kept for the error report. */

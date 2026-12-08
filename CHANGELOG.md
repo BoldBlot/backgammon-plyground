@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.9 — 2026-12-08 (build 131, internal test)
+
+- New: **Sync with desktop**, on the main menu and in Settings, Data and help. Scan the QR code that Backgammon
+  PlyGround for desktop 0.5.0 (experimental) shows under File, Sync with phone, and the Match Library and its analyses,
+  errors, My positions, folders, sets, quiz history, your labels and board designs are brought up to date on both.
+- The two talk directly over your own Wi-Fi, encrypted with a key that is only in the QR code. Nothing goes over the
+  internet. The app now asks for network access, and for the camera the first time you scan.
+- Deletions are synced too, including Clear match history and Delete all positions: what you cleared on one device is
+  removed from the other at the next sync. The limits (Match Library, Learned, New errors) stay each device's own.
+- A match in progress is not synced. A position's ID tag can differ between the phone and the computer.
+
 ## 0.10.8 — 2026-12-08 (build 130)
 
 - The Clear filter button is now filled, like the action buttons, so it stands out.

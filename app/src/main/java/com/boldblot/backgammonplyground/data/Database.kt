@@ -18,6 +18,12 @@ import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
+import com.boldblot.backgammonplyground.data.sync.SyncControlEntity
+import com.boldblot.backgammonplyground.data.sync.SyncDao
+import com.boldblot.backgammonplyground.data.sync.SyncRowEntity
+import com.boldblot.backgammonplyground.data.sync.SyncSql
+import com.boldblot.backgammonplyground.data.sync.SyncTimeEntity
+import kotlinx.serialization.Serializable
 
 object MatchStatus {
     const val IN_PROGRESS = 0
@@ -26,6 +32,7 @@ object MatchStatus {
 }
 
 /** One match, or one money session (length 0). */
+@Serializable
 @Entity(tableName = "matches")
 data class MatchEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -61,6 +68,7 @@ data class MatchEntity(
 )
 
 /** A finished game, with its full record for review and its summary for statistics. */
+@Serializable
 @Entity(
     tableName = "games",
     indices = [Index("matchId")],
@@ -93,6 +101,7 @@ data class GameEntity(
  * A position in My positions (schema 2): an XGID with the player who decides at the bottom
  * (see core/SavedPositions.kt), and with [doubled] their opponent has doubled.
  */
+@Serializable
 @Entity(tableName = "positions")
 data class PositionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -130,6 +139,7 @@ data class PositionEntity(
 )
 
 /** A category of My positions, in the player's order ([sort]). */
+@Serializable
 @Entity(tableName = "categories")
 data class CategoryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -142,6 +152,7 @@ data class CategoryEntity(
 )
 
 /** One quiz answer, kept for the quiz statistics (schema 10). Quiz a friend leaves none; a game quiz's answers carry the negative id of their card. */
+@Serializable
 @Entity(tableName = "quiz_answers", indices = [Index("at"), Index("positionId")])
 data class QuizAnswerEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -186,6 +197,7 @@ data class CurrentMatchEntity(
  * One of the human's blunders, saved for study until the player removes it. Kept when its
  * match is deleted; one row per decision (matchId, gameNumber, decisionIndex).
  */
+@Serializable
 @Entity(
     tableName = "blunders",
     indices = [Index(value = ["matchId", "gameNumber", "decisionIndex"], unique = true)],
@@ -449,6 +461,7 @@ interface PositionDao {
  * Library. It is not part of My positions: its positions are in no folder, count nowhere and stay out of the quiz
  * statistics. From one match ([fromMatch]) it names the players at the bottom and the top of the imported IDs.
  */
+@Serializable
 @Entity(tableName = "position_sets")
 data class PositionSetEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -462,6 +475,7 @@ data class PositionSetEntity(
 )
 
 /** A position of a set, at its place [number] (from 1), stored as My positions stores one (the player who decides as X). */
+@Serializable
 @Entity(tableName = "set_positions", indices = [Index("setId")])
 data class SetPositionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -549,23 +563,31 @@ interface SetDao {
         MatchEntity::class, GameEntity::class, CurrentMatchEntity::class, BlunderEntity::class,
         PositionEntity::class, CategoryEntity::class, PositionCategoryEntity::class, QuizAnswerEntity::class,
         PositionSetEntity::class, SetPositionEntity::class,
+        SyncRowEntity::class, SyncTimeEntity::class, SyncControlEntity::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5, spec = QuizCountsMigration::class), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10),
         AutoMigration(from = 10, to = 11), AutoMigration(from = 11, to = 12), AutoMigration(from = 12, to = 13),
+        // Sync between devices: new tables only.
+        AutoMigration(from = 13, to = 14),
     ],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun matches(): MatchDao
     abstract fun positions(): PositionDao
     abstract fun sets(): SetDao
+    abstract fun sync(): SyncDao
 
     companion object {
         fun create(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, "plyground.db").build()
+            Room.databaseBuilder(context, AppDatabase::class.java, "plyground.db")
+                .addCallback(object : RoomDatabase.Callback() {
+                    override fun onOpen(db: SupportSQLiteDatabase) = SyncSql.onOpen.forEach { db.execSQL(it) }
+                })
+                .build()
     }
 }
 

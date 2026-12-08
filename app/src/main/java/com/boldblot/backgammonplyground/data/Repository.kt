@@ -126,7 +126,8 @@ class Repository(private val db: AppDatabase) {
     suspend fun enforceLibraryLimit(): Int {
         val max = libraryMax?.invoke()?.takeIf { it > 0 } ?: return 0
         val old = matchesOverLimit(dao.history(), max)
-        old.forEach { dao.deleteMatchWithGames(it.id) }
+        // This device's limit: not a deletion for a synced device.
+        old.forEach { db.sync().dropMatch(it.id) }
         return old.size
     }
 
@@ -428,6 +429,9 @@ class Repository(private val db: AppDatabase) {
     }
 
     /** Removes the blunders [ids] (Clear with a filter on). */
+    /** Removes errors beyond this device's limit: a synced device keeps its own. */
+    suspend fun trimBlunders(ids: Collection<Long>) = ids.forEach { db.sync().dropBlunder(it) }
+
     suspend fun removeBlunders(ids: Collection<Long>) = ids.chunked(500).forEach { dao.deleteBlunders(it) }
 
     // ---- imported matches ------------------------------------------------------------

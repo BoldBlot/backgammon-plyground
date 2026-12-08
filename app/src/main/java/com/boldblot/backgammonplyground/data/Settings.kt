@@ -458,6 +458,11 @@ data class Settings(
     val labelsOff: Set<String> = emptySet(),
     /** The player's own labels, in their order. */
     val myLabels: List<String> = emptyList(),
+    /** This installation, for sync with another device ("" = not synced yet). */
+    val syncDeviceId: String = "",
+    /** When [myLabels] and [customBoards] last changed, so that sync keeps the newer lists (0 = not since sync came). */
+    val syncLabelsAt: Long = 0,
+    val syncBoardsAt: Long = 0,
     /** The blunder list's filter (label keys). */
     val blunderFilter: Set<String> = emptySet(),
     /** The filter of the folders of My positions (one for all of them) and of Learned, kept between visits. */
@@ -799,6 +804,9 @@ class SettingsStore(private val context: Context) {
         val pastPositions = booleanPreferencesKey("past_positions")
         val labelsOff = stringPreferencesKey("labels_off")
         val myLabels = stringPreferencesKey("my_labels")
+        val syncDeviceId = stringPreferencesKey("sync_device_id")
+        val syncLabelsAt = androidx.datastore.preferences.core.longPreferencesKey("sync_labels_at")
+        val syncBoardsAt = androidx.datastore.preferences.core.longPreferencesKey("sync_boards_at")
         val blunderFilter = stringPreferencesKey("blunder_filter")
         val positionsFilter = stringPreferencesKey("positions_filter")
         val learnedFilter = stringPreferencesKey("learned_filter")
@@ -968,6 +976,9 @@ class SettingsStore(private val context: Context) {
             pastPositions = p[Keys.pastPositions] ?: d.pastPositions,
             labelsOff = lines(p[Keys.labelsOff]).toSet(),
             myLabels = lines(p[Keys.myLabels]),
+            syncDeviceId = p[Keys.syncDeviceId] ?: d.syncDeviceId,
+            syncLabelsAt = p[Keys.syncLabelsAt] ?: d.syncLabelsAt,
+            syncBoardsAt = p[Keys.syncBoardsAt] ?: d.syncBoardsAt,
             blunderFilter = lines(p[Keys.blunderFilter]).toSet(),
             positionsFilter = lines(p[Keys.positionsFilter]).toSet(),
             learnedFilter = lines(p[Keys.learnedFilter]).toSet(),
@@ -982,9 +993,18 @@ class SettingsStore(private val context: Context) {
     /** Every setting with its value, one per line (for the error report). */
     suspend fun reportText(): String = settingsReport(settings.first())
 
+    /** Notes when the lists that sync were changed here (a sync sets the other device's time itself). */
+    private fun stamped(old: Settings, new: Settings): Settings {
+        var s = new
+        if (s.myLabels != old.myLabels && s.syncLabelsAt == old.syncLabelsAt) s = s.copy(syncLabelsAt = System.currentTimeMillis())
+        if (s.customBoards != old.customBoards && s.syncBoardsAt == old.syncBoardsAt) s = s.copy(syncBoardsAt = System.currentTimeMillis())
+        return s
+    }
+
     suspend fun update(transform: (Settings) -> Settings) {
         context.dataStore.edit { p ->
-            val s = transform(read(p))
+            val old = read(p)
+            val s = stamped(old, transform(old))
             p[Keys.level] = s.cpuLevel.name
             p[Keys.length] = s.matchLength
             p[Keys.cube] = s.useCube
@@ -1128,6 +1148,9 @@ class SettingsStore(private val context: Context) {
             p[Keys.pastPositions] = s.pastPositions
             p[Keys.labelsOff] = s.labelsOff.joinToString("\n")
             p[Keys.myLabels] = s.myLabels.joinToString("\n")
+            p[Keys.syncDeviceId] = s.syncDeviceId
+            p[Keys.syncLabelsAt] = s.syncLabelsAt
+            p[Keys.syncBoardsAt] = s.syncBoardsAt
             p[Keys.blunderFilter] = s.blunderFilter.joinToString("\n")
             p[Keys.positionsFilter] = s.positionsFilter.joinToString("\n")
             p[Keys.learnedFilter] = s.learnedFilter.joinToString("\n")
