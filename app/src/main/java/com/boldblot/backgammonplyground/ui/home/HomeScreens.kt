@@ -370,7 +370,7 @@ fun NewMatchScreen(app: PlyGroundApp, hasMatch: Boolean, onStart: (MatchRules, C
         }
         val strength: @Composable () -> Unit = {
             if (engineChoice) EngineChips(engine, { engine = it }, Modifier.padding(bottom = 4.dp))
-            LevelRow(CpuLevel.NEW_BEST.label, "Matches with PureTD: 3-ply, then short played-out games · otherwise as PR <1", level == CpuLevel.NEW_BEST) { level = CpuLevel.NEW_BEST }
+            LevelRow(CpuLevel.NEW_BEST.label, "Matches with PureTD: T-Roller 48 · otherwise as PR <1", level == CpuLevel.NEW_BEST) { level = CpuLevel.NEW_BEST }
             LevelRow("PR <1 · World champion", "Checker 3-ply, all moves, cube 3-ply · no mistakes", level == CpuLevel.MAXIMUM) { level = CpuLevel.MAXIMUM }
             LevelRow("PR <2 · World class", "Checker 2-ply, all moves, cube 2-ply · no mistakes · faster", level == CpuLevel.STRONG) { level = CpuLevel.STRONG }
             val preset = MistakeRate.presets.firstOrNull { it.rate == mistakes }

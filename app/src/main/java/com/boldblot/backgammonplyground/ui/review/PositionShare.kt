@@ -248,7 +248,7 @@ object PositionShare {
         val chances: String? = null,
         /** A line of text under all the rows (a cube decision's chances), not a row: it has no equity and no highlight. */
         val note: Boolean = false,
-        /** The depth the play was searched at ("4-ply", "3/36/7"): where the plays shown differ, each depth's plays end with a line under them. */
+        /** The depth the play was searched at ("4-ply", "T-Roller 48"): where the plays shown differ, each depth's plays end with a line under them. */
         val depth: String? = null)
 
     fun text(context: Context, text: String) {

@@ -270,7 +270,7 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
                     plies = checker, cubePlies = s.playCubeCode, cpuPlies = if (s.cpuAnalysis) checker else null,
                     deferred = s.quietPlay && s.analysisTiming == AnalysisTiming.BACKGROUND,
                     none = s.quietPlay && s.analysisTiming == AnalysisTiming.NONE,
-                    autoPlies = s.autoFinishDepth.plies.coerceAtMost(3), autoChecker = s.autoCheckerCode, autoCube = s.autoCubeCode,
+                    autoPlies = s.autoFinishDepth.plies, autoChecker = s.autoCheckerCode, autoCube = s.autoCubeCode,
                     quickCubePlies = if (s.quietPlay || s.quickCubeCheck == QuickCubeCheck.OFF) 0 else Depth(s.quickCubeCheck.plies).code,
                 )
                 val meterOn = s.meter != MeterMode.OFF && _state.value.settings.meter == MeterMode.OFF
@@ -845,7 +845,8 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
     /** Adds the human's decision behind [fb] to New errors if it is a big enough mistake ([Settings.newErrorsMin]). */
     private fun saveBlunder(next: MatchState, fb: Feedback?) {
         if (fb == null || !fb.severity.atLeast(Severity.ERROR) || fb.weightedError < settings.newErrorsMin) return
-        val index = next.game.decisions.indexOfLast { it == fb.decision }
+        val index = next.game.indexOfRecorded(fb.decision)
+        AppLog.i("New error: ${fb.decision.kind}, ${"%.3f".format(java.util.Locale.US, fb.weightedError)}, game ${next.gameNumber} decision $index")
         if (index >= 0) viewModelScope.launch { repo.saveIfBlunder(next, index, Severity.ERROR, settings.newErrorsMin) }
     }
 

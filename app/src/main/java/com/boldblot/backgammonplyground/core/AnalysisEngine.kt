@@ -18,10 +18,10 @@ enum class CpuLevel(val engineLevel: Int, val label: String, val description: St
     MAXIMUM(8, "Maximum", "3-ply, every legal move"),
 
     /**
-     * Match play with PureTD: checker play [GameSearch.G36], cube [GameSearch.C44] (short played-out games).
+     * Match play with PureTD: T-Roller 48 ([GameSearch.T48], cube [GameSearch.TC48]).
      * In money games, and with the other engines, it plays as [MAXIMUM].
      */
-    NEW_BEST(11, "New Best (experimental)", "Matches: 3-ply, then short played-out games"),
+    NEW_BEST(11, "New Best (experimental)", "Matches: T-Roller 48"),
 
     /** Plays at Grandmaster depth but makes errors and blunders at a set rate ([MistakeRate]). */
     MISTAKES(9, "Mistake rate", "Errors and blunders at a set rate");
@@ -220,7 +220,7 @@ enum class GameSearch(
 data class Depth(val plies: Int, val filter: MoveFilter = MoveFilter.ALL, val search: GameSearch? = null, val incomplete: Boolean = false) {
     val code: Int get() = (search?.code ?: (10 * plies + filter.ordinal)) + (if (incomplete) INCOMPLETE else 0)
 
-    /** "1-ply", "3-ply, pruned", "4-ply, all moves", "3-ply ±0.04", "3/144/7"; [cube] leaves the filter out. */
+    /** "1-ply", "3-ply, pruned", "4-ply, all moves", "3-ply ±0.04", "T-Roller 144"; [cube] leaves the filter out. */
     fun label(cube: Boolean = false): String = when {
         search != null -> search.label
         plies <= 1 -> "$plies-ply"

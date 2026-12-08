@@ -73,6 +73,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FolderOff
+import androidx.compose.material.icons.filled.FolderCopy
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.Label
 import com.boldblot.backgammonplyground.core.Labels
 import com.boldblot.backgammonplyground.core.Move
@@ -547,6 +549,8 @@ fun CategoryPositionsScreen(
     var selected by remember { mutableStateOf<Set<Long>?>(null) }
     // Positions to delete, waiting for the confirmation (Delete all of the list, or the selection).
     var deleteIds by remember { mutableStateOf<List<Long>?>(null) }
+    // Positions waiting for the folder(s) to go to: (move, ids); move = out of this folder, otherwise a copy.
+    var transfer by remember { mutableStateOf<Pair<Boolean, List<Long>>?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
     val filter = settings.positionsFilter
@@ -596,13 +600,18 @@ fun CategoryPositionsScreen(
                             Toast.makeText(context, "Removed ${ids.size} from \u201c$name\u201d.", Toast.LENGTH_SHORT).show()
                         }
                     }
+                    FolderAction("Move to folder", Icons.AutoMirrored.Filled.DriveFileMove, enabled = sel.isNotEmpty()) { transfer = true to sel.toList() }
+                    FolderAction("Copy to folder", Icons.Default.FolderCopy, enabled = sel.isNotEmpty()) { transfer = false to sel.toList() }
                     FolderAction("Delete", Icons.Default.Delete, enabled = sel.isNotEmpty()) { deleteIds = sel.toList() }
                 }
             }
         } ?: if (list.isNullOrEmpty()) null else {
             {
                 FolderAction("Quiz", Icons.Default.School) { onQuiz(listOfNotNull(categoryId), filter) }
-                // Delete all deletes what the list shows: the folder's positions that pass the filter.
+                // Move, Copy and Delete take what the list shows: the folder's positions that pass the filter.
+                val which = if (filter.isEmpty()) "all" else "${list.size}"
+                FolderAction("Move $which", Icons.AutoMirrored.Filled.DriveFileMove) { transfer = true to list.map { it.id } }
+                FolderAction("Copy $which", Icons.Default.FolderCopy) { transfer = false to list.map { it.id } }
                 FolderAction(if (filter.isEmpty()) "Delete all" else "Delete ${list.size}", Icons.Default.Delete) { deleteIds = list.map { it.id } }
             }
         },
@@ -631,6 +640,23 @@ fun CategoryPositionsScreen(
                         if (sel != null) toggle() else { BrowseList.ids = l.map { it.id }; onOpen(p.id) }
                     }
                 }
+            }
+        }
+    }
+    transfer?.let { (move, ids) ->
+        CategoriesDialog(
+            app, initial = emptySet(), positionId = null, exclude = folder,
+            title = "${if (move) "Move" else "Copy"} ${ids.size} to folder", onDismiss = { transfer = null },
+        ) { to, _ ->
+            transfer = null
+            if (to.isEmpty()) return@CategoriesDialog
+            selected = null
+            scope.launch {
+                if (move) app.positions.moveToFolders(ids, folder, to) else app.positions.addToFolders(ids, to)
+                reload++
+                val names = app.positions.categories().filter { it.id in to }.joinToString { "\u201c${it.name}\u201d" }
+                com.boldblot.backgammonplyground.AppLog.i("My positions: ${if (move) "moved" else "copied"} ${ids.size} from folder $folder to $to")
+                Toast.makeText(context, "${if (move) "Moved" else "Copied"} ${ids.size} to $names.", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -1240,6 +1266,8 @@ private fun AnswerDialog(
 @Composable
 private fun CategoriesDialog(
     app: PlyGroundApp, initial: Set<Long>?, positionId: Long?, withNote: Boolean = false, title: String = "Folders",
+    /** A folder not offered (the one the positions are moved or copied from). */
+    exclude: Long? = null,
     onDismiss: () -> Unit, onDone: (Set<Long>, String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -1257,7 +1285,7 @@ private fun CategoriesDialog(
         text = {
             val scroll = rememberScrollState()
             Column(Modifier.heightIn(max = 460.dp).scrollbar(scroll).verticalScroll(scroll).padding(end = 8.dp)) {
-                cats.forEach { c -> CheckRow(c.name, c.id in chosen) { chosen = if (c.id in chosen) chosen - c.id else chosen + c.id } }
+                cats.filter { it.id != exclude }.forEach { c -> CheckRow(c.name, c.id in chosen) { chosen = if (c.id in chosen) chosen - c.id else chosen + c.id } }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = newName, onValueChange = { newName = it.take(40) }, singleLine = true,
@@ -1281,7 +1309,17 @@ private fun CategoriesDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onDone(chosen, note) }) { Text(if (withNote) "Save" else "OK") } },
+        confirmButton = {
+            TextButton(onClick = {
+                // A name typed but not added with + is a folder wanted too.
+                val n = newName.trim()
+                if (n.isEmpty()) onDone(chosen, note) else scope.launch {
+                    val id = app.positions.categories().firstOrNull { it.name.equals(n, ignoreCase = true) }?.id ?: app.positions.createCategory(n)
+                    newName = ""
+                    onDone(chosen + id, note)
+                }
+            }) { Text(if (withNote) "Save" else "OK") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

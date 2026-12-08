@@ -231,6 +231,9 @@ data class GameState(
         return copy(decisions = decisions + d)
     }
 
+    /** Where [decision], given to [record], is in [decisions] (-1: not there); [record] may have added its luck. */
+    fun indexOfRecorded(decision: DecisionRecord): Int = decisions.indexOfLast { it.copy(luck = decision.luck) == decision }
+
     /**
      * The luck of the roll behind each decision (the roller's; null for cube decisions or when not known): stored with the
      * decision since 0.9.21, else paired with the game's rolls in order (each player's checker plays with their rolls).

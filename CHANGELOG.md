@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.6 — 2026-12-08 (build 128, internal test)
+
+- Fixed: checker mistakes judged as you played (as with Show mistakes immediately) were not saved to My positions or
+  New errors, since 0.9.21. Add earlier ones with Save in the match review.
+- My positions: Move and Copy to folder, for selected positions or the whole list as filtered.
+- New Best opponent: now T-Roller 48, so it thinks longer.
+- The old 3/36/7 and 3/144/7 depths are gone from Training and Autofinish.
+
 ## 0.10.5 — 2026-12-06 (build 127)
 
 - Quiz: tapping an empty point (or an opponent's blot) now makes that point, as it does in a game and in Analyze

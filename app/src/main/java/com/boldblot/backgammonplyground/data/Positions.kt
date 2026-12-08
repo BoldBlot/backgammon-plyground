@@ -403,6 +403,20 @@ class PositionsRepository(db: AppDatabase) {
         categoryIds.filter { it != UNCATEGORIZED }.forEach { dao.link(PositionCategoryEntity(id, it)) }
     }
 
+    /** Puts positions [ids] in the folders [folderIds] too (copy to folder); the folders they are in stay. */
+    suspend fun addToFolders(ids: Collection<Long>, folderIds: Collection<Long>) {
+        val to = folderIds.filter { it != UNCATEGORIZED }
+        ids.forEach { id -> to.forEach { dao.link(PositionCategoryEntity(id, it)) } }
+    }
+
+    /** [addToFolders], then out of folder [from] (null: not looking at one folder); their other folders stay. */
+    suspend fun moveToFolders(ids: Collection<Long>, from: Long?, folderIds: Collection<Long>) {
+        val to = folderIds.filter { it != UNCATEGORIZED }
+        if (to.isEmpty()) return
+        addToFolders(ids, to)
+        if (from != null && from != UNCATEGORIZED && from !in to) removeFromFolder(ids, from)
+    }
+
     /** Takes positions [ids] out of folder [folderId]; they stay in My positions. */
     suspend fun removeFromFolder(ids: Collection<Long>, folderId: Long) = ids.forEach { dao.unlink(it, folderId) }
 

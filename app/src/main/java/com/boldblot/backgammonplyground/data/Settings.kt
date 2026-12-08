@@ -155,15 +155,11 @@ enum class PositionsSort(val label: String) {
 /** The analysis depth while mistakes are shown immediately (Intuition training); [plies] 0 = as in Settings → Analysis. */
 enum class IntuitionDepth(val label: String, val plies: Int) {
     SAME("Same as Analysis", 0), ONE("1-ply", 1), TWO("2-ply", 2), THREE("3-ply", 3),
-    /** Matches only (money games: 3-ply): [plies] is the checker [GameSearch] code; cube decisions [GameSearch.C44]. */
-    G36("3/36/7", GameSearch.G36.code), G144("3/144/7", GameSearch.G144.code),
 }
 
 /** How deep autofinish looks when it plays the human's side; never noise. */
 enum class AutoFinishDepth(val label: String, val plies: Int) {
     ONE("1-ply", 1), TWO("2-ply", 2), THREE("3-ply", 3),
-    /** Matches only (money games: 3-ply): [plies] is the checker [GameSearch] code; cube decisions [GameSearch.C44]. */
-    G36("3/36/7", GameSearch.G36.code),
 }
 
 /** Pause after each move while autofinish plays the game out. */
@@ -561,22 +557,14 @@ data class Settings(
 
     /** The depths decisions are analyzed at during play: in Intuition training [intuitionDepth] when set. */
     val playCheckerCode: Int
-        get() = when (val p = intuitionPlies) {
-            null -> checkerCode
-            in 1..Depth.MAX_SEARCH_PLIES -> Depth(p, moveFilter).offered(slowModes).code
-            else -> Depth.dual(Depth(3, moveFilter).offered(slowModes).code, p)
-        }
+        get() = intuitionPlies?.let { Depth(it, moveFilter).offered(slowModes).code } ?: checkerCode
     val playCubeCode: Int
-        get() = when (val p = intuitionPlies) {
-            null -> cubeCode
-            in 1..Depth.MAX_SEARCH_PLIES -> Depth(p).offered(slowModes).code
-            else -> Depth.dual(Depth(3).offered(slowModes).code, GameSearch.C44.code)
-        }
+        get() = intuitionPlies?.let { Depth(it).offered(slowModes).code } ?: cubeCode
     /** What autofinish plays the human's side with (see [AutoFinishDepth]). */
     val autoCheckerCode: Int
-        get() = autoFinishDepth.plies.let { if (it <= 1) Depth(1).code else if (it <= Depth.MAX_SEARCH_PLIES) Depth(it, MoveFilter.NARROW).code else Depth.dual(Depth(3, MoveFilter.NARROW).code, it) }
+        get() = autoFinishDepth.plies.let { if (it <= 1) Depth(1).code else Depth(it, MoveFilter.NARROW).code }
     val autoCubeCode: Int
-        get() = autoFinishDepth.plies.let { if (it <= Depth.MAX_SEARCH_PLIES) Depth(it.coerceAtLeast(1)).code else Depth.dual(Depth(3).code, GameSearch.C44.code) }
+        get() = Depth(autoFinishDepth.plies).code
     private val intuitionPlies: Int?
         get() = intuitionDepth.plies.takeIf { it > 0 && trainingMode == TrainingMode.IMMEDIATE }
 
@@ -588,8 +576,8 @@ data class Settings(
 }
 
 /**
- * The defaults of a new installation (from 0.8.15): PureTD's compact 4L network, and match play analyzed by short
- * played-out games (checker 3/36/7, cube 3/44/7). Installations from before keep [Settings]'s defaults.
+ * The defaults of a new installation (from 0.8.15): PureTD's compact 4L network, and match play analyzed at 3-ply, fast.
+ * Installations from before keep [Settings]'s defaults.
  */
 val NEW_INSTALL = Settings(
     puretdNet = PureTdNet.COMPACT, moveFilter = MoveFilter.FAST, cubeFast = true,

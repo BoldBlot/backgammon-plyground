@@ -39,6 +39,15 @@ class GameTest {
         assertEquals(2, Scoring.result(gammon, Player.HUMAN, CubeState(), match).points)
     }
 
+    /** Recording adds the roll's luck to a checker play; saving the mistake must still find it (broken 0.9.21 to 0.10.5). */
+    @Test
+    fun recordedDecisionIsFoundWithItsLuckAdded() {
+        val g = GameState().openingRoll(humanDie = 3, cpuDie = 1, luck = 0.12f)
+        val d = DecisionRecord(Player.HUMAN, DecisionKind.CHECKER, g.board, g.cube, listOf(0, 0), false, dice = g.dice, error = 0.1f)
+        assertEquals(0, g.record(d).indexOfRecorded(d))
+        assertEquals(-1, g.indexOfRecorded(d))
+    }
+
     @Test
     fun openingRollDecidesStarter() {
         val g = GameState().openingRoll(humanDie = 2, cpuDie = 5)

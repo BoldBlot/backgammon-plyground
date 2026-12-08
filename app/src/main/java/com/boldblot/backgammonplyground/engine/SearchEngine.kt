@@ -517,12 +517,12 @@ abstract class SearchEngine : AnalysisEngine {
             CpuLevel.GRANDMASTER, CpuLevel.MISTAKES -> 3
             CpuLevel.STRONG -> Depth(2, MoveFilter.ALL).code
             CpuLevel.MAXIMUM -> MAX_PLIES
-            CpuLevel.NEW_BEST -> GameSearch.G36.code
+            CpuLevel.NEW_BEST -> GameSearch.T48.code
             else -> 0
         }
 
         /** The depth code of a level's cube decisions. */
-        fun levelCubePlies(level: CpuLevel): Int = if (level == CpuLevel.NEW_BEST) GameSearch.C44.code else levelPlies(level)
+        fun levelCubePlies(level: CpuLevel): Int = if (level == CpuLevel.NEW_BEST) GameSearch.TC48.code else levelPlies(level)
 
         /** The default of [gamesGap] (it was the error floor before build 86). */
         const val DEFAULT_GAMES_GAP = 0.005f

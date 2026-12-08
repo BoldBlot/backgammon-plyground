@@ -57,6 +57,9 @@ class GameSearchTest {
         assertEquals("T-Roller 144, T3", Depth.of(74).label())
         assertEquals(GameSearch.T288G2, GameSearch.tRoller(288, cube = false, gate = GameSearch.TGate.T2))
         assertEquals(GameSearch.TC144, GameSearch.tRoller(144, cube = true))
+        // The "New Best" opponent plays T-Roller 48 in matches.
+        assertEquals(GameSearch.T48.code, SearchEngine.levelPlies(CpuLevel.NEW_BEST))
+        assertEquals(GameSearch.TC48.code, SearchEngine.levelCubePlies(CpuLevel.NEW_BEST))
         assertEquals("3-ply, pruned, incomplete", Depth.of(132).label())
         assertTrue(Depth.of(132).incomplete)
         assertEquals(Depth(3, MoveFilter.WIDE), Depth.of(53).plain)
