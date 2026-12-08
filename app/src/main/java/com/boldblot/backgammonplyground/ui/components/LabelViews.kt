@@ -148,8 +148,9 @@ fun LabelFilterButton(
             }
             if (typing) IdDialog(onDismiss = { typing = false }) { id -> typing = false; onChange(on + Labels.idKey(id)) }
         }
-        if (!compact && on.isNotEmpty()) FilterChip(
-            selected = false,
+        // Filled like the action buttons (white in the dark theme), so it stands out from the other chips.
+        if (!compact && on.isNotEmpty()) androidx.compose.material3.AssistChip(
+            colors = negativeChipColors(), border = null,
             onClick = { com.boldblot.backgammonplyground.AppLog.i("Filter cleared (${on.size} on)"); onChange(emptySet()) },
             label = { Text("Clear") }, leadingIcon = { Icon(Icons.Default.FilterList, null) },
         )

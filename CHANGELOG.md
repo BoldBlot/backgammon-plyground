@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.8 — 2026-12-08 (build 130, internal test)
+
+- The Clear filter button is now filled, like the action buttons, so it stands out.
+
 ## 0.10.7 — 2026-12-08 (build 129, internal test)
 
 - My positions: a Clear button beside Filter while a filter is on (also in Learned, New errors, New Marked and the
