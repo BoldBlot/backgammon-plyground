@@ -602,7 +602,7 @@ private fun CubeRow(
 
 /** One-line description of a decision, e.g. "13/7 8/7" or "Double". */
 fun describePlayed(d: com.boldblot.backgammonplyground.core.DecisionRecord): String =
-    d.illegal?.let { "${MoveNotation.formatLoose(d.board, d.player, it.steps)} (illegal)" }
+    d.illegal?.let { "${MoveNotation.formatLoose(d.board, d.player, it.steps).ifEmpty { "No checker moved" }} (illegal)" }
         ?: describeAction(d.reviewKind, d.board, d.player, d.reviewMove)
 
 fun describeAction(kind: DecisionKind, board: Board, player: Int, move: com.boldblot.backgammonplyground.core.Move?): String = when (kind) {

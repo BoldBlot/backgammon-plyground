@@ -64,19 +64,20 @@ object MatExport {
         append("; [CubeLimit \"").append(if (info.rules.useCube) "1024" else "1").append("\"]").append(NL)
         append(NL)
         append(' ').append(info.rules.length).append(" point match").append(NL).append(NL)
-        for (g in games) writeGame(this, g, left, right, info.humanFirst)
+        for (g in games) writeGame(this, g, left, right, info)
     }
 
     private fun onOff(b: Boolean) = if (b) "On" else "Off"
 
-    private fun writeGame(out: StringBuilder, g: Game, left: String, right: String, humanFirst: Boolean) {
+    private fun writeGame(out: StringBuilder, g: Game, left: String, right: String, info: Info) {
+        val humanFirst = info.humanFirst
         val first = if (humanFirst) Player.HUMAN else Player.CPU
         out.append(" Game ").append(g.number).append(NL)
         val l = "$left : ${g.score[first]}"
         out.append(' ').append(l.padEnd(31)).append(right).append(" : ").append(g.score[Player.other(first)]).append(NL)
 
         // Entries in playing order; the two players' entries strictly alternate.
-        val entries = entries(g.state)
+        val entries = entries(g.state, info.rules, humanFirst)
         var slot = if (entries.isNotEmpty()) column(entries.first().first, humanFirst) else 0
         var row = 1
         var lineOpen = false
@@ -120,7 +121,7 @@ object MatExport {
     private fun rowStart(row: Int, leftText: String): String = String.format(java.util.Locale.ROOT, "%3d) %-27s ", row, leftText)
 
     /** (player, text) for every checker play and cube action, in order. */
-    fun entries(game: GameState): List<Pair<Int, String>> {
+    fun entries(game: GameState, rules: MatchRules = MatchRules(), humanFirst: Boolean = false): List<Pair<Int, String>> {
         val out = mutableListOf<Pair<Int, String>>()
         var cube = 1
         var moves = 0
@@ -128,7 +129,8 @@ object MatExport {
             when (d.kind) {
                 DecisionKind.CHECKER -> {
                     val dice = requireNotNull(d.dice)
-                    val play = d.illegal?.let { formatIllegal(d.board, d.player, it) } ?: formatMove(d.board, d.player, d.move ?: Move.NONE)
+                    val play = d.illegal?.let { formatIllegal(d, it, column(d.player, humanFirst), rules) }
+                        ?: formatMove(d.board, d.player, d.move ?: Move.NONE)
                     out += d.player to "$dice: $play".trimEnd()
                     moves++
                 }
@@ -154,14 +156,18 @@ object MatExport {
         return out
     }
 
-    /** An illegal play as it was written: the order played, bar = 25, off = 0. */
-    private fun formatIllegal(board: Board, player: Int, play: IllegalPlay): String {
-        var b = board
-        return play.steps.joinToString(" ") { s ->
-            val hit = s.to != OFF && b.count(Player.other(player), 23 - s.to) > 0
-            b = b.applyLooseStep(player, s)
+    /**
+     * An illegal play as it was written: the order played, bar = 25, off = 0. One whose steps do not give its board
+     * (read from a [SnowieIllegalPlay] mark) is written as that mark.
+     */
+    private fun formatIllegal(d: DecisionRecord, play: IllegalPlay, column: Int, rules: MatchRules): String {
+        var b = d.board
+        val written = play.steps.map { s ->
+            val hit = s.to != OFF && b.count(Player.other(d.player), 23 - s.to) > 0
+            b = b.applyLooseStep(d.player, s)
             "${s.from + 1}/${s.to + 1}" + if (hit) "*" else ""
         }
+        return if (written.isNotEmpty() && b == play.after) written.joinToString(" ") else SnowieIllegalPlay.write(d, play.after, column, rules)
     }
 
     /**

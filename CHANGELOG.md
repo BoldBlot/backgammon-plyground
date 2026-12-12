@@ -3,7 +3,11 @@
 ## Known issues
 
 - A .mat file cannot record an automatic double: a game that had one exports with the cube starting at 1.
-- A Snowie file that writes an illegal play as "Illegal play (…)" still does not import.
+
+## 0.10.13 — 2026-12-12 (build 135, internal test)
+
+- A match file that marks an illegal play as Snowie does, **"Illegal play (…)"** with the board after it, now imports.
+- A .mat file from eXtreme Gammon with a game **resigned after a roll** ("???") now imports.
 
 ## 0.10.12 — 2026-12-12 (build 134, internal test)
 

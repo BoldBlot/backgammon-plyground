@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -149,5 +150,75 @@ class IllegalPlayTest {
         ) { _, _, _ -> -0.5f } as AnalysisEngine
         assertEquals(3, g.rolls.size)
         assertFalse(LuckFill.missing(LuckFill.fill(engine, g, 3, jacoby = false)))
+    }
+
+    // ---- Snowie's "Illegal play (…)" ------------------------------------------------------------
+
+    /** A mark: whose points are positive ([side], 0 = left column), the two bar fields and points 1..24. The names look like entries. */
+    private fun snowie(side: Int, bar12: Int, bar37: Int, vararg points: Int) =
+        "Illegal play (3;0;0;0;$side;Alice (31: A);Bob Takes;0;0;0;1;0;$bar12;${points.joinToString(";")};$bar37;4;2;)"
+
+    /** After "bar/20 22/20" of [testCase], seen by Alice and by Bob. */
+    private val byAlice = snowie(0, 0, 0, -2, 0, 0, 0, 0, 5, 0, 4, 0, 0, 0, -4, 4, 0, 0, -1, -3, 0, -4, 2, 0, 0, 0, -1)
+    private val byBob = snowie(1, 0, 0, 1, 0, 0, 0, -2, 4, 0, 3, 1, 0, 0, -4, 4, 0, 0, 0, -4, 0, -5, 0, 0, 0, 0, 2)
+
+    @Test
+    fun snowiesMarkGivesTheBoardAfterThePlay() {
+        val written = checkers(import(testCase).games.single().state)
+        for (mark in listOf(byAlice, byBob)) {
+            val text = mat(*hit("42: $mark", "61: 13/7 8/7".padEnd(27) + "  Doubles => 2", " Drops"))
+            assertEquals(listOf("Alice", "Bob"), MatImport.parse(text).names)
+            val plays = checkers(import(text).games.single().state)
+            assertEquals(written.map { it.illegal }, plays.map { it.illegal })
+            assertEquals(written.map { it.board }, plays.map { it.board })
+        }
+    }
+
+    @Test
+    fun snowiesBarsAreReadInEitherOrder() {
+        // Bob's 54 as "6/1* 13/10", which the dice don't allow: Alice's checker is on the bar (Alice's view).
+        val points = intArrayOf(-2, 0, 0, 0, 0, 5, 0, 4, 0, 0, 0, -4, 4, 0, -1, 0, -3, 0, -4, 0, 0, 1, 0, -1)
+        for ((bar12, bar37) in listOf(1 to 0, 0 to 1)) {
+            val text = mat("52: 24/22 13/8".padEnd(27) + " 54: " + snowie(0, bar12, bar37, *points), " Doubles => 2".padEnd(27) + "  Drops")
+            val bad = checkers(import(text).games.single().state)[1]
+            assertEquals(1, bad.illegal!!.after.bar(Player.HUMAN))
+            assertEquals(0, bad.illegal!!.after.bar(Player.CPU))
+            // The hit is on the way of the step that made it, so it is written and read back as such.
+            val m = import(text)
+            val g = m.games.single().state
+            val out = MatExport.write(MatExport.Info(m.rules, m.names, 0), listOf(MatExport.Game(1, listOf(0, 0), g)))
+            assertEquals(g.board, import(out, you = 1).games.single().state.board)
+            assertEquals(bad.illegal, checkers(import(out, you = 1).games.single().state)[1].illegal)
+        }
+    }
+
+    @Test
+    fun aPlayThatStepsCannotShowIsWrittenBackAsSnowiesMark() {
+        // Nothing moved: Alice stays on the bar.
+        val stayed = snowie(0, 1, 0, -2, 0, 0, 0, 0, 5, 0, 4, 0, 0, 0, -4, 4, 0, 0, -1, -3, 0, -4, 0, 0, 1, 0, -1)
+        val m = import(mat(*hit("42: $stayed", " Doubles => 2".padEnd(27) + "  Drops")))
+        val g = m.games.single().state
+        val bad = checkers(g)[2]
+        assertEquals(emptyList<LooseStep>(), bad.illegal!!.steps)
+        assertEquals(bad.board, bad.illegal!!.after)
+        val out = MatExport.write(MatExport.Info(m.rules, m.names, 0), listOf(MatExport.Game(1, listOf(0, 0), g)))
+        assertTrue(out, out.contains("42: Illegal play ("))
+        assertEquals(checkers(g).map { it.illegal }, checkers(import(out, you = 1).games.single().state).map { it.illegal })
+    }
+
+    @Test
+    fun xgsQuestionMarksAreARollWithoutAPlay() {
+        // XG's .mat export of a game resigned after a roll: three question marks (some writers give four).
+        for (marks in listOf("???", "????")) {
+            val g = import(mat("31: 8/5 6/5".padEnd(27) + " 54: 24/15", "62: $marks")).games.single().state
+            assertEquals(2, checkers(g).size)
+            assertEquals(3, g.rolls.size)
+        }
+    }
+
+    @Test
+    fun anUnreadableMarkFailsWithAMessage() {
+        val e = assertThrows(MatImport.FormatException::class.java) { import(mat(*hit("42: Illegal play (1;2;3)"))) }
+        assertTrue(e.message!!, e.message!!.contains("without a readable board"))
     }
 }
