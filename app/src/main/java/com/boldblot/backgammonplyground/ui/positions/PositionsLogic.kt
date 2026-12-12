@@ -285,6 +285,7 @@ fun contextParts(p: StudyPosition): Triple<String, List<Int>?, String> {
     val s = p.setup
     val cube = when {
         s.cube.value == 1 -> ""
+        s.cube.centred -> " · cube at ${s.cube.value} in the middle"
         s.cube.owner == Player.HUMAN -> " · you own the cube at ${s.cube.value}"
         else -> " · the opponent owns the cube at ${s.cube.value}"
     }

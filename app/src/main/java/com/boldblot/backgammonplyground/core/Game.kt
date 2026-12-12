@@ -99,7 +99,14 @@ data class FirstTry(
 )
 
 @Serializable
-data class RollRecord(val player: Int, val dice: Dice, val luck: Float? = null, val opening: Boolean = false)
+data class RollRecord(
+    val player: Int,
+    val dice: Dice,
+    val luck: Float? = null,
+    val opening: Boolean = false,
+    /** The cube's value when the dice were rolled; 0 in records saved before it was kept. */
+    val cube: Int = 0,
+)
 
 /** A single game. Immutable: every action returns a new state. */
 @Serializable
@@ -111,6 +118,8 @@ data class GameState(
     val dice: Dice? = null,
     val cube: CubeState = CubeState(),
     val crawford: Boolean = false,
+    /** The tied opening rolls that doubled the stake (automatic doubles): one die of each. */
+    val autoTies: List<Int> = emptyList(),
     val decisions: List<DecisionRecord> = emptyList(),
     /** The indices in [decisions] of those the player marked while playing. */
     val marked: Set<Int> = emptySet(),
@@ -137,13 +146,19 @@ data class GameState(
         val dice = Dice(humanDie, cpuDie)
         return copy(
             turn = starter, phase = Phase.MOVING, dice = dice, openingMove = true,
-            rolls = rolls + RollRecord(starter, dice, luck, opening = true),
+            rolls = rolls + RollRecord(starter, dice, luck, opening = true, cube = cube.value),
         )
+    }
+
+    /** A tied opening roll with automatic doubles: the stake doubles, the cube stays in the middle. */
+    fun openingTie(die: Int): GameState {
+        require(phase == Phase.OPENING && cube.centred)
+        return copy(cube = CubeState(cube.value * 2), autoTies = autoTies + die)
     }
 
     fun roll(dice: Dice, luck: Float? = null): GameState {
         require(phase == Phase.PRE_ROLL)
-        return copy(phase = Phase.MOVING, dice = dice, rolls = rolls + RollRecord(turn, dice, luck))
+        return copy(phase = Phase.MOVING, dice = dice, rolls = rolls + RollRecord(turn, dice, luck, cube = cube.value))
     }
 
     fun double(): GameState {

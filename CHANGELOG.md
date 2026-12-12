@@ -1,5 +1,21 @@
 # Changelog
 
+## Known issues
+
+- A .mat file cannot record an automatic double: a game that had one exports with the cube starting at 1.
+
+## 0.10.10 — 2026-12-12 (build 132, internal test)
+
+- New under a cube analysis: **Cube points** (double, cash, too-good and take points with a dead and a live cube, and
+  the gammon prices) and, in races, **Race counts** (Keith, Thorp, Trice).
+- New in the share menu: a **text diagram**, and a copy button that puts each item on the clipboard.
+- New in the review menu: **Analyze this decision**, what **Previous/Next** stop at, and the **match equity table**
+  (also in the game and Analyze Position menus).
+- New: **Resign match** (counts as a loss), and **automatic doubles** in unlimited games.
+- Game and match summaries show the **luck-adjusted result**, and Statistics its average: the result with the dice
+  luck taken out. Games played before this version do not have it.
+- With manual dice, the board now shows while the opening roll is asked for.
+
 ## 0.10.9 — 2026-12-08 (build 131)
 
 - New: **Sync with desktop**, on the main menu and in Settings, Data and help. Scan the QR code that Backgammon

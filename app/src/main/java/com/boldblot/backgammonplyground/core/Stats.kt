@@ -42,6 +42,11 @@ data class GameSummary(
     val dice: List<DiceTotals>,
     val crawford: Boolean,
     val finalCube: Int,
+    /**
+     * The human's result with the dice luck taken out: points in a money game, match-winning chance (0..1) in a match.
+     * Null in games saved before it was kept, or without luck.
+     */
+    val luckAdjusted: Double? = null,
 )
 
 object Summaries {
@@ -60,7 +65,32 @@ object Summaries {
             perf[r.player] = perf[r.player].addRoll(r.luck)
             if (!r.opening) dice[r.player] = dice[r.player].add(r.dice)
         }
-        return GameSummary(requireNotNull(game.result), perf, dice, game.crawford, game.cube.value)
+        return GameSummary(requireNotNull(game.result), perf, dice, game.crawford, game.cube.value, luckAdjusted(game, matchLength))
+    }
+
+    /**
+     * What the human won in [game] less the net luck of both players' rolls, each roll's luck counted at the cube of
+     * the moment: points (money), or match-winning chance gained over the game (match).
+     */
+    fun luckAdjusted(game: GameState, matchLength: Int): Double? {
+        val result = game.result ?: return null
+        if (game.rolls.any { it.luck == null || it.cube <= 0 }) return null
+        fun sign(player: Int) = if (player == Player.HUMAN) 1 else -1
+        if (matchLength <= 0) {
+            return sign(result.winner) * result.points - game.rolls.sumOf { sign(it.player) * it.luck!!.toDouble() * it.cube }
+        }
+        val score = game.decisions.firstOrNull()?.score ?: return null
+        val a = matchLength - score[Player.HUMAN]
+        val b = matchLength - score[Player.CPU]
+        val met = MatchEquityTable()
+        val before = met.met(a, b, !game.crawford && minOf(a, b) == 1)
+        val after = if (result.winner == Player.HUMAN) met.after(a, b, game.crawford, result.points, 0)
+        else met.after(a, b, game.crawford, 0, result.points)
+        // Luck is in equity at the cube of the moment (-1..1 = losing to winning that many points).
+        val luck = game.rolls.sumOf {
+            sign(it.player) * it.luck!!.toDouble() * (met.after(a, b, game.crawford, it.cube, 0) - met.after(a, b, game.crawford, 0, it.cube)) / 2
+        }
+        return after - before - luck
     }
 }
 

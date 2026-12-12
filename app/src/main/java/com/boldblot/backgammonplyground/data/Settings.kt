@@ -133,6 +133,17 @@ enum class ErrorsMode(val label: String) {
 /** Where new errors are filed: in no folder, or checker plays in Checker and cube decisions in Cube. */
 enum class ErrorsSort(val label: String) { NO_FOLDER("No folder"), SPLIT("Checker and Cube folders") }
 
+/** What the review's Previous and Next stop at: decisions at least this bad. */
+enum class ReviewStopLevel(val label: String, val severity: Severity) {
+    INACCURACY("Inaccuracy", Severity.INACCURACY), ERROR("Error", Severity.ERROR), BLUNDER("Blunder", Severity.BLUNDER),
+}
+
+/** Whose decisions Previous and Next stop at. */
+enum class ReviewStopPlayer(val label: String) { YOU("You"), COMPUTER("Opponent"), BOTH("Both") }
+
+/** Which decisions Previous and Next stop at. */
+enum class ReviewStopType(val label: String) { CHECKER("Checker"), CUBE("Cube"), BOTH("Both") }
+
 /** Order of the blunder list. */
 enum class BlunderSort(val label: String, val short: String) { BIGGEST("Biggest first", "Biggest"), NEWEST("Newest first", "Newest") }
 
@@ -215,6 +226,11 @@ data class Settings(
     /** Money games: beavers allowed, and with them raccoons. */
     val beavers: Boolean = false,
     val raccoons: Boolean = false,
+    /** Money games: the most automatic doubles in a game (0 = off, see [MatchRules.autoDoubles]). */
+    val autoDoubles: Int = 0,
+    val reviewStopLevel: ReviewStopLevel = ReviewStopLevel.ERROR,
+    val reviewStopPlayer: ReviewStopPlayer = ReviewStopPlayer.YOU,
+    val reviewStopType: ReviewStopType = ReviewStopType.BOTH,
     /** Opponent's error and blunder rates for [CpuLevel.MISTAKES]. */
     val mistakes: MistakeRate = MistakeRate.PR8,
     /** The engine the computer plays with in a new match. */
@@ -663,6 +679,10 @@ class SettingsStore(private val context: Context) {
         val crawford = booleanPreferencesKey("crawford")
         val beavers = booleanPreferencesKey("beavers")
         val raccoons = booleanPreferencesKey("raccoons")
+        val autoDoubles = intPreferencesKey("auto_doubles")
+        val reviewStopLevel = stringPreferencesKey("review_stop_level")
+        val reviewStopPlayer = stringPreferencesKey("review_stop_player")
+        val reviewStopType = stringPreferencesKey("review_stop_type")
         val cpuAnalysis = booleanPreferencesKey("analyze_cpu")
         val opponentEngine = stringPreferencesKey("opponent_engine")
         val analysisEngine = stringPreferencesKey("analysis_engine")
@@ -832,6 +852,10 @@ class SettingsStore(private val context: Context) {
             crawford = p[Keys.crawford] ?: d.crawford,
             beavers = p[Keys.beavers] ?: d.beavers,
             raccoons = p[Keys.raccoons] ?: d.raccoons,
+            autoDoubles = p[Keys.autoDoubles] ?: d.autoDoubles,
+            reviewStopLevel = p.enum(Keys.reviewStopLevel, d.reviewStopLevel),
+            reviewStopPlayer = p.enum(Keys.reviewStopPlayer, d.reviewStopPlayer),
+            reviewStopType = p.enum(Keys.reviewStopType, d.reviewStopType),
             mistakes = MistakeRate(
                 p[Keys.errorRate] ?: d.mistakes.errors, p[Keys.blunderRate] ?: d.mistakes.blunders,
                 (p[Keys.mistakeCheckerPlies] ?: d.mistakes.checkerPlies).coerceIn(1, Depth.MAX_SEARCH_PLIES),
@@ -1012,6 +1036,10 @@ class SettingsStore(private val context: Context) {
             p[Keys.crawford] = s.crawford
             p[Keys.beavers] = s.beavers
             p[Keys.raccoons] = s.raccoons
+            p[Keys.autoDoubles] = s.autoDoubles
+            p[Keys.reviewStopLevel] = s.reviewStopLevel.name
+            p[Keys.reviewStopPlayer] = s.reviewStopPlayer.name
+            p[Keys.reviewStopType] = s.reviewStopType.name
             p[Keys.errorRate] = s.mistakes.errors
             p[Keys.blunderRate] = s.mistakes.blunders
             p[Keys.mistakeCheckerPlies] = s.mistakes.checkerPlies

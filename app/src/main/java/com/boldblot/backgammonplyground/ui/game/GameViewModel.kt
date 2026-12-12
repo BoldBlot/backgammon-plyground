@@ -79,6 +79,8 @@ data class GameOverInfo(
     val gameNumber: Int,
     /** Match length (0 = money session). */
     val matchLength: Int,
+    /** This game's [com.boldblot.backgammonplyground.core.GameSummary.luckAdjusted]. */
+    val luckAdjusted: Double? = null,
     /** All games of the match or session so far, this one included. */
     val match: MatchReport?,
     /** The human's errors and blunders: of the whole match with [afterMatch], otherwise of this game. */
@@ -106,7 +108,11 @@ data class BoardNotice(val kind: Kind, val title: String, val detail: String? = 
 }
 
 /** A roll to enter (Settings → Play → Manual dice): the opening roll (one die each, no tie) or [player]'s roll. */
-data class DiceRequest(val opening: Boolean, val player: Int)
+data class DiceRequest(
+    val opening: Boolean, val player: Int,
+    /** An opening tie may be entered: it doubles the stake (automatic doubles). */
+    val tieDoubles: Boolean = false,
+)
 
 data class GameUiState(
     val loading: Boolean = true,
@@ -331,15 +337,47 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
     }
 
     /**
+     * Gives up the whole match: it counts as lost, in the statistics and the rating. The game in progress is dropped,
+     * unless it is the only one (a match with no games would not be kept): then it is stored as resigned.
+     */
+    fun resignMatch() {
+        cpuJob?.cancel()
+        stopAutoFinish()
+        val current = pendingNext ?: _state.value.match ?: return
+        if (current.rules.isMoney || current.isOver) return
+        viewModelScope.launch {
+            var lost = current.copy(winner = Player.CPU)
+            if (repo.games(current.id).isEmpty()) {
+                val m = withAnalyzed(current)
+                val game = m.game.copy(
+                    phase = Phase.OVER, dice = null, resignOffer = null,
+                    result = GameResult(Player.CPU, WinType.SINGLE, m.game.cube.value, resigned = true),
+                )
+                repo.saveFinishedGame(m.copy(game = game), Summaries.of(game, m.rules.length))
+                if (game.decisions.any { it.pending }) {
+                    pendingGames += GameKey(m.id, m.gameNumber)
+                    startBackgroundAnalysis()
+                }
+                lost = lost.copy(score = listOf(m.score[Player.HUMAN], m.score[Player.CPU] + game.cube.value))
+            }
+            AppLog.i("Match ${current.id} resigned at ${lost.score[Player.HUMAN]}-${lost.score[Player.CPU]} to ${current.rules.length}")
+            repo.finishMatch(lost)
+            repo.clearCurrent()
+            pendingNext = null
+            _state.update { GameUiState(loading = false, settings = it.settings) }
+        }
+    }
+
+    /**
      * Manual dice: asks the player for a roll and queues it for the controller. False if they
      * cancelled (only their own roll can be cancelled). With manual dice off, or a roll already
      * queued, nothing is asked.
      */
-    private suspend fun enterDice(opening: Boolean, player: Int): Boolean {
+    private suspend fun enterDice(opening: Boolean, player: Int, tieDoubles: Boolean = false): Boolean {
         if (!settings.manualDice || forcedDice.size >= 2) return true
         val answer = CompletableDeferred<Pair<Int, Int>?>()
         diceAnswer = answer
-        _state.update { it.copy(diceRequest = DiceRequest(opening, player)) }
+        _state.update { it.copy(diceRequest = DiceRequest(opening, player, tieDoubles)) }
         val dice = try { answer.await() } finally {
             diceAnswer = null
             _state.update { it.copy(diceRequest = null) }
@@ -361,15 +399,34 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
         diceAnswer?.complete(dice)
     }
 
-    private suspend fun startGame(m: MatchState) {
-        forcedDice.clear()
-        enterDice(opening = true, player = Player.HUMAN)
+    private suspend fun startGame(start: MatchState) {
+        var m = start
+        // Entering the dice: the board shows while they are asked for.
+        if (settings.manualDice) {
+            setMatch(m, message = null)
+            repo.saveCurrent(m)
+        }
+        while (true) {
+            forcedDice.clear()
+            enterDice(opening = true, player = Player.HUMAN, tieDoubles = controller.autoDoubleDue(m))
+            // A tie entered by hand with automatic doubles: the stake doubles, then the roll is asked for again.
+            if (forcedDice.size != 2 || forcedDice[0] != forcedDice[1] || !controller.autoDoubleDue(m)) break
+            m = controller.openingTie(m, forcedDice[0])
+            setMatch(m, message = "Automatic double (${forcedDice[0]}-${forcedDice[0]}): the cube is at ${m.game.cube.value}. Enter the roll again.")
+            repo.saveCurrent(m)
+        }
         val opened = engine { controller.openingRoll(m) }
         val g = opened.game
         val opening = g.rolls.last().dice
         val starter = if (g.turn == Player.HUMAN) "You start" else "Computer starts"
         _state.update { it.copy(keepRolling = false, maxBearOff = false) }
-        setMatch(opened, message = "Opening roll: you ${opening.d1}, computer ${opening.d2}. $starter.")
+        val ties = g.autoTies
+        val doubles = if (ties.isEmpty()) "" else {
+            val rolls = ties.joinToString { "$it-$it" }
+            AppLog.i("Automatic doubles (limit ${opened.rules.autoDoubles}): ties $rolls, cube ${g.cube.value}")
+            (if (ties.size == 1) "Automatic double" else "${ties.size} automatic doubles") + " ($rolls): the cube is at ${g.cube.value}. "
+        }
+        setMatch(opened, message = doubles + "Opening roll: you ${opening.d1}, computer ${opening.d2}. $starter.")
         continueFlow()
     }
 
@@ -802,7 +859,7 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
                     result = m.game.result!!, gamePerformance = summary.performance[0],
                     cpuPerformance = summary.performance[1], score = next.score,
                     matchOver = next.isOver, matchWinner = next.winner, isMoney = m.rules.isMoney,
-                    matchId = m.id, gameNumber = m.gameNumber, matchLength = m.rules.length, match = report,
+                    matchId = m.id, gameNumber = m.gameNumber, matchLength = m.rules.length, match = report, luckAdjusted = summary.luckAdjusted,
                     mistakes = if (afterMatch) matchMistakes else mistakes, afterMatch = afterMatch,
                     reviewGame = firstMistake ?: m.gameNumber,
                     offerAnalysis = settings.quietPlay && settings.analysisTiming == AnalysisTiming.NONE,

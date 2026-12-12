@@ -486,6 +486,10 @@ fun CubeTable(
     mineLabel: String = "my answer",
     /** With [played] = DOUBLE: the answer expected, whose row is marked (a whole cube decision set by hand). */
     playedAnswer: DecisionKind? = null,
+    /** The position, for the "Cube points" and "Race counts" buttons under the table; null: neither. */
+    situation: CubeSituation? = null,
+    /** Offer the race counts too: never during play. */
+    race: Boolean = true,
 ) {
     Column(Modifier.fillMaxWidth().padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         if (kind?.isRaccoonDecision == true) {
@@ -568,6 +572,7 @@ fun CubeTable(
             "No double against Double/take: ± ${"%.3f".format(java.util.Locale.US, spread)} (standard error of the played-out games). Closer than that is a toss-up.",
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (situation != null && kind?.isRaccoonDecision != true) CubeExtras(situation, eval, rollerHuman, race)
     }
 }
 

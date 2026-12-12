@@ -35,7 +35,7 @@ object Resignation {
      */
     fun highestCounted(rules: MatchRules, cube: CubeState, score: List<Int>?, winner: Int): WinType {
         if (rules.isMoney) {
-            val jacoby = rules.jacoby && rules.useCube && cube.value == 1 && cube.centred
+            val jacoby = rules.jacoby && rules.useCube && cube.centred
             return if (jacoby) WinType.SINGLE else WinType.BACKGAMMON
         }
         if (score == null) return WinType.BACKGAMMON

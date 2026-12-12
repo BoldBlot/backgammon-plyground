@@ -256,6 +256,14 @@ private fun Report(r: StatsReport) {
         LuckRows("You", h, r.gamesPlayed)
         LuckRows("Computer", r.cpu, r.gamesPlayed)
         Labelled("Net luck per game (you − computer)", if (r.gamesPlayed == 0) "–" else fmt((h.luck - r.cpu.luck) / r.gamesPlayed, 3))
+        if (r.adjustedMatchGames > 0) Labelled(
+            "Luck-adjusted result per match game (MWC)",
+            com.boldblot.backgammonplyground.ui.game.luckAdjustedText(r.adjustedMatchSum / r.adjustedMatchGames, money = false) + " (${r.adjustedMatchGames} games)",
+        )
+        if (r.adjustedMoneyGames > 0) Labelled(
+            "Luck-adjusted result per unlimited game",
+            com.boldblot.backgammonplyground.ui.game.luckAdjustedText(r.adjustedMoneySum / r.adjustedMoneyGames, money = true) + " (${r.adjustedMoneyGames} games)",
+        )
         Text(
             "Luck = equity of the roll's best play minus the average over all rolls (0-ply), for each player's " +
                 "own rolls, so both players can be lucky; the net luck shows who was luckier.",

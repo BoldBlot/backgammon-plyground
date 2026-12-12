@@ -1,5 +1,6 @@
 package com.boldblot.backgammonplyground.ui.position
 
+import com.boldblot.backgammonplyground.ui.components.CubeSituation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -152,6 +153,7 @@ private fun TopRow(vm: PositionViewModel, st: PositionState, capture: com.boldbl
     var menu by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
+    var table by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf<StudyPosition?>(null) }
     val clipboard = LocalClipboardManager.current
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -198,6 +200,7 @@ private fun TopRow(vm: PositionViewModel, st: PositionState, capture: com.boldbl
             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
             DropdownMenu(menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Deep dive…") }, onClick = { menu = false; vm.deepDive() })
+                DropdownMenuItem(text = { Text("Match equity table") }, onClick = { menu = false; table = true })
                 DropdownMenuItem(text = { Text("Import XGID…") }, onClick = { menu = false; importing = true })
                 DropdownMenuItem(text = { Text("Starting position") }, onClick = { menu = false; vm.startPosition() })
                 DropdownMenuItem(text = { Text("Clear board") }, onClick = { menu = false; vm.clear() })
@@ -213,6 +216,10 @@ private fun TopRow(vm: PositionViewModel, st: PositionState, capture: com.boldbl
     }
     saving?.let { SaveToPositionsDialog(vm.app, it, "Analyze Position") { saving = null } }
     if (importing) PositionIdImportDialog(onDismiss = { importing = false }, read = vm::import)
+    if (table) vm.state.value.let { p ->
+        val away = if (p.matchLength > 0) (p.matchLength - p.score[Player.HUMAN]) to (p.matchLength - p.score[Player.CPU]) else null
+        com.boldblot.backgammonplyground.ui.components.MetDialog(away, postCrawford = p.crawfordPossible && !p.isCrawford) { table = false }
+    }
 }
 
 /**
@@ -557,17 +564,18 @@ private fun Results(st: PositionState, vm: PositionViewModel, colors: BoardColor
     st.cubeEval?.let { e ->
         HorizontalDivider()
         val choice = st.cubeChoice
+        val situation = vm.study()?.let { CubeSituation(it.board, it.ctx()) }
         if (st.isOffered) {
             Text(if (st.onRoll == Player.CPU) "Your opponent doubles: take or pass?" else "You double: does your opponent take or pass?", style = MaterialTheme.typography.titleSmall)
             CubeTable(
                 e, DecisionKind.TAKE, factor, mine = choice?.takeIf { it.isResponse }?.kind, mineLabel = "decision",
-                colors = boardColorsFor(st.settings), rollerHuman = st.onRoll == Player.HUMAN,
+                colors = boardColorsFor(st.settings), rollerHuman = st.onRoll == Player.HUMAN, situation = situation,
             )
             return
         }
         if (st.onRoll == Player.CPU) {
             Text("If your opponent doubles: take or pass?", style = MaterialTheme.typography.titleSmall)
-            CubeTable(e, DecisionKind.TAKE, factor, colors = boardColorsFor(st.settings), rollerHuman = false)
+            CubeTable(e, DecisionKind.TAKE, factor, colors = boardColorsFor(st.settings), rollerHuman = false, situation = situation)
             Text("Your opponent's cube decision", style = MaterialTheme.typography.titleSmall)
         } else {
             Text("Your cube decision", style = MaterialTheme.typography.titleSmall)
@@ -575,6 +583,8 @@ private fun Results(st: PositionState, vm: PositionViewModel, colors: BoardColor
         CubeTable(
             e, null, factor, mine = choice?.takeIf { !it.isResponse }?.kind, mineAnswer = choice?.answer, mineLabel = "decision",
             colors = boardColorsFor(st.settings), rollerHuman = st.onRoll == Player.HUMAN,
+            // With the opponent on roll the two tables are the same position: one pair of buttons, on the first.
+            situation = situation.takeIf { st.onRoll != Player.CPU },
         )
     }
 }

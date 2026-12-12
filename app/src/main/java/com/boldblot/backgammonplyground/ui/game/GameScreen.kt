@@ -1,5 +1,7 @@
 package com.boldblot.backgammonplyground.ui.game
 
+import androidx.compose.material.icons.filled.GridOn
+import com.boldblot.backgammonplyground.ui.components.CubeSituation
 import androidx.compose.ui.platform.LocalContext
 import android.widget.Toast
 import androidx.compose.material.icons.filled.Share
@@ -252,7 +254,7 @@ fun GameScreen(
 private fun ManualDicePicker(r: DiceRequest, onDone: (Pair<Int, Int>?) -> Unit, modifier: Modifier) {
     var first by remember(r) { mutableStateOf<Int?>(null) }
     var second by remember(r) { mutableStateOf<Int?>(null) }
-    val ok = first != null && second != null && !(r.opening && first == second)
+    val ok = first != null && second != null && !(r.opening && first == second && !r.tieDoubles)
     Surface(modifier, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 8.dp) {
         Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
@@ -280,7 +282,10 @@ private fun ManualDicePicker(r: DiceRequest, onDone: (Pair<Int, Int>?) -> Unit, 
                 }
             }
             if (r.opening && first != null && first == second) {
-                Text("A tie is rolled again", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                Text(
+                    if (r.tieDoubles) "A tie doubles the stake" else "A tie is rolled again", style = MaterialTheme.typography.labelSmall,
+                    color = if (r.tieDoubles) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                )
             }
         }
     }
@@ -387,10 +392,25 @@ private fun GameShareButton(st: GameUiState, m: MatchState, capture: BoardCaptur
 }
 
 @Composable
-private fun GameMenu(st: GameUiState, m: MatchState, vm: GameViewModel, onAbandon: () -> Unit, onResign: () -> Unit, onSettings: () -> Unit) {
+private fun GameMenu(st: GameUiState, m: MatchState, vm: GameViewModel, onAbandon: () -> Unit, onResign: () -> Unit, onSettings: () -> Unit, onLeave: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     var summary by remember { mutableStateOf(false) }
+    var table by remember { mutableStateOf(false) }
+    var confirmResignMatch by remember { mutableStateOf(false) }
     if (summary) SavedSummaryDialog(vm.app, m.id, gameNumber = null, startWithMatch = false, onDismiss = { summary = false })
+    if (table) {
+        val away = if (m.rules.isMoney) null else (m.rules.length - m.score[Player.HUMAN]) to (m.rules.length - m.score[Player.CPU])
+        com.boldblot.backgammonplyground.ui.components.MetDialog(
+            away, postCrawford = away != null && !m.game.crawford && minOf(away.first, away.second) == 1,
+        ) { table = false }
+    }
+    if (confirmResignMatch) AlertDialog(
+        onDismissRequest = { confirmResignMatch = false },
+        title = { Text("Resign match?") },
+        text = { Text("You lose the match. It counts in your statistics and rating.") },
+        confirmButton = { TextButton(onClick = { confirmResignMatch = false; vm.resignMatch(); onLeave() }) { Text("Resign match") } },
+        dismissButton = { TextButton(onClick = { confirmResignMatch = false }) { Text("Cancel") } },
+    )
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "Game options") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -420,6 +440,16 @@ private fun GameMenu(st: GameUiState, m: MatchState, vm: GameViewModel, onAbando
                 text = { Text("Settings") },
                 leadingIcon = { Icon(Icons.Default.Settings, null) },
                 onClick = { open = false; onSettings() },
+            )
+            DropdownMenuItem(
+                text = { Text("Match equity table") },
+                leadingIcon = { Icon(Icons.Default.GridOn, null) },
+                onClick = { open = false; table = true },
+            )
+            if (!m.rules.isMoney) DropdownMenuItem(
+                text = { Text("Resign match…") }, enabled = !m.isOver,
+                leadingIcon = { Icon(Icons.Default.Flag, null) },
+                onClick = { open = false; confirmResignMatch = true },
             )
             DropdownMenuItem(
                 text = { Text(if (m.rules.isMoney) "End session" else "Abandon match") },
@@ -526,7 +556,7 @@ private fun GameContent(
                         Text(subtitle(m, st.inStats), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     GameShareButton(st, m, capture)
-                    GameMenu(st, m, vm, onAbandon, onResign, onSettings)
+                    GameMenu(st, m, vm, onAbandon, onResign, onSettings, onLeave = onBack)
                 }
                 Column(Modifier.padding(horizontal = 6.dp)) {
                     PlayerStrip(st, m, Player.CPU)
@@ -569,7 +599,7 @@ private fun Rail(
             MenuButton(onBack)
             Spacer(Modifier.weight(1f))
             GameShareButton(st, m, capture)
-            GameMenu(st, m, vm, onAbandon, onResign, onSettings)
+            GameMenu(st, m, vm, onAbandon, onResign, onSettings, onLeave = onBack)
         }
         PlayerCard(st, m, Player.CPU)
         Spacer(Modifier.height(6.dp))
@@ -1069,7 +1099,8 @@ private fun CubeMistakeSign(st: GameUiState, m: MatchState) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     SeverityBadge(fb.severity, fb.weightedError, factor = XgRules.errorFactor(m.rules.length))
                     Spacer(Modifier.height(8.dp))
-                    CubeTable(eval, d.kind, XgRules.errorFactor(m.rules.length), d.beavers, colors = boardColorsFor(st.settings), rollerHuman = !d.kind.isResponse)
+                    CubeTable(eval, d.kind, XgRules.errorFactor(m.rules.length), d.beavers, colors = boardColorsFor(st.settings), rollerHuman = !d.kind.isResponse,
+                        situation = CubeSituation.of(d, m.rules.length, m.rules.jacoby), race = false)
                 }
             },
             confirmButton = { TextButton(onClick = { open = false }) { Text("Close") } },
@@ -1150,7 +1181,9 @@ private fun Panels(st: GameUiState, m: MatchState, vm: GameViewModel) {
                     Phase.BEAVERED -> DecisionKind.RACCOON
                     else -> null
                 }
-                CubeTable(c, kind, XgRules.errorFactor(m.rules.length), m.rules.beaversAllowed, colors = boardColorsFor(st.settings), rollerHuman = kind != DecisionKind.TAKE)
+                CubeTable(c, kind, XgRules.errorFactor(m.rules.length), m.rules.beaversAllowed, colors = boardColorsFor(st.settings), rollerHuman = kind != DecisionKind.TAKE,
+                    // The doubler's view: with a double on offer (or a beaver) the doubler is the player of the turn.
+                    situation = CubeSituation(g.board, m.ctx(g.turn)), race = false)
             }
         }
     }
@@ -1410,7 +1443,8 @@ private fun FeedbackCard(st: GameUiState, m: MatchState, vm: GameViewModel) {
                     OutlinedButton(onClick = { showBoth() }) { Text("Played vs best") }
                 }
                 d.cubeEval != null -> {
-                    CubeTable(d.cubeEval, d.kind, factor, d.beavers, colors = boardColorsFor(st.settings), rollerHuman = !d.kind.isResponse)
+                    CubeTable(d.cubeEval, d.kind, factor, d.beavers, colors = boardColorsFor(st.settings), rollerHuman = !d.kind.isResponse,
+                        situation = st.match?.let { CubeSituation.of(d, it.rules.length, it.rules.jacoby) }, race = false)
                 }
                 else -> Unit
             }
@@ -1584,11 +1618,13 @@ private fun GameOverDialog(
                         )
                         SummaryRow("Games won", report.gamesWon[0].toString(), report.gamesWon[1].toString(), strong = true)
                         PerformanceRows(report.human, report.cpu)
+                        LuckAdjustedRow(report.luckAdjusted, money = info.matchLength == 0)
                     } else if (shown != info.gameNumber && index >= 0) {
-                        SavedGameRows(saved[index].first, saved[index].second)
+                        SavedGameRows(saved[index].first, saved[index].second, money = info.matchLength == 0)
                     } else {
                         SummaryRow(if (report != null) "Game ${info.gameNumber}" else "This game", "You", "Computer", header = true)
                         PerformanceRows(info.gamePerformance, info.cpuPerformance)
+                        LuckAdjustedRow(info.luckAdjusted, money = info.matchLength == 0)
                     }
                     val before = info.match?.eloBefore
                     val after = info.match?.eloAfter
@@ -1687,6 +1723,21 @@ internal fun PerformanceRows(you: PerformanceTotals, cpu: PerformanceTotals) {
         "${you.doubleErrors + you.takeErrors} / ${you.doubleBlunders + you.takeBlunders}",
         "${cpu.doubleErrors + cpu.takeErrors} / ${cpu.doubleBlunders + cpu.takeBlunders}",
     )
+}
+
+/** A luck-adjusted result: points in a money game, match-winning chance in a match. */
+internal fun luckAdjustedText(v: Double, money: Boolean): String {
+    val n = if (money) v else 100 * v
+    val s = String.format(java.util.Locale.US, if (money) "%.2f" else "%.1f", kotlin.math.abs(n))
+    val sign = if (s.all { it == '0' || it == '.' }) "" else if (n > 0) "+" else "−"
+    return sign + s + if (money) " pts" else "%"
+}
+
+/** What each side won less the net luck of the dice; nothing when not known. */
+@Composable
+internal fun LuckAdjustedRow(value: Double?, money: Boolean) {
+    if (value == null) return
+    SummaryRow(if (money) "Luck-adjusted result" else "Luck-adjusted (MWC)", luckAdjustedText(value, money), luckAdjustedText(-value, money), strong = true)
 }
 
 /** A row of the game summary: label, the human's value, the computer's value. */

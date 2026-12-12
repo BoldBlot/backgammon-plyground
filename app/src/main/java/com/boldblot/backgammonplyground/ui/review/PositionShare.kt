@@ -1,5 +1,12 @@
 package com.boldblot.backgammonplyground.ui.review
 
+import com.boldblot.backgammonplyground.core.TextDiagram
+import com.boldblot.backgammonplyground.AppLog
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.filled.ContentCopy
+import android.net.Uri
+import android.content.ClipboardManager
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -210,31 +217,52 @@ fun SharePositionItems(
         PositionShare.ScoreCheckers(it.human.toArgb(), it.humanRim.toArgb(), it.cpu.toArgb(), it.cpuRim.toArgb())
     }
     if (xgid != null) {
-        DropdownMenuItem(
-            text = { Text("Share XGID…") },
-            onClick = {
-                onDone()
-                PositionShare.text(context, xgid)
-            },
+        ShareItem(
+            "Share XGID…",
+            onShare = { onDone(); PositionShare.text(context, xgid) },
+            onCopy = { onDone(); PositionShare.copyText(context, xgid) },
+        )
+        fun diagram() = runCatching { TextDiagram.of(xgid) }
+            .onFailure { AppLog.error("Text diagram of $xgid failed", it) }.getOrNull()
+        ShareItem(
+            "Share text diagram…",
+            onShare = { onDone(); diagram()?.let { AppLog.i("Share text diagram $xgid"); PositionShare.text(context, it) } },
+            onCopy = { onDone(); diagram()?.let { AppLog.i("Copy text diagram $xgid"); PositionShare.copyText(context, it) } },
         )
     }
-    DropdownMenuItem(
-        text = { Text("Share board picture…") },
-        onClick = {
-            onDone()
-            scope.launch { PositionShare.image(context, PositionShare.withAnalysis(capture.image().asAndroidBitmap(), title, emptyList(), null, unit, checkers = checkers), "board") }
-        },
+    suspend fun board() = PositionShare.withAnalysis(capture.image().asAndroidBitmap(), title, emptyList(), null, unit, checkers = checkers)
+    ShareItem(
+        "Share board picture…",
+        onShare = { onDone(); scope.launch { PositionShare.image(context, board(), "board") } },
+        onCopy = { onDone(); scope.launch { PositionShare.copyImage(context, board(), "board") } },
     )
     if (lines.isNotEmpty() || noAnalysis != null) {
-        DropdownMenuItem(
-            text = { Text("Share board with top 5…") },
-            onClick = {
+        ShareItem(
+            "Share board with top 5…",
+            onShare = {
                 onDone()
                 if (lines.isEmpty()) noAnalysis?.invoke()
                 else scope.launch { PositionShare.analysisImage(context, capture, title, lines, xgid, unit, playedTag, analysisLabel, checkers, chances) }
             },
+            // Without an analysis there is nothing to copy yet.
+            onCopy = if (lines.isEmpty()) null else ({
+                onDone()
+                scope.launch { PositionShare.copyImage(context, PositionShare.withAnalysis(capture.image().asAndroidBitmap(), title, lines, xgid, unit, playedTag, analysisLabel, checkers, chances), "analysis") }
+                Unit
+            }),
         )
     }
+}
+
+/** A share menu entry, with a button that puts the same on the clipboard instead. */
+@Composable
+fun ShareItem(text: String, onShare: () -> Unit, onCopy: (() -> Unit)?, leading: (@Composable () -> Unit)? = null) {
+    DropdownMenuItem(
+        text = { Text(text) },
+        onClick = onShare,
+        leadingIcon = leading,
+        trailingIcon = onCopy?.let { copy -> { IconButton(onClick = copy) { Icon(Icons.Default.ContentCopy, "Copy to clipboard") } } },
+    )
 }
 
 /** Sharing positions as text or pictures (Messenger, WhatsApp, email…). */
@@ -259,13 +287,41 @@ object PositionShare {
         context.startActivity(Intent.createChooser(send, "Share position"))
     }
 
-    fun image(context: Context, bitmap: Bitmap, name: String) {
+    fun copyText(context: Context, text: String) {
+        clipboard(context).setPrimaryClip(ClipData.newPlainText("Backgammon position", text))
+        copied(context)
+    }
+
+    fun copyImage(context: Context, bitmap: Bitmap, name: String) {
+        val uri = imageFile(context, bitmap, "$COPY$name") ?: return
+        clipboard(context).setPrimaryClip(ClipData.newUri(context.contentResolver, "Backgammon position", uri))
+        AppLog.i("Copied picture: $name")
+        copied(context)
+    }
+
+    private fun clipboard(context: Context) = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+
+    /** Android 13 and later say so themselves. */
+    private fun copied(context: Context) {
+        if (android.os.Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+    }
+
+    private const val COPY = "copy-"
+
+    /** [bitmap] as a PNG the FileProvider can hand out. A copied picture stays until the next copy: the clipboard only holds its address. */
+    private fun imageFile(context: Context, bitmap: Bitmap, name: String): Uri? {
         val dir = File(context.cacheDir, "images").also { it.mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
-        val file = File(dir, "PlyGround-$name.png")
+        val copy = name.startsWith(COPY)
+        dir.listFiles()?.filter { it.name.startsWith("PlyGround-$COPY") == copy }?.forEach { it.delete() }
+        // A new name each time it is copied, so an app that cached the last picture's address reads the new one.
+        val file = File(dir, "PlyGround-$name" + (if (copy) "-${System.currentTimeMillis()}" else "") + ".png")
         runCatching { file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } }
-            .onFailure { Toast.makeText(context, "The picture could not be made.", Toast.LENGTH_SHORT).show(); return }
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+            .onFailure { AppLog.error("Picture $name could not be written", it); Toast.makeText(context, "The picture could not be made.", Toast.LENGTH_SHORT).show(); return null }
+        return FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    }
+
+    fun image(context: Context, bitmap: Bitmap, name: String) {
+        val uri = imageFile(context, bitmap, name) ?: return
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)

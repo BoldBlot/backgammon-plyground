@@ -123,6 +123,7 @@ fun SavedSummaryDialog(
                     SummaryRow(if (m.length > 0) "${m.length}-point match" else "Unlimited session", "You", "Computer", header = true)
                     SummaryRow("Games won", r.gamesWon[0].toString(), r.gamesWon[1].toString(), strong = true)
                     PerformanceRows(r.human, r.cpu)
+                    com.boldblot.backgammonplyground.ui.game.LuckAdjustedRow(r.luckAdjusted, money = m.length == 0)
                     val before = r.eloBefore
                     val after = r.eloAfter
                     if (before != null && after != null) {
@@ -133,7 +134,7 @@ fun SavedSummaryDialog(
                         )
                     }
                 } else {
-                    SavedGameRows(game.first, game.second)
+                    SavedGameRows(game.first, game.second, money = m.length == 0)
                 }
                 Text(
                     "Luck: each player's rolls compared with the average roll in the same position, so both " +
@@ -176,13 +177,14 @@ internal fun GameStepper(number: Int, index: Int, count: Int, onStep: (Int) -> U
 
 /** A saved game's result line and its rows (PR, rating, luck, errors). */
 @Composable
-internal fun SavedGameRows(e: GameEntity, s: GameSummary) {
+internal fun SavedGameRows(e: GameEntity, s: GameSummary, money: Boolean) {
     Text(
         "Game ${e.number} (${e.scoreBeforeHuman}-${e.scoreBeforeCpu}): " + resultText(s.result),
         style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 4.dp),
     )
     SummaryRow("Game ${e.number}", "You", "Computer", header = true)
     PerformanceRows(s.performance[0], s.performance[1])
+    com.boldblot.backgammonplyground.ui.game.LuckAdjustedRow(s.luckAdjusted, money)
 }
 
 private fun resultText(res: GameResult): String {

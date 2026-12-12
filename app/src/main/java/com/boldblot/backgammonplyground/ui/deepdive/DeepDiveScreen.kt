@@ -168,11 +168,11 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit, onSettings: () -> 
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val unit0 = LocalErrorUnit.current
-    fun share(c: com.boldblot.backgammonplyground.ui.review.BoardCapture, what: String) {
+    fun share(c: com.boldblot.backgammonplyground.ui.review.BoardCapture, what: String, copy: Boolean = false) {
         scope.launch {
             val title = "Deep dive: ${st.focusText} · " + st.dims.joinToString(" × ") { it.mode.label.lowercase() } +
                 " · " + com.boldblot.backgammonplyground.core.DeepDive.scoreLabel(st.base)
-            com.boldblot.backgammonplyground.AppLog.i("Deep dive: share $what")
+            com.boldblot.backgammonplyground.AppLog.i("Deep dive: ${if (copy) "copy" else "share"} $what")
             // One picture: the version shown (board, dice, arrows) with its plays, the followed plays in their colours,
             // then the chart or the grid.
             val v = st.versions.getOrNull(st.selected)
@@ -185,7 +185,9 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit, onSettings: () -> 
                 boardCapture.image().asAndroidBitmap(), title + (v?.let { " · ${it.label}" } ?: ""), lines, null, unit0, analysisLabel = a?.shownLabel?.ifBlank { null },
             )
             val legend = st.tracked.withIndex().mapNotNull { (k, t) -> t?.let { st.colorOf(k).toArgb() to st.text(it) } }
-            com.boldblot.backgammonplyground.ui.review.PositionShare.image(context, stackShare(top, legend, c.image().asAndroidBitmap()), "deep-dive-$what")
+            val picture = stackShare(top, legend, c.image().asAndroidBitmap())
+            if (copy) com.boldblot.backgammonplyground.ui.review.PositionShare.copyImage(context, picture, "deep-dive-$what")
+            else com.boldblot.backgammonplyground.ui.review.PositionShare.image(context, picture, "deep-dive-$what")
         }
     }
     LaunchedEffect(st.message) {
@@ -226,13 +228,15 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit, onSettings: () -> 
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                         DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                            if (st.hasResults) DropdownMenuItem(
-                                text = { Text(if (st.secondary != null) "Share the chart (one slice)…" else "Share the chart…") },
-                                leadingIcon = { Icon(Icons.Default.Share, null) }, onClick = { menu = false; share(chartCapture, "chart") },
+                            if (st.hasResults) com.boldblot.backgammonplyground.ui.review.ShareItem(
+                                if (st.secondary != null) "Share the chart (one slice)…" else "Share the chart…",
+                                onShare = { menu = false; share(chartCapture, "chart") }, onCopy = { menu = false; share(chartCapture, "chart", copy = true) },
+                                leading = { Icon(Icons.Default.Share, null) },
                             )
-                            if (st.hasResults && st.secondary != null) DropdownMenuItem(
-                                text = { Text("Share the grid…") }, leadingIcon = { Icon(Icons.Default.Share, null) },
-                                onClick = { menu = false; share(gridCapture, "grid") },
+                            if (st.hasResults && st.secondary != null) com.boldblot.backgammonplyground.ui.review.ShareItem(
+                                "Share the grid…",
+                                onShare = { menu = false; share(gridCapture, "grid") }, onCopy = { menu = false; share(gridCapture, "grid", copy = true) },
+                                leading = { Icon(Icons.Default.Share, null) },
                             )
                             DropdownMenuItem(
                                 text = { Text("Edit position") }, leadingIcon = { Icon(Icons.Default.Edit, null) },

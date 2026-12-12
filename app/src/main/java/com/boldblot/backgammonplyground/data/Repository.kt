@@ -68,6 +68,11 @@ data class StatsReport(
     val experience: Int,
     /** PR of each finished match/session in the filter, oldest first. */
     val prHistory: List<PrPoint>,
+    /** Luck-adjusted results per game: match games (match-winning chance) and money games (points), over the games that have it. */
+    val adjustedMatchGames: Int = 0,
+    val adjustedMatchSum: Double = 0.0,
+    val adjustedMoneyGames: Int = 0,
+    val adjustedMoneySum: Double = 0.0,
 ) {
     /** NJ Backgammon / gnubg style error rate: millipoints lost per move of both players. */
     val njErrorRate: Double?
@@ -89,6 +94,8 @@ data class MatchReport(
     val cpu: PerformanceTotals,
     val eloBefore: Double? = null,
     val eloAfter: Double? = null,
+    /** [GameSummary.luckAdjusted] over all the games; null unless every game has it. */
+    val luckAdjusted: Double? = null,
 )
 
 /** A saved blunder with its decision decoded. */
@@ -220,6 +227,7 @@ class Repository(private val db: AppDatabase) {
             cpu = summaries.fold(PerformanceTotals()) { acc, s -> acc + s.performance[1] },
             eloBefore = entity?.eloBefore,
             eloAfter = entity?.eloAfter,
+            luckAdjusted = summaries.map { it.luckAdjusted }.takeIf { a -> a.size == games.size && a.isNotEmpty() && a.all { it != null } }?.sumOf { it!! },
         )
     }
 
@@ -597,6 +605,10 @@ class Repository(private val db: AppDatabase) {
         var cpu = PerformanceTotals()
         var humanDice = DiceTotals()
         var cpuDice = DiceTotals()
+        var adjustedMatchGames = 0
+        var adjustedMatchSum = 0.0
+        var adjustedMoneyGames = 0
+        var adjustedMoneySum = 0.0
 
         for (g in dao.allGameSummaries()) {
             val m = matches[g.matchId] ?: continue
@@ -614,6 +626,10 @@ class Repository(private val db: AppDatabase) {
             if (m.length == 0) {
                 moneyGames++
                 if (won) moneyWon += s.result.points else moneyLost += s.result.points
+            }
+            s.luckAdjusted?.let {
+                if (m.length == 0) { adjustedMoneyGames++; adjustedMoneySum += it }
+                else { adjustedMatchGames++; adjustedMatchSum += it }
             }
             human += s.performance[0]
             cpu += s.performance[1]
@@ -646,6 +662,8 @@ class Repository(private val db: AppDatabase) {
             eloHistory = eloHistory,
             experience = rated.sumOf { it.length },
             prHistory = prHistory,
+            adjustedMatchGames = adjustedMatchGames, adjustedMatchSum = adjustedMatchSum,
+            adjustedMoneyGames = adjustedMoneyGames, adjustedMoneySum = adjustedMoneySum,
         )
     }
 }

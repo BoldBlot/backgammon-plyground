@@ -307,6 +307,7 @@ fun NewMatchScreen(app: PlyGroundApp, hasMatch: Boolean, onStart: (MatchRules, C
     var crawford by remember(s) { mutableStateOf(s.crawford) }
     var beavers by remember(s) { mutableStateOf(s.beavers) }
     var raccoons by remember(s) { mutableStateOf(s.raccoons) }
+    var autoDoubles by remember(s) { mutableStateOf(s.autoDoubles) }
     var mistakes by remember(s) { mutableStateOf(s.mistakes) }
     var engine by remember(s) { mutableStateOf(s.opponentEngine) }
     var confirm by remember { mutableStateOf(false) }
@@ -317,10 +318,10 @@ fun NewMatchScreen(app: PlyGroundApp, hasMatch: Boolean, onStart: (MatchRules, C
             app.settings.update {
                 it.copy(
                     matchLength = length, cpuLevel = level, useCube = cube, jacoby = jacoby, crawford = crawford,
-                    beavers = beavers, raccoons = raccoons, mistakes = mistakes, opponentEngine = engine,
+                    beavers = beavers, raccoons = raccoons, autoDoubles = autoDoubles, mistakes = mistakes, opponentEngine = engine,
                 )
             }
-            onStart(MatchRules(length = length, useCube = cube, jacoby = jacoby, crawford = crawford, beavers = beavers, raccoons = raccoons), level, mistakes, engine)
+            onStart(MatchRules(length = length, useCube = cube, jacoby = jacoby, crawford = crawford, beavers = beavers, raccoons = raccoons, autoDoubles = autoDoubles), level, mistakes, engine)
         }
     }
 
@@ -369,6 +370,13 @@ fun NewMatchScreen(app: PlyGroundApp, hasMatch: Boolean, onStart: (MatchRules, C
                 Toggle("Jacoby rule (gammons count only after a double)", jacoby, enabled = cube) { jacoby = it }
                 Toggle("Beavers (take and redouble at once, keeping the cube)", beavers, enabled = cube) { beavers = it }
                 Toggle("Raccoons (redouble a beaver once more)", raccoons, enabled = cube && beavers) { raccoons = it }
+                Text("Automatic doubles (a tied opening roll doubles the stake), most in a game", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (n in listOf(0, 1, 2, 3, MatchRules.AUTO_DOUBLES_NO_LIMIT)) {
+                        val label = when (n) { 0 -> "Off"; MatchRules.AUTO_DOUBLES_NO_LIMIT -> "No limit"; else -> "$n" }
+                        FilterChip(selected = autoDoubles == n, onClick = { autoDoubles = n }, enabled = cube, label = { Text(label) })
+                    }
+                }
             } else Toggle("Crawford rule", crawford, enabled = cube) { crawford = it }
         }
         val strength: @Composable () -> Unit = {
@@ -986,6 +994,8 @@ private fun HistoryRow(
         m.status == MatchStatus.ABANDONED -> "abandoned"
         m.length == 0 -> "session ${if (m.humanScore >= m.cpuScore) "+" else ""}${m.humanScore - m.cpuScore}"
         m.winner == 0 -> "won"
+        // Lost before the opponent reached the match length: the match was resigned.
+        m.winner == 1 && !m.imported && m.cpuScore < m.length -> "resigned"
         else -> "lost"
     }
     Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable(onClick = onClick)) {

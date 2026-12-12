@@ -55,6 +55,7 @@ fun ReanalyzeDialog(
     match: Boolean = false,
     /** The whole match (from the game quiz's menu): no game to pick, the computer's decisions on offer. */
     wholeMatch: Boolean = false,
+    title: String = "Analyze again",
     onStart: (ReanalyzeRequest) -> Unit,
 ) {
     val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -86,10 +87,10 @@ fun ReanalyzeDialog(
         // Wider than the default, so that four depth buttons fit across (and two columns in landscape).
         modifier = Modifier.fillMaxWidth(0.94f).widthIn(max = if (landscape) 760.dp else 520.dp),
         properties = DialogProperties(usePlatformDefaultWidth = false),
-        title = if (landscape) null else ({ Text("Analyze again") }),
+        title = if (landscape) null else ({ Text(title) }),
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (landscape) Text("Analyze again", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 4.dp))
+                if (landscape) Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 4.dp))
                 AnalysisLevelPicker(
                     engine = r.engine, onEngine = { r = r.copy(engine = it) },
                     checker = r.checker, cube = r.cube, onChange = { c, cube -> r = r.copy(checker = c, cube = cube) }, match = match,

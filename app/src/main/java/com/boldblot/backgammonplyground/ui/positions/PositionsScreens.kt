@@ -1,5 +1,6 @@
 package com.boldblot.backgammonplyground.ui.positions
 
+import com.boldblot.backgammonplyground.ui.components.CubeSituation
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.ui.graphics.Color
 import com.boldblot.backgammonplyground.data.QuizVerdict
@@ -747,6 +748,7 @@ internal fun PositionRow(
         )
         val cube = when {
             s.cube.value == 1 -> "cube 1"
+            s.cube.centred -> "cube ${s.cube.value} in the middle"
             s.cube.owner == Player.HUMAN -> "you own the cube at ${s.cube.value}"
             else -> "the opponent owns the cube at ${s.cube.value}"
         }
@@ -1075,7 +1077,7 @@ fun PositionDetailScreen(
                             },
                         )
                     }
-                    a?.cube != null -> CubeTable(a.cube, if (sp.doubled) DecisionKind.TAKE else null, factorOf(sp), sp.beavers, mine = cur.answer?.cube, played = cur.played?.cube, colors = colors, rollerHuman = !sp.doubled, mineAnswer = cur.answer?.expect, playedAnswer = cur.played?.expect)
+                    a?.cube != null -> CubeTable(a.cube, if (sp.doubled) DecisionKind.TAKE else null, factorOf(sp), sp.beavers, mine = cur.answer?.cube, played = cur.played?.cube, colors = colors, rollerHuman = !sp.doubled, mineAnswer = cur.answer?.expect, playedAnswer = cur.played?.expect, situation = CubeSituation(sp.board, sp.ctx()))
                 }
                 Spacer(Modifier.height(6.dp))
                 // What was played in the game (set by hand when the position came without it).
@@ -1845,7 +1847,7 @@ private fun QuizResultCard(
                 }
             }
             if (asking) ReanalyzeDialog(st.settings, gameNumber = null, onDismiss = { asking = false }, match = p.ctx().matchLength > 0, onStart = { asking = false; vm.reanalyze(it) })
-            r.analysis.cube?.let { CubeTable(it, if (p.doubled) DecisionKind.TAKE else null, factorOf(p), p.beavers, colors = colors, rollerHuman = !p.doubled) }
+            r.analysis.cube?.let { CubeTable(it, if (p.doubled) DecisionKind.TAKE else null, factorOf(p), p.beavers, colors = colors, rollerHuman = !p.doubled, situation = CubeSituation(p.board, p.ctx())) }
             r.analysis.checker?.let { c ->
                 ReviewViewChips(st.view, true, vm::setView, null, Modifier.fillMaxWidth())
                 CandidateList(

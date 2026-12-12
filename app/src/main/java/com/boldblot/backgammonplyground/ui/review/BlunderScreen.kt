@@ -1,5 +1,6 @@
 package com.boldblot.backgammonplyground.ui.review
 
+import com.boldblot.backgammonplyground.ui.components.CubeSituation
 import com.boldblot.backgammonplyground.engine.Waiting
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -518,6 +519,9 @@ private fun NavRow(st: BlunderState, vm: BlunderViewModel, onKeep: () -> Unit, o
 @Composable
 private fun Detail(st: BlunderState, b: SavedBlunder, vm: BlunderViewModel) {
     val d = b.decision
+    // The match's Jacoby rule, for the cube points of a money game.
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as com.boldblot.backgammonplyground.PlyGroundApp
+    val jacoby by androidx.compose.runtime.produceState(true, b.entity.matchId) { value = app.repository.match(b.entity.matchId)?.jacoby ?: true }
     val colors = boardColorsFor(st.settings)
     Column(Modifier.padding(vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -543,7 +547,8 @@ private fun Detail(st: BlunderState, b: SavedBlunder, vm: BlunderViewModel) {
                 moverColor = colors.human, opponentColor = colors.cpu, moverRim = colors.humanRim, opponentRim = colors.cpuRim,
                 onSelect = { i, _ -> vm.selectCandidate(if (st.candidate == i) null else i) },
             )
-            d.cubeEval != null -> CubeTable(d.cubeEval, d.kind, st.factor, d.beavers, colors = colors, rollerHuman = (d.player == Player.HUMAN) != d.kind.isResponse)
+            d.cubeEval != null -> CubeTable(d.cubeEval, d.kind, st.factor, d.beavers, colors = colors, rollerHuman = (d.player == Player.HUMAN) != d.kind.isResponse,
+                situation = CubeSituation.of(d, b.entity.matchLength, jacoby))
         }
     }
 }

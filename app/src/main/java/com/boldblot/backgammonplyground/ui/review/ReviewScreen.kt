@@ -1,5 +1,9 @@
 package com.boldblot.backgammonplyground.ui.review
 
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.GridOn
+import com.boldblot.backgammonplyground.ui.components.CubeSituation
 import com.boldblot.backgammonplyground.engine.Waiting
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -90,6 +94,9 @@ import com.boldblot.backgammonplyground.core.Summaries
 import com.boldblot.backgammonplyground.core.XgRules
 import com.boldblot.backgammonplyground.data.GameEntity
 import com.boldblot.backgammonplyground.data.MatchEntity
+import com.boldblot.backgammonplyground.data.ReviewStopLevel
+import com.boldblot.backgammonplyground.data.ReviewStopPlayer
+import com.boldblot.backgammonplyground.data.ReviewStopType
 import com.boldblot.backgammonplyground.data.Settings
 import com.boldblot.backgammonplyground.ui.board.ArrowColors
 import com.boldblot.backgammonplyground.ui.board.BoardView
@@ -195,7 +202,19 @@ data class ReviewState(
     /** A decision tried again is graded by its first try. */
     fun severityOf(d: DecisionRecord): Severity = XgRules.severity((d.scoredError ?: 0f) * factor)
 
-    private fun isMistake(d: DecisionRecord) = d.player == Player.HUMAN && severityOf(d).atLeast(Severity.ERROR)
+    private fun isMistake(d: DecisionRecord): Boolean {
+        val who = when (settings.reviewStopPlayer) {
+            ReviewStopPlayer.YOU -> d.player == Player.HUMAN
+            ReviewStopPlayer.COMPUTER -> d.player == Player.CPU
+            ReviewStopPlayer.BOTH -> true
+        }
+        val what = when (settings.reviewStopType) {
+            ReviewStopType.CHECKER -> d.kind == DecisionKind.CHECKER
+            ReviewStopType.CUBE -> d.kind != DecisionKind.CHECKER
+            ReviewStopType.BOTH -> true
+        }
+        return who && what && severityOf(d).atLeast(settings.reviewStopLevel.severity)
+    }
 
     /** Where "Next" stops in [g]: at mistakes, also at marked decisions with Marked on, and only at those when only they are listed. */
     private fun isStop(g: GameState?, d: IndexedValue<DecisionRecord>): Boolean {
@@ -424,6 +443,47 @@ class ReviewViewModel(
     }
 
     fun stopReanalysis() { reanalysis?.cancel() }
+
+    /** Analyzes the decision shown again (with the Cube chip on, that turn's recorded cube decision) and keeps it with the game. */
+    fun reanalyzeOne(r: ReanalyzeRequest) {
+        val s = _state.value
+        val match = s.match ?: return
+        val (shown, checkerOrCube) = s.decisions.getOrNull(s.position) ?: return
+        val gi = s.gameIndex
+        if (reanalysis?.isActive == true) return
+        val turn = s.turnCube?.record?.takeIf { s.cubeShown }?.let { rec -> s.games[gi].second.decisions.indexOfFirst { it === rec } }
+        val idx = turn?.takeIf { it >= 0 } ?: shown
+        val d = if (idx == shown) checkerOrCube else s.games[gi].second.decisions[idx]
+        val re = Reanalysis(app.engine.of(r.engine), r.checker.code, r.cube.code)
+        reanalysis = viewModelScope.launch {
+            _state.update { it.copy(message = "Analyzing the decision…") }
+            val t0 = System.currentTimeMillis()
+            try {
+                val d2 = kotlinx.coroutines.withContext(com.boldblot.backgammonplyground.engine.EngineLabel("Review: game ${gi + 1}, decision ${idx + 1}", owned = true)) {
+                    app.engine.run(r.engine, com.boldblot.backgammonplyground.engine.Waiting.ANALYSIS) { re.decision(d, match.length, match.jacoby) }
+                }
+                com.boldblot.backgammonplyground.AppLog.i(
+                    "Review: analyzed game ${gi + 1} decision ${idx + 1} (${d.kind}) again, ${r.engine} ${r.checker.label()} / ${r.cube.label(cube = true)}: " +
+                        "error ${d.error} -> ${d2.error} in ${System.currentTimeMillis() - t0} ms",
+                )
+                val (e, g) = _state.value.games[gi]
+                val g2 = g.copy(decisions = g.decisions.toMutableList().also { it[idx] = d2 })
+                val e2 = app.repository.saveReanalyzedGame(e, g2, match.length)
+                _state.update { st -> st.copy(games = st.games.toMutableList().also { it[gi] = e2 to g2 }, message = null, candidate = null, cubeShown = false, turnCube = null) }
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                _state.update { it.copy(message = null) }
+                throw c
+            } catch (t: Throwable) {
+                com.boldblot.backgammonplyground.AppLog.error("Review: analyzing one decision failed", t)
+                _state.update { it.copy(message = "Analysis failed: ${t.message}") }
+            }
+        }
+    }
+
+    fun setStops(level: ReviewStopLevel, player: ReviewStopPlayer, type: ReviewStopType) {
+        com.boldblot.backgammonplyground.AppLog.i("Review: Previous/Next stop at $level, $player, $type")
+        viewModelScope.launch { app.settings.update { it.copy(reviewStopLevel = level, reviewStopPlayer = player, reviewStopType = type) } }
+    }
 
     /** "Play out": the decision shown, stopped at the T-Roller gate in the background, analyzed with its games (kept with the game). */
     fun playOut() {
@@ -670,9 +730,51 @@ private fun GamePicker(st: ReviewState, vm: ReviewViewModel) {
  * Sharing: the position shown (XGID, board picture, board with the top five plays), and the game or
  * match as a .mat file, shared or saved, for analysis in XG or gnubg.
  */
+/** What Previous and Next stop at (and, with Marked on, the marked decisions). */
+@Composable
+private fun ReviewStopsDialog(s: Settings, onChange: (ReviewStopLevel, ReviewStopPlayer, ReviewStopType) -> Unit, onDismiss: () -> Unit) {
+    @Composable
+    fun <T> Choice(title: String, all: List<T>, selected: T, label: (T) -> String, pick: (T) -> Unit) {
+        Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (v in all) FilterChip(selected = v == selected, onClick = { pick(v) }, label = { Text(label(v)) })
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Previous/Next stop at") },
+        text = {
+            Column {
+                Choice("Decisions that are at least", ReviewStopLevel.entries, s.reviewStopLevel, { it.label }) { onChange(it, s.reviewStopPlayer, s.reviewStopType) }
+                Choice("Made by", ReviewStopPlayer.entries, s.reviewStopPlayer, { it.label }) { onChange(s.reviewStopLevel, it, s.reviewStopType) }
+                Choice("Of the kind", ReviewStopType.entries, s.reviewStopType, { it.label }) { onChange(s.reviewStopLevel, s.reviewStopPlayer, it) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
+    )
+}
+
 /** The ⋮ menu: Analyze again, and for a match from an .xg file, Restore original analysis (once analyzed again). */
 @Composable
 private fun MoreMenu(st: ReviewState, vm: ReviewViewModel, onQuiz: ((Long) -> Unit)? = null, onAnalyze: () -> Unit) {
+    var one by remember { mutableStateOf(false) }
+    var stops by remember { mutableStateOf(false) }
+    var table by remember { mutableStateOf(false) }
+    if (one) {
+        ReanalyzeDialog(
+            st.settings, gameNumber = null, onDismiss = { one = false }, match = (st.match?.length ?: 0) > 0,
+            title = "Analyze this decision", onStart = { one = false; vm.reanalyzeOne(it) },
+        )
+    }
+    if (stops) ReviewStopsDialog(st.settings, onChange = vm::setStops, onDismiss = { stops = false })
+    if (table) {
+        val length = st.match?.length ?: 0
+        val d = st.current
+        val away = if (length > 0 && d != null) (length - d.score[Player.HUMAN]) to (length - d.score[Player.CPU]) else null
+        com.boldblot.backgammonplyground.ui.components.MetDialog(
+            away, postCrawford = away != null && d != null && !d.crawford && minOf(away.first, away.second) == 1,
+        ) { table = false }
+    }
     var open by remember { mutableStateOf(false) }
     val fromXg = st.games.any { (e, _) -> e.originalRecord != null }
     // The file's own analysis is kept: it can be put back once some game was analyzed again.
@@ -688,6 +790,21 @@ private fun MoreMenu(st: ReviewState, vm: ReviewViewModel, onQuiz: ((Long) -> Un
                 text = { Text("Analyze again") }, enabled = st.progress == null,
                 leadingIcon = { Icon(Icons.Default.Refresh, null) },
                 onClick = { open = false; onAnalyze() },
+            )
+            DropdownMenuItem(
+                text = { Text("Analyze this decision…") }, enabled = st.progress == null && st.current?.auto == false,
+                leadingIcon = { Icon(Icons.Default.Refresh, null) },
+                onClick = { open = false; one = true },
+            )
+            DropdownMenuItem(
+                text = { Text("Previous/Next stop at…") },
+                leadingIcon = { Icon(Icons.Default.SkipNext, null) },
+                onClick = { open = false; stops = true },
+            )
+            DropdownMenuItem(
+                text = { Text("Match equity table") },
+                leadingIcon = { Icon(Icons.Default.GridOn, null) },
+                onClick = { open = false; table = true },
             )
             val matchId = st.match?.id
             if (onQuiz != null && matchId != null) DropdownMenuItem(
@@ -997,7 +1114,8 @@ private fun DecisionAnalysis(st: ReviewState, vm: ReviewViewModel, d: DecisionRe
                         val e = tc.record?.scoredError
                         if (e != null && sev != null && sev != Severity.NONE) ErrorPill(errText(-e), sev, style = MaterialTheme.typography.bodySmall, mono = true)
                     }
-                    CubeTable(tc.eval, tc.record?.kind, st.factor, d.beavers || tc.record?.beavers == true, colors = colors, rollerHuman = d.player == Player.HUMAN)
+                    CubeTable(tc.eval, tc.record?.kind, st.factor, d.beavers || tc.record?.beavers == true, colors = colors, rollerHuman = d.player == Player.HUMAN,
+                        situation = st.match?.let { m -> CubeSituation(d.board, com.boldblot.backgammonplyground.core.CubeContext(m.length, d.score, d.crawford, m.jacoby, d.cube, d.player)) })
                 }
             }
             return@Column
@@ -1014,7 +1132,8 @@ private fun DecisionAnalysis(st: ReviewState, vm: ReviewViewModel, d: DecisionRe
                 onSelect = { i, _ -> vm.selectCandidate(if (st.candidate == i) null else i) },
                 onDeepen = { i, _ -> vm.deepenCandidate(i) },
             )
-            d.cubeEval != null -> CubeTable(d.cubeEval, d.kind, st.factor, d.beavers, colors = colors, rollerHuman = (d.player == Player.HUMAN) != d.kind.isResponse)
+            d.cubeEval != null -> CubeTable(d.cubeEval, d.kind, st.factor, d.beavers, colors = colors, rollerHuman = (d.player == Player.HUMAN) != d.kind.isResponse,
+                situation = st.match?.let { CubeSituation.of(d, it.length, it.jacoby) })
             d.kind == DecisionKind.CHECKER && d.checker != null -> Text("No legal move.")
             d.auto -> Text("Not analyzed (played by autofinish).")
             d.pending -> Text("Not analyzed yet: waiting for the background analysis. Analyze again does it now.")

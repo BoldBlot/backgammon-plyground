@@ -16,10 +16,17 @@ data class MatchRules(
     val beavers: Boolean = false,
     /** Money only, with [beavers]: the doubler may answer a beaver with a raccoon (redouble once more). */
     val raccoons: Boolean = false,
+    /** Money only: the most automatic doubles (a tied opening roll doubles the stake) in one game; 0 = none. */
+    val autoDoubles: Int = 0,
 ) {
     val isMoney: Boolean get() = length == 0
     val beaversAllowed: Boolean get() = isMoney && useCube && beavers
     val raccoonsAllowed: Boolean get() = beaversAllowed && raccoons
+
+    companion object {
+        /** [autoDoubles] without a limit (the cube's own limit of 64 still holds). */
+        const val AUTO_DOUBLES_NO_LIMIT = 99
+    }
 }
 
 /** Doubling cube: value and owner (-1 = centred, otherwise a player index). */
@@ -71,7 +78,7 @@ object Scoring {
 
     fun result(board: Board, winner: Int, cube: CubeState, rules: MatchRules): GameResult {
         var type = winType(board, winner)
-        if (rules.isMoney && rules.jacoby && rules.useCube && cube.value == 1 && cube.centred) {
+        if (rules.isMoney && rules.jacoby && rules.useCube && cube.centred) {
             type = WinType.SINGLE
         }
         return GameResult(winner, type, cube.value * type.multiplier)

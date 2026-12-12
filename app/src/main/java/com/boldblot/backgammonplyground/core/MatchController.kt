@@ -92,16 +92,26 @@ class MatchController(
     /** Rolls the opening dice (re-rolling ties) and returns the game ready for the first move. */
     fun openingRoll(m: MatchState): MatchState {
         require(m.game.phase == Phase.OPENING)
+        var now = m
         var h: Int
         var c: Int
-        do {
+        while (true) {
             h = dice.die()
             c = dice.die()
-        } while (h == c)
+            if (h != c) break
+            if (autoDoubleDue(now)) now = openingTie(now, h)
+        }
         val starter = if (h > c) Player.HUMAN else Player.CPU
-        val luck = if (settings.luck) engine.luck(m.game.board, m.ctx(starter), h, c, firstRoll = true) else null
-        return m.copy(game = m.game.openingRoll(h, c, luck))
+        val luck = if (settings.luck) engine.luck(now.game.board, now.ctx(starter), h, c, firstRoll = true) else null
+        return now.copy(game = now.game.openingRoll(h, c, luck))
     }
+
+    /** Whether a tied opening roll would now double the stake. */
+    fun autoDoubleDue(m: MatchState): Boolean =
+        m.rules.isMoney && m.rules.useCube && m.game.autoTies.size < m.rules.autoDoubles && m.game.cube.value < 64
+
+    /** Applies an automatic double for the tie of [die]s. */
+    fun openingTie(m: MatchState, die: Int): MatchState = m.copy(game = m.game.openingTie(die))
 
     // ---- shared helpers -----------------------------------------------------
 
