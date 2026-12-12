@@ -128,7 +128,8 @@ object MatExport {
             when (d.kind) {
                 DecisionKind.CHECKER -> {
                     val dice = requireNotNull(d.dice)
-                    out += d.player to "$dice: ${formatMove(d.board, d.player, d.move ?: Move.NONE)}".trimEnd()
+                    val play = d.illegal?.let { formatIllegal(d.board, d.player, it) } ?: formatMove(d.board, d.player, d.move ?: Move.NONE)
+                    out += d.player to "$dice: $play".trimEnd()
                     moves++
                 }
                 DecisionKind.DOUBLE -> {
@@ -151,6 +152,16 @@ object MatExport {
             out += r.player to "${r.dice}:"
         }
         return out
+    }
+
+    /** An illegal play as it was written: the order played, bar = 25, off = 0. */
+    private fun formatIllegal(board: Board, player: Int, play: IllegalPlay): String {
+        var b = board
+        return play.steps.joinToString(" ") { s ->
+            val hit = s.to != OFF && b.count(Player.other(player), 23 - s.to) > 0
+            b = b.applyLooseStep(player, s)
+            "${s.from + 1}/${s.to + 1}" + if (hit) "*" else ""
+        }
     }
 
     /**

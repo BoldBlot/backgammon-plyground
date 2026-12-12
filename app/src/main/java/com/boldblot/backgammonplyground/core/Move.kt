@@ -15,6 +15,12 @@ data class Step(val from: Int, val to: Int) {
     val pips: Int get() = from - to
 }
 
+/**
+ * A step of an illegal play ([IllegalPlay]), indexed like [Step] but with no rule on the direction or the distance.
+ */
+@Serializable
+data class LooseStep(val from: Int, val to: Int)
+
 /** A complete (or partial) checker play for one turn. */
 @Serializable
 data class Move(val steps: List<Step>) {
@@ -37,6 +43,16 @@ object MoveNotation {
         BAR -> "bar"
         OFF -> "off"
         else -> (index + 1).toString()
+    }
+
+    /** An illegal play as written, in the order played; '*' where it lands on the opponent's checkers. */
+    fun formatLoose(board: Board, player: Int, steps: List<LooseStep>): String {
+        var b = board
+        return steps.joinToString(" ") { s ->
+            val hit = s.to != OFF && b.count(Player.other(player), 23 - s.to) > 0
+            b = b.applyLooseStep(player, s)
+            "${pointName(s.from)}/${pointName(s.to)}" + if (hit) "*" else ""
+        }
     }
 
     /** [board] is the position before the move, used to mark hits with '*'. */

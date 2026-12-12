@@ -55,8 +55,10 @@ class Reanalysis(
         return when (d.kind) {
             DecisionKind.CHECKER -> {
                 val dice = d.dice ?: return d
-                val a = controller.analyzeChecker(d.board, ctx(d.player), dice, d.move ?: Move.NONE, checkerDepth)
-                d.copy(checker = a, error = a.error, counted = a.isDecision && counts)
+                // An illegal play is not scored: the best play is still listed.
+                val a = controller.analyzeChecker(d.board, ctx(d.player), dice, if (d.illegal != null) null else d.move ?: Move.NONE, checkerDepth)
+                if (d.illegal != null) d.copy(checker = a, error = null, counted = false, pending = false)
+                else d.copy(checker = a, error = a.error, counted = a.isDecision && counts)
             }
             DecisionKind.DOUBLE, DecisionKind.NO_DOUBLE -> {
                 val doubled = d.kind == DecisionKind.DOUBLE

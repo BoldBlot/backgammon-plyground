@@ -75,7 +75,12 @@ class SyncStore(private val dao: SyncDao) {
                 // Records cleared to save space: only when and how it ended can tell it apart.
                 ?: return "${m.length}|${m.cpuLevel}|${m.startedAt}|${m.humanScore}-${m.cpuScore}"
             moves.append(g.number).append(',').append(g.winner).append(',').append(g.points).append(';')
-            state.decisions.forEach { moves.append(it.player).append(it.kind).append(it.dice).append(it.move).append(';') }
+            state.decisions.forEach {
+                moves.append(it.player).append(it.kind).append(it.dice).append(it.move)
+                // Only when there is one: every other match keeps the key it had.
+                it.illegal?.let { p -> moves.append(p.steps) }
+                moves.append(';')
+            }
         }
         return "${m.length}|${m.cpuLevel}|${hash(moves.toString())}"
     }

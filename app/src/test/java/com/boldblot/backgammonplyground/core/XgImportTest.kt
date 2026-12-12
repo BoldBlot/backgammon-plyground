@@ -155,7 +155,8 @@ class XgImportTest {
         // A broken game is left out the same way.
         val broken = MatImport.ParsedMatch(
             parsed.rules, parsed.names, parsed.startedAt,
-            parsed.games.map { if (it === second) MatImport.ParsedGame(it.number, it.score, it.entries.take(3) + it.entries.drop(5)) else it },
+            // A take without a double. (A play that is not legal no longer breaks a game: it is imported as illegal.)
+            parsed.games.map { if (it === second) MatImport.ParsedGame(it.number, it.score, it.entries.take(3) + MatImport.Entry.Take(0) + it.entries.drop(3)) else it },
         )
         assertEquals(listOf(second.number), MatImport.replay(broken, 0, skipBad = true).skipped.map { it.first })
     }

@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.boldblot.backgammonplyground.BuildConfig
 import com.boldblot.backgammonplyground.PlyGroundApp
+import com.boldblot.backgammonplyground.core.LuckFill
 import com.boldblot.backgammonplyground.core.Opponent
 import com.boldblot.backgammonplyground.core.AnalysisSettings
 import com.boldblot.backgammonplyground.core.WinningChances
@@ -293,6 +294,8 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
             if (current != null) resume(current)
             // Decisions left for the background analysis when the app was closed.
             enqueue(repo.gamesWithPending())
+            // Games imported without luck (before 0.10.12, or closed before it was worked out).
+            repo.gamesMissingLuck().forEach { luckGames.putIfAbsent(it, true) }
             startBackgroundAnalysis()
         }
     }
@@ -1368,6 +1371,9 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
     /** Finished games with decisions waiting for the background analysis. */
     private val pendingGames = LinkedHashSet<GameKey>()
 
+    /** Games whose rolls have no luck yet (imported), for the background: game → whether it is saved quietly for sync. */
+    private val luckGames = LinkedHashMap<GameKey, Boolean>()
+
     private val _analysisProgress = MutableStateFlow<Map<Long, AnalysisProgress>>(emptyMap())
     /** Per match of the library whose saved games are in the background analysis: decisions left and in all (the library tile's bar). */
     val analysisProgress: StateFlow<Map<Long, AnalysisProgress>> = _analysisProgress
@@ -1428,11 +1434,40 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
             while (true) {
                 updateAnalysisLeft()
                 state.first { idleForAnalysis(it) }
-                val next = nextPending() ?: break
+                // Luck first: it takes a moment a game.
+                val luck = luckGames.entries.firstOrNull()?.toPair()
+                if (luck != null) {
+                    fillLuck(luck.first, luck.second)
+                    luckGames.remove(luck.first)
+                    continue
+                }
+                val next = nextPending()
+                if (next == null) { if (luckGames.isEmpty()) break else continue }
                 analyze(next)
             }
             _analysisProgress.value = emptyMap()
             updateAnalysisLeft()
+        }
+    }
+
+    /** Works out the luck of the rolls of game [key] (an imported one) and saves it with the game. */
+    private suspend fun fillLuck(key: GameKey, quiet: Boolean) {
+        try {
+            val game = repo.savedGame(key.matchId, key.number)?.second ?: return
+            val match = repo.match(key.matchId) ?: return
+            if (!LuckFill.missing(game)) return
+            val started = android.os.SystemClock.elapsedRealtime()
+            val work: com.boldblot.backgammonplyground.engine.SearchEngine.() -> com.boldblot.backgammonplyground.core.GameState = {
+                LuckFill.fill(this, game, match.length, match.jacoby)
+            }
+            val filled = kotlinx.coroutines.withContext(com.boldblot.backgammonplyground.engine.EngineLabel("Match analysis: luck of game ${key.number}", owned = true)) {
+                if (engineService.twoSlots) engineService.runBackground(work) else engineService.run(block = work)
+            }
+            repo.saveLuck(key, filled, match.length, quiet)
+            AppLog.i("Luck worked out for game ${key.number} of match ${key.matchId}: ${game.rolls.size} rolls in ${android.os.SystemClock.elapsedRealtime() - started} ms")
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            AppLog.error("Luck of game ${key.number} of match ${key.matchId} failed", e)
         }
     }
 
@@ -1629,6 +1664,7 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
     fun queueAnalysis(games: List<GameKey>) {
         viewModelScope.launch {
             if (games.any { it.matchId == stoppedLive }) stoppedLive = null
+            games.forEach { luckGames[it] = false }
             enqueue(games)
             startBackgroundAnalysis()
         }

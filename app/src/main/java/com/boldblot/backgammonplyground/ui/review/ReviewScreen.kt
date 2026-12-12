@@ -115,6 +115,7 @@ import com.boldblot.backgammonplyground.ui.components.ErrorPill
 import com.boldblot.backgammonplyground.ui.components.errText
 import com.boldblot.backgammonplyground.ui.components.decisionCube
 import com.boldblot.backgammonplyground.ui.components.describeAction
+import com.boldblot.backgammonplyground.ui.components.describePlayed
 import com.boldblot.backgammonplyground.ui.components.bestCubeLabel
 import com.boldblot.backgammonplyground.ui.components.fmt
 import com.boldblot.backgammonplyground.ui.components.severityColor
@@ -882,8 +883,10 @@ private fun arrowsOf(st: ReviewState): List<MoveArrow> = st.current?.let { decis
 
 /** Arrows for [d]: candidate [selected], or (null) the played move in its severity colour plus the best in green. */
 internal fun decisionArrows(d: DecisionRecord, selected: Int?, factor: Float): List<MoveArrow> {
-    val a = d.checker ?: return d.move?.let { arrowsFor(d.player, it, ArrowColors.neutral) } ?: emptyList()
-    if (a.candidates.isEmpty()) return emptyList()
+    // An illegal play's arrows are its steps as written.
+    val illegal = d.illegal?.steps?.map { MoveArrow(d.player, it.from, it.to, ArrowColors.neutral, emptyList()) }.orEmpty()
+    val a = d.checker ?: return d.move?.let { arrowsFor(d.player, it, ArrowColors.neutral) } ?: illegal
+    if (a.candidates.isEmpty()) return illegal
     if (selected != null) {
         val c = a.candidates.getOrNull(selected) ?: return emptyList()
         val sev = XgRules.severity((a.bestEquity - c.equity) * factor)
@@ -894,7 +897,7 @@ internal fun decisionArrows(d: DecisionRecord, selected: Int?, factor: Float): L
     val index = d.reviewIndex
     val played = d.reviewMove ?: index?.let { a.candidates.getOrNull(it)?.move }
     val bestArrows = arrowsFor(d.player, best.move, ArrowColors.best)
-    if (played == null || index == 0) return bestArrows
+    if (played == null || index == 0) return bestArrows + illegal
     return bestArrows + arrowsFor(d.player, played, ArrowColors.forSeverity(XgRules.severity((d.scoredError ?: 0f) * factor)))
 }
 
@@ -940,7 +943,7 @@ private fun ReviewTools(st: ReviewState, vm: ReviewViewModel, modifier: Modifier
     val dive = if (study != null && tracked != null) {
         { vm.app.pendingDeepDive.value = com.boldblot.backgammonplyground.ui.deepdive.DeepDiveRequest(study, tracked, candidates = d.checker?.candidates?.map { it.move }.orEmpty(), analysis = com.boldblot.backgammonplyground.core.PositionAnalysis(checker = d.checker, cube = d.cubeEval)) }
     } else null
-    ReviewViewChips(st.view, d.move != null, vm::setView, { saving = true }.takeIf { study != null }, modifier, onDeepDive = dive)
+    ReviewViewChips(st.view, d.move != null || d.illegal != null, vm::setView, { saving = true }.takeIf { study != null }, modifier, onDeepDive = dive)
 }
 
 /**
@@ -957,17 +960,18 @@ private fun BottomBar(st: ReviewState, vm: ReviewViewModel, landscape: Boolean) 
         val played = d.reviewMove
         val best = a.candidates.first()
         PlayedBestBar(
-            playedText = played?.let { MoveNotation.format(d.board, d.player, it) } ?: "?",
+            playedText = played?.let { MoveNotation.format(d.board, d.player, it) } ?: if (d.illegal != null) describePlayed(d) else "?",
             playedError = d.scoredError, playedSeverity = st.severityOf(d),
             bestText = MoveNotation.format(d.board, d.player, best.move), bestEquity = best.equity,
             modifier = Modifier.padding(top = 4.dp),
-            onPlayed = { d.reviewIndex?.let { vm.selectCandidate(it) } },
+            // An illegal play is not among the listed ones: tapping it goes back to the play made.
+            onPlayed = { if (d.illegal != null) vm.selectCandidate(null) else d.reviewIndex?.let { vm.selectCandidate(it) } },
             onBest = { vm.selectCandidate(0) },
         )
     } else if (d != null) {
         // Cube decisions and decisions not analyzed keep the bar too, so the arrows below don't jump.
         PlayedBestBar(
-            playedText = describeAction(d.reviewKind, d.board, d.player, d.reviewMove),
+            playedText = describePlayed(d),
             playedError = d.scoredError, playedSeverity = st.severityOf(d),
             bestText = d.cubeEval?.let { bestCubeLabel(it, d.kind, d.beavers) } ?: "[n/a]", bestEquity = null,
             modifier = Modifier.padding(top = 4.dp),
@@ -1042,7 +1046,7 @@ private fun DecisionList(st: ReviewState, vm: ReviewViewModel, modifier: Modifie
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        describeAction(d.reviewKind, d.board, d.player, d.reviewMove),
+                        describePlayed(d),
                         Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
@@ -1082,6 +1086,7 @@ private fun DecisionAnalysis(st: ReviewState, vm: ReviewViewModel, d: DecisionRe
         val notes = buildList {
             if (d.hinted) add("hint used, not counted")
             if (d.auto) add("played by autofinish, not counted")
+            if (d.illegal != null) add("illegal play, as the match file has it: not counted")
             val quick = d.player == Player.CPU && (d.checker?.plies ?: d.cubeEval?.plies) == com.boldblot.backgammonplyground.core.MatchController.LIGHT_PLIES
             if (quick && !d.counted) add("quick 1-ply analysis, not in the computer's PR (its analysis is off)")
             else if (d.error != null && !d.counted && !d.hinted) add("obvious decision, not counted in PR")

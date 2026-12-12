@@ -1,5 +1,7 @@
 package com.boldblot.backgammonplyground.core
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 enum class Phase {
@@ -63,6 +65,10 @@ data class DecisionRecord(
     val pending: Boolean = false,
     /** Checker plays: the luck of the roll played (the roller's, normalized equity), when the game measured it (0.9.21). */
     val luck: Float? = null,
+    /** A play that breaks the rules, as an imported match file has it: then [move] is null, and it is not scored. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val illegal: IllegalPlay? = null,
 ) {
     /** The error PR and the mistake lists use: the first try's when the decision was tried again. */
     val scoredError: Float? get() = firstTry?.error ?: error
@@ -84,6 +90,10 @@ data class DecisionRecord(
     /** Plays tried and taken back ("Try again"): the first try and those after it, before the last. */
     val triedIndices: Set<Int> get() = firstTry?.let { t -> (listOf(t.move) + t.tried).mapNotNull(::candidateIndex).toSet() } ?: emptySet()
 }
+
+/** A checker play that is not legal for its dice: its steps as written, and the board after them. */
+@Serializable
+data class IllegalPlay(val steps: List<LooseStep>, val after: Board)
 
 /** The first try at a decision that was then tried again ([DecisionRecord.firstTry]). */
 @Serializable
@@ -206,9 +216,11 @@ data class GameState(
         return copy(phase = Phase.OVER, result = GameResult(turn, WinType.SINGLE, cube.value, byPass = true))
     }
 
-    fun move(move: Move, rules: MatchRules): GameState {
+    fun move(move: Move, rules: MatchRules): GameState = moveTo(board.applyMove(turn, move), rules)
+
+    /** The turn finished with [newBoard] as the board after it (also an illegal play's, see [IllegalPlay]). */
+    fun moveTo(newBoard: Board, rules: MatchRules): GameState {
         require(phase == Phase.MOVING)
-        val newBoard = board.applyMove(turn, move)
         if (newBoard.off(turn) == CHECKERS_PER_SIDE) {
             return copy(
                 board = newBoard, phase = Phase.OVER, dice = null, openingMove = false,

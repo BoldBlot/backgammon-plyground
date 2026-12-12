@@ -97,6 +97,27 @@ class Board private constructor(private val cells: IntArray) {
         return Board(c)
     }
 
+    /**
+     * Applies a step as a match file has it, legal or not (an illegal play on import): all the opponent's checkers
+     * on the landing point go to the bar, as XG does it; bearing off hits nothing. [player] must have a checker
+     * on the point it leaves.
+     */
+    fun applyLooseStep(player: Int, step: LooseStep): Board {
+        val c = cells.copyOf()
+        val base = player * 25
+        val oppBase = Player.other(player) * 25
+        require(step.from in 0..BAR && step.to in OFF until BAR) { "bad step ${step.from} -> ${step.to}" }
+        require(c[base + step.from] > 0) { "no checker on ${step.from} for player $player" }
+        c[base + step.from]--
+        if (step.to != OFF) {
+            val oppIndex = 23 - step.to
+            c[oppBase + BAR] += c[oppBase + oppIndex]
+            c[oppBase + oppIndex] = 0
+            c[base + step.to]++
+        }
+        return Board(c)
+    }
+
     fun applyMove(player: Int, move: Move): Board {
         var b = this
         for (s in move.steps) b = b.applyStep(player, s)

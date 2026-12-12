@@ -1,6 +1,7 @@
 package com.boldblot.backgammonplyground.data
 
 import androidx.room.withTransaction
+import com.boldblot.backgammonplyground.core.LuckFill
 import com.boldblot.backgammonplyground.core.AutoLabel
 import com.boldblot.backgammonplyground.core.Blunders
 import com.boldblot.backgammonplyground.core.CpuLevel
@@ -287,6 +288,8 @@ class Repository(private val db: AppDatabase) {
      * match is over (statistics and PR history read both).
      */
     suspend fun saveReanalyzedGame(e: GameEntity, g: GameState, matchLength: Int): GameEntity {
+        @Suppress("NAME_SHADOWING")
+        val g = if (LuckFill.missing(g)) savedGame(e.matchId, e.number)?.let { LuckFill.keep(g, it.second) } ?: g else g
         val updated = e.copy(record = AppJson.encodeToString(g), summary = AppJson.encodeToString(Summaries.of(g, matchLength)))
         dao.updateGame(updated)
         val m = dao.match(e.matchId) ?: return updated
@@ -300,6 +303,25 @@ class Repository(private val db: AppDatabase) {
             )
         }
         return updated
+    }
+
+    /** Games with rolls still without their luck (see [LuckFill]), oldest first; not those whose record was cleared. */
+    suspend fun gamesMissingLuck(): List<GameKey> = dao.gamesWithoutLuckAdjusted().filter { k ->
+        savedGame(k.matchId, k.number)?.let { LuckFill.missing(it.second) } == true
+    }
+
+    /**
+     * Stores the luck [filled] has on game [key] as it is stored now (analysis may have gone on meanwhile), with the
+     * summary and match totals. [quiet]: not a newer version for sync (older games: another device works out its own).
+     */
+    suspend fun saveLuck(key: GameKey, filled: GameState, matchLength: Int, quiet: Boolean) = db.withTransaction {
+        val (e, stored) = savedGame(key.matchId, key.number) ?: return@withTransaction
+        if (quiet) db.sync().setQuiet(true)
+        try {
+            saveReanalyzedGame(e, LuckFill.keep(stored, filled), matchLength)
+        } finally {
+            if (quiet) db.sync().setQuiet(false)
+        }
     }
 
     /**

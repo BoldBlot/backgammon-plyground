@@ -137,7 +137,10 @@ fun EmptyPlayedBestBar() = PlayedBestBar("", null, Severity.NONE, "", null, Modi
  */
 fun reviewBoard(d: DecisionRecord, view: ReviewView, candidate: Int?): Pair<Board, Boolean> {
     if (!view.after) return d.board to false
-    val move = candidate?.let { d.checker?.candidates?.getOrNull(it)?.move } ?: d.reviewMove ?: return d.board to false
+    val chosen = candidate?.let { d.checker?.candidates?.getOrNull(it)?.move }
+    // An illegal play's board is on the record: applyMove only makes legal steps.
+    if (chosen == null) d.illegal?.let { return it.after to true }
+    val move = chosen ?: d.reviewMove ?: return d.board to false
     return d.board.applyMove(d.player, move) to true
 }
 

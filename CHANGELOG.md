@@ -3,6 +3,15 @@
 ## Known issues
 
 - A .mat file cannot record an automatic double: a game that had one exports with the cube starting at 1.
+- A Snowie file that writes an illegal play as "Illegal play (…)" still does not import.
+
+## 0.10.12 — 2026-12-12 (build 134, internal test)
+
+- **Imported matches get their dice luck**: it is worked out in the background, so they show Luck and the
+  luck-adjusted result like games played here. Matches imported before get theirs too.
+- A match file with an **illegal play** now imports: the play is kept as written, marked as illegal, and not counted
+  in PR or errors. Before, a .mat file failed and an .xg file lost that game.
+- Importing: the players' names now come from the score line, as some files have the name tags the wrong way round.
 
 ## 0.10.11 — 2026-12-12 (build 133, internal test)
 

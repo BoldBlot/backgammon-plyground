@@ -377,15 +377,25 @@ object XgImport {
         if (legal.isEmpty()) {
             return d.copy(
                 checker = CheckerAnalysis(emptyList(), -1, 0f, 0f, 0f, legalMoves = 0, plies = depthCode(level), engine = ENGINE, level = levelName(level)),
-                error = 0f, counted = false, pending = false,
+                error = if (d.illegal == null) 0f else null, counted = false, pending = false,
             )
         }
         if (m.plays.isEmpty()) return null
         val byBoard = legal.associateBy { d.board.applyMove(d.player, it) }
-        val all = m.plays.map { p ->
-            val move = byBoard[board(p.after, d.player)] ?: return null
+        val all = m.plays.mapNotNull { p ->
+            // XG lists an illegal play among its candidates: that one is left out. Any other mismatch is not this turn.
+            val move = byBoard[board(p.after, d.player)] ?: if (d.illegal != null) return@mapNotNull null else return null
             if (!p.eval[6].isFinite()) return null
             Candidate(move, p.eval[6], probs(p.eval), depthCode(p.level))
+        }
+        if (d.illegal != null) {
+            // Not scored: XG's plays are listed, none of them as the one made.
+            if (all.isEmpty()) return null
+            val listed = CheckerAnalysis(
+                candidates = all.take(MatchController.MAX_CANDIDATES), playedIndex = -1, playedEquity = all[0].equity, bestEquity = all[0].equity,
+                worstEquity = all.minOf { it.equity }, legalMoves = legal.size, plies = depthCode(level), engine = ENGINE, level = levelName(level),
+            )
+            return d.copy(checker = listed, error = null, counted = false, pending = false)
         }
         val target = d.board.applyMove(d.player, d.move ?: Move.NONE)
         val played = all.indexOfFirst { d.board.applyMove(d.player, it.move) == target }
