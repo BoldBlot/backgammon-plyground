@@ -256,6 +256,8 @@ fun GroupedBarChart(
                 series.forEachIndexed { si, (_, vals) ->
                     val v = vals[gi]
                     val x = left + gi * gw + gw * 0.15f + si * (barW + gap)
+                    // Nothing for zero: the rounded top would still show below the baseline.
+                    if (v <= 0.0) return@forEachIndexed
                     val yTop = y(v)
                     val r = 4.dp.toPx().coerceAtMost(barW / 2)
                     // rounded top, square base anchored on the baseline

@@ -156,8 +156,25 @@ object Opponent {
     /** The opponent of a match imported from a file: their name. */
     fun imported(name: String): String = IMPORTED + name
 
-    /** The name of an imported match's opponent, or null for a computer opponent. */
-    fun importedName(key: String): String? = key.takeIf { it.startsWith(IMPORTED) }?.removePrefix(IMPORTED)
+    private const val WATCHED = "WATCHED|"
+
+    /**
+     * A match imported from a file in which the user is neither player: both names. The first one is stored in the
+     * user's place (bottom of the board), but none of its decisions count as the user's own.
+     */
+    fun watched(first: String, second: String): String = WATCHED + first.replace('|', '/') + "|" + second.replace('|', '/')
+    fun isWatched(key: String): Boolean = key.startsWith(WATCHED)
+
+    /** The two players of a watched match, the one in the user's place first; null for any other match. */
+    fun watchedNames(key: String): Pair<String, String>? =
+        if (!isWatched(key)) null else key.removePrefix(WATCHED).let { it.substringBefore('|') to it.substringAfter('|') }
+
+    /** The name of an imported match's opponent ("a vs b" for a watched match), or null for a computer opponent. */
+    fun importedName(key: String): String? =
+        watchedNames(key)?.let { (a, b) -> "$a vs $b" } ?: key.takeIf { it.startsWith(IMPORTED) }?.removePrefix(IMPORTED)
+
+    /** "vs <opponent>" as lists put it; a watched match is just its two players. */
+    fun versus(key: String): String = if (isWatched(key)) name(key) else "vs " + name(key)
 
     fun key(level: CpuLevel, rate: MistakeRate?, engine: EngineKind = EngineKind.PURETD): String =
         (if (engine == EngineKind.PURETD) "" else "${engine.name}@") + levelKey(level, rate)

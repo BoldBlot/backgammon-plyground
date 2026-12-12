@@ -115,8 +115,23 @@ class EasyFeaturesTest {
         // Won 2 points; my luck 0.5 at cube 1, the opponent's 0.25 at cube 2: 2 - (0.5 - 0.5) = 2.
         val g = over(rolls, GameResult(Player.HUMAN, WinType.SINGLE, 2))
         assertEquals(2.0, Summaries.luckAdjusted(g, 0)!!, 1e-6)
-        // A roll saved before the cube was kept: not known.
-        assertNull(Summaries.luckAdjusted(over(listOf(RollRecord(Player.HUMAN, Dice(3, 1), luck = 0.5f)), g.result!!), 0))
+        // A roll without luck: not known.
+        assertNull(Summaries.luckAdjusted(over(listOf(RollRecord(Player.HUMAN, Dice(3, 1))), g.result!!), 0))
+    }
+
+    @Test
+    fun luckAdjustedWithoutTheCubeInTheRolls() {
+        // Games saved before the cube was kept with the roll: it comes from the checker play made with that roll.
+        fun play(player: Int, dice: Dice, cube: CubeState) =
+            DecisionRecord(player, DecisionKind.CHECKER, Board.INITIAL, cube, listOf(0, 0), false, dice = dice, move = Move(emptyList()))
+        val result = GameResult(Player.HUMAN, WinType.SINGLE, 2)
+        val old = over(
+            listOf(RollRecord(Player.HUMAN, Dice(3, 1), luck = 0.5f, opening = true), RollRecord(Player.CPU, Dice(6, 6), luck = 0.25f), RollRecord(Player.HUMAN, Dice(5, 2), luck = 0.1f)),
+            result,
+        ).copy(decisions = listOf(play(Player.HUMAN, Dice(3, 1), CubeState()), play(Player.CPU, Dice(6, 6), CubeState(2, Player.CPU))))
+        // The last roll has no play: the cube before it.
+        assertEquals(listOf(1, 2, 2), old.rollCubes())
+        assertEquals(2.0 - (0.5 - 0.5 + 0.2), Summaries.luckAdjusted(old, 0)!!, 1e-6)
     }
 
     // ---- automatic doubles ---------------------------------------------------------------------

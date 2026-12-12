@@ -39,6 +39,18 @@ fun looksLikeMatch(text: String): Boolean =
     Regex("""^\s*\d+\s+point\s+match""", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)).containsMatchIn(text) &&
         Regex("""^\s*Game\s+\d+""", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)).containsMatchIn(text)
 
+private const val NEITHER = "Neither (I'm watching)"
+
+/** Whose mistakes an import puts in New errors; with [watched] there are no "my" mistakes. */
+@Composable
+private fun ErrorChoice(watched: Boolean, both: Boolean, onChange: (Boolean) -> Unit) {
+    Text("Add to New errors", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilterChip(selected = !both, onClick = { onChange(false) }, label = { Text(if (watched) "None" else "My mistakes") })
+        FilterChip(selected = both, onClick = { onChange(true) }, label = { Text("Both players' mistakes") })
+    }
+}
+
 /**
  * Importing a .mat file into the Match Library: which of the two players is "you", and whose
  * mistakes go to New errors. [onImport] gets the column chosen (0 = the first player) and
@@ -68,23 +80,22 @@ fun MatchImportDialog(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text("Which player are you?", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
-                match.names.forEachIndexed { i, name ->
-                    Row(Modifier.fillMaxWidth().clickable { you = i }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = you == i, onClick = { you = i })
+                (match.names.mapIndexed { i, name -> i to name } + (-1 to NEITHER)).forEach { (i, name) ->
+                    // Switching to or from Neither changes what "not both" means, so the choice starts over.
+                    fun pick() { if ((i < 0) != (you < 0)) both = false; you = i }
+                    Row(Modifier.fillMaxWidth().clickable { pick() }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = you == i, onClick = { pick() })
                         Text(name)
                     }
                 }
-                Text("Add to New errors", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = !both, onClick = { both = false }, label = { Text("My mistakes") })
-                    FilterChip(selected = both, onClick = { both = true }, label = { Text("Both players' mistakes") })
-                }
+                ErrorChoice(watched = you < 0, both = both) { both = it }
                 Text(
                     (if (analyzed) "The match comes with the analysis in the .xg file (eXtreme Gammon); decisions the file has none for " +
                         "are analyzed in the background. Analyze again replaces it, and the file's analysis can be restored. "
                     else "The match is analyzed in the background, at the depths in Settings → Analysis; its PR and mistakes fill in as it goes. ") +
-                        "It is left out of your statistics and rating (its menu can count it). " +
-                        "The opponent's mistakes are shown from their side and labelled Opponent's.",
+                        if (you < 0) "It is kept out of your statistics and rating, and nothing in it counts as yours."
+                        else "It is left out of your statistics and rating (its menu can count it). " +
+                            "The opponent's mistakes are shown from their side and labelled Opponent's.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 12.dp),
                 )
@@ -115,22 +126,20 @@ fun MatchesImportDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("${files.size} matches · $games games", style = MaterialTheme.typography.bodyMedium)
                 Text("Which player are you?", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
-                names.forEach { name ->
-                    Row(Modifier.fillMaxWidth().clickable { you = name }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = you == name, onClick = { you = name })
-                        Text(name)
+                (names + "").forEach { name ->
+                    fun pick() { if (name.isEmpty() != you.isEmpty()) both = false; you = name }
+                    Row(Modifier.fillMaxWidth().clickable { pick() }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = you == name, onClick = { pick() })
+                        Text(name.ifEmpty { NEITHER })
                     }
                 }
-                Text("Add to New errors", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = !both, onClick = { both = false }, label = { Text("My mistakes") })
-                    FilterChip(selected = both, onClick = { both = true }, label = { Text("Both players' mistakes") })
-                }
+                ErrorChoice(watched = you.isEmpty(), both = both) { both = it }
                 Text(
                     (if (xg > 0) "Matches from .xg files come with the analysis in the file (eXtreme Gammon); " +
                         "the rest, and decisions without one, are analyzed in the background. "
                     else "The matches are analyzed in the background, at the depths in Settings → Analysis. ") +
-                        "They are left out of your statistics and rating (each match's menu can count it).",
+                        if (you.isEmpty()) "They are kept out of your statistics and rating, and nothing in them counts as yours."
+                        else "They are left out of your statistics and rating (each match's menu can count it).",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 12.dp),
                 )

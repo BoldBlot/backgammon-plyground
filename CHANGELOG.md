@@ -4,6 +4,16 @@
 
 - A .mat file cannot record an automatic double: a game that had one exports with the cube starting at 1.
 
+## 0.10.11 — 2026-12-12 (build 133, internal test)
+
+- **Import** a match as **Neither** player: it is listed by both names, stays out of your statistics, and nothing in it
+  counts as yours. New errors gets both players' mistakes, or none.
+- New label: **Missed slot**.
+- Quiz statistics: answers per **day, week or month**, with a choice of how many, and those without any answers shown.
+- The **luck-adjusted result** now sits under Net luck, shows a dash when unknown, and is worked out for games played
+  before 0.10.10 too, where they kept the dice luck.
+- **Cube points** and **Race counts** are clearer buttons.
+
 ## 0.10.10 — 2026-12-12 (build 132, internal test)
 
 - New under a cube analysis: **Cube points** (double, cash, too-good and take points with a dead and a live cube, and

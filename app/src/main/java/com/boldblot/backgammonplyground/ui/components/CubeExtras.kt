@@ -2,6 +2,16 @@ package com.boldblot.backgammonplyground.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,7 +45,11 @@ import com.boldblot.backgammonplyground.core.RaceCounts
 import java.util.Locale
 
 /** The position behind a cube table, the doubler on roll: what its cube points and race counts are worked out from. */
-data class CubeSituation(val board: Board, val ctx: CubeContext) {
+data class CubeSituation(
+    val board: Board, val ctx: CubeContext,
+    /** The two players of a match the user only watched, the one in the user's place first. */
+    val names: Pair<String, String>? = null,
+) {
     companion object {
         /** The situation of [d]'s cube decision; a take or pass is seen from the doubler. */
         fun of(d: DecisionRecord, matchLength: Int, jacoby: Boolean): CubeSituation? {
@@ -56,6 +70,7 @@ data class CubeSituation(val board: Board, val ctx: CubeContext) {
 }
 
 /** The "Cube points" and (races, with [race]) "Race counts" buttons under a cube table. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CubeExtras(situation: CubeSituation, eval: CubeEval, rollerHuman: Boolean, race: Boolean) {
     var points by remember(situation, eval) { mutableStateOf<CubePoints?>(null) }
@@ -63,8 +78,8 @@ fun CubeExtras(situation: CubeSituation, eval: CubeEval, rollerHuman: Boolean, r
     val verdicts = remember(situation, race) { if (race) RaceCounts.of(situation.board, situation.ctx.onRoll) else null }
     val possible = remember(situation, eval) { eval.cubeAvailable && eval.probs.size >= 5 }
     if (!possible && verdicts == null) return
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (possible) TextButton(onClick = {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (possible) Chip("Cube points", Icons.Outlined.Info) {
             val t0 = System.currentTimeMillis()
             points = CubePoints.of(eval.probs, situation.ctx, situation.board)
             val p = points
@@ -72,21 +87,22 @@ fun CubeExtras(situation: CubeSituation, eval: CubeEval, rollerHuman: Boolean, r
                 "Cube points ${situation.xgid}: " + if (p == null) "no double possible" else
                     "dead ${p.dead}, live ${p.live} (x=${p.cubeLife}) in ${System.currentTimeMillis() - t0} ms",
             )
-        }) { Text("Cube points") }
-        if (verdicts != null) TextButton(onClick = {
+        }
+        if (verdicts != null) Chip("Race counts", Icons.AutoMirrored.Outlined.List) {
             races = true
             AppLog.i("Race counts ${situation.xgid}: $verdicts")
-        }) { Text("Race counts") }
+        }
     }
-    val who = if (rollerHuman) "you" else "the opponent"
-    val other = if (rollerHuman) "the opponent" else "you"
+    val names = situation.names
+    val who = names?.let { if (rollerHuman) it.first else it.second } ?: if (rollerHuman) "you" else "the opponent"
+    val other = names?.let { if (rollerHuman) it.second else it.first } ?: if (rollerHuman) "the opponent" else "you"
     points?.let { p ->
         AlertDialog(
             onDismissRequest = { points = null },
             title = { Text("Cube points") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("${if (rollerHuman) "Your" else "The opponent's"} winning chance (on roll) is now ${percent(eval.probs[0].toDouble())}.", style = MaterialTheme.typography.bodySmall)
+                    Text("${names?.let { "$who's" } ?: if (rollerHuman) "Your" else "The opponent's"} winning chance (on roll) is now ${percent(eval.probs[0].toDouble())}.", style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(6.dp))
                     TableRow("", "Dead cube", "Live cube", bold = true)
                     TableRow("Double from", percent(p.dead.double), percent(p.live.double))
@@ -133,6 +149,11 @@ fun CubeExtras(situation: CubeSituation, eval: CubeEval, rollerHuman: Boolean, r
             confirmButton = { TextButton(onClick = { races = false }) { Text("OK") } },
         )
     }
+}
+
+@Composable
+private fun Chip(label: String, icon: ImageVector, onClick: () -> Unit) {
+    AssistChip(onClick = onClick, label = { Text(label) }, leadingIcon = { Icon(icon, null, Modifier.size(AssistChipDefaults.IconSize)) })
 }
 
 private fun yes(b: Boolean) = if (b) "Yes" else "No"

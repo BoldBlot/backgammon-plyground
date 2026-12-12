@@ -87,6 +87,18 @@ class LabelsTest {
         )
 
     @Test
+    fun missedSlot() {
+        // The slot puts a lone checker on the empty 5-point; the quiet play does not.
+        val slot = Move(listOf(Step(5, 4)))
+        val stack = Move(listOf(Step(10, 8)))
+        val board = Board.fromSides(IntArray(25).also { it[10] = 5; it[8] = 5; it[5] = 5 }, IntArray(25).also { it[23] = 15 })
+        val l = Labels.of(checkerRec(board, stack, slot to 0.30f, stack to 0.10f, error = 0.20f), 0, opponent = false)
+        assertTrue(AutoLabel.MISSED_SLOT in l)
+        assertFalse(AutoLabel.MISSED_HIT in l)
+        assertFalse(AutoLabel.MISSED_SLOT in Labels.of(checkerRec(board, slot, slot to 0.30f, stack to 0.10f, error = 0.0f), 0, opponent = false))
+    }
+
+    @Test
     fun missedHitWhenNoQuietPlayIsAcceptable() {
         val l = Labels.of(checkerRec(hitBoard, quiet, hit to 0.30f, quiet to 0.10f, quiet2 to 0.12f, error = 0.20f), 0, opponent = false)
         assertTrue(AutoLabel.MISSED_HIT in l)

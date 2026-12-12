@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.boldblot.backgammonplyground.BuildConfig
 import com.boldblot.backgammonplyground.PlyGroundApp
+import com.boldblot.backgammonplyground.core.Opponent
 import com.boldblot.backgammonplyground.core.AnalysisSettings
 import com.boldblot.backgammonplyground.core.WinningChances
 import com.boldblot.backgammonplyground.core.BAR
@@ -1503,7 +1504,7 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
             analyzedNow[p.gameNumber to p.index] = done
             _state.value.match?.takeIf { it.id == p.matchId }?.let { repo.saveCurrent(withAnalyzed(it)) }
         }
-        if (done.player == Player.HUMAN || p.blundersBoth) {
+        if (p.blundersBoth || (done.player == Player.HUMAN && !Opponent.isWatched(p.opponentKey))) {
             repo.saveIfBlunder(
                 done, p.matchId, p.gameNumber, p.index, p.matchLength, p.opponentKey, Severity.ERROR,
                 opponent = done.player != Player.HUMAN, minError = s.newErrorsMin,

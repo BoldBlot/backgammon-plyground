@@ -752,12 +752,16 @@ fun HistoryScreen(
             }
         }
     }
-    /** Replays and stores [f] with [you] as the player; the games' keys go to the background analysis. */
+    /** Replays and stores [f] with [you] as the player (-1: neither); the games' keys go to the background analysis. */
     suspend fun importFile(f: MatchFileRead, you: Int, both: Boolean): MatImport.ImportedMatch {
+        // Neither: the first player takes the user's place on the board.
+        val watched = you < 0
+        val side = if (watched) 0 else you
         val im = withContext(Dispatchers.Default) {
-            MatImport.replay(f.match, you, skipBad = f.xg != null).let { im -> if (f.xg != null) XgImport.withAnalysis(im, f.xg, you) else im }
+            MatImport.replay(f.match, side, skipBad = f.xg != null).let { im -> if (f.xg != null) XgImport.withAnalysis(im, f.xg, side) else im }
         }
-        onImported(app.repository.importMatch(im, both, withAnalysis = f.xg != null, minError = settings?.newErrorsMin ?: 0f))
+        if (watched) AppLog.i("Import: neither player (watched) ${im.names[0]} vs ${im.names[1]}, both players' mistakes: $both")
+        onImported(app.repository.importMatch(im, both, withAnalysis = f.xg != null, minError = settings?.newErrorsMin ?: 0f, watched = watched))
         return im
     }
     if (importError == null) queue.firstOrNull()?.let { f ->
@@ -988,11 +992,12 @@ private fun HistoryRow(
     progress: com.boldblot.backgammonplyground.ui.game.AnalysisProgress? = null,
 ) {
     val perf = m.humanPerformance?.let { runCatching { AppJson.decodeFromString<PerformanceTotals>(it) }.getOrNull() }
-    val level = Opponent.name(m.cpuLevel)
+    val watched = Opponent.watchedNames(m.cpuLevel)
     val result = when {
         m.status == MatchStatus.IN_PROGRESS -> "in progress"
         m.status == MatchStatus.ABANDONED -> "abandoned"
         m.length == 0 -> "session ${if (m.humanScore >= m.cpuScore) "+" else ""}${m.humanScore - m.cpuScore}"
+        watched != null && m.winner != null -> (if (m.winner == 0) watched.first else watched.second) + " won"
         m.winner == 0 -> "won"
         // Lost before the opponent reached the match length: the match was resigned.
         m.winner == 1 && !m.imported && m.cpuScore < m.length -> "resigned"
@@ -1003,7 +1008,7 @@ private fun HistoryRow(
             if (selection != null) Checkbox(checked = selection, onCheckedChange = { onClick() })
             Column(Modifier.weight(1f)) {
                 Text(
-                    (if (m.favourite) "★ " else "") + "${if (m.length == 0) "Unlimited" else "${m.length}-pt match"} vs $level · $result",
+                    (if (m.favourite) "★ " else "") + "${if (m.length == 0) "Unlimited" else "${m.length}-pt match"} ${Opponent.versus(m.cpuLevel)} · $result",
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(
@@ -1041,7 +1046,8 @@ private fun HistoryRow(
                         text = { Text("Quiz this match") }, leadingIcon = { Icon(Icons.Default.School, null) },
                         onClick = { menu = false; onQuiz() },
                     )
-                    DropdownMenuItem(
+                    // A match between two others never counts in the user's statistics.
+                    if (watched == null) DropdownMenuItem(
                         text = { Text(if (m.inStats) "Exclude from statistics" else "Count in statistics") },
                         onClick = { menu = false; onToggleStats() },
                     )

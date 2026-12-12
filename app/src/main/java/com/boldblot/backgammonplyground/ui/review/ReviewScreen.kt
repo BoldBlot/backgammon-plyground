@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.boldblot.backgammonplyground.PlyGroundApp
+import com.boldblot.backgammonplyground.core.Opponent
 import com.boldblot.backgammonplyground.core.StudyPosition
 import com.boldblot.backgammonplyground.ui.positions.SaveToPositionsDialog
 import com.boldblot.backgammonplyground.core.Board
@@ -186,7 +187,7 @@ data class ReviewState(
                 ReviewFilter.ALL, null -> all
                 ReviewFilter.MINE -> all.filter { it.value.player == Player.HUMAN }
                 ReviewFilter.MISTAKES -> all.filter {
-                    it.value.player == Player.HUMAN && severityOf(it.value).atLeast(Severity.ERROR)
+                    (watched != null || it.value.player == Player.HUMAN) && severityOf(it.value).atLeast(Severity.ERROR)
                 }
             }
         }
@@ -199,11 +200,14 @@ data class ReviewState(
     /** Whether the decision shown is marked (only while the match's marks count). */
     val currentMarked: Boolean get() = hasMarks && decisions.getOrNull(position)?.index?.let { it in game?.marked.orEmpty() } == true
 
+    /** The user is neither player of this match ([Opponent.watched]): no decision is "mine". */
+    val watched: Pair<String, String>? get() = match?.let { Opponent.watchedNames(it.cpuLevel) }
+
     /** A decision tried again is graded by its first try. */
     fun severityOf(d: DecisionRecord): Severity = XgRules.severity((d.scoredError ?: 0f) * factor)
 
     private fun isMistake(d: DecisionRecord): Boolean {
-        val who = when (settings.reviewStopPlayer) {
+        val who = watched != null || when (settings.reviewStopPlayer) {
             ReviewStopPlayer.YOU -> d.player == Player.HUMAN
             ReviewStopPlayer.COMPUTER -> d.player == Player.CPU
             ReviewStopPlayer.BOTH -> true
@@ -675,7 +679,9 @@ private fun Header(st: ReviewState, vm: ReviewViewModel, onBack: () -> Unit, cap
             leadingIcon = { Icon(Icons.Default.BarChart, null, Modifier.size(18.dp)) },
         )
         ReviewFilter.entries.forEach { f ->
-            FilterChip(selected = st.filter == f, onClick = { vm.setFilter(f) }, label = { Text(f.label) })
+            if (st.watched != null && f == ReviewFilter.MINE) return@forEach
+            val label = if (st.watched != null && f == ReviewFilter.MISTAKES) "Mistakes" else f.label
+            FilterChip(selected = st.filter == f, onClick = { vm.setFilter(f) }, label = { Text(label) })
         }
     }
     ScrollHint(chipsScroll)
@@ -919,7 +925,7 @@ private fun ReviewTools(st: ReviewState, vm: ReviewViewModel, modifier: Modifier
     var saving by remember { mutableStateOf(false) }
     val study = remember(d, st.match) { st.match?.let { m -> StudyPosition.of(d, m.length, m.jacoby) } }
     if (saving && study != null) {
-        val labels = com.boldblot.backgammonplyground.core.Labels.of(d, st.match?.length ?: 0, opponent = d.player != Player.HUMAN).mapTo(HashSet()) { it.name }
+        val labels = com.boldblot.backgammonplyground.core.Labels.of(d, st.match?.length ?: 0, opponent = (d.player != Player.HUMAN).takeIf { st.watched == null }).mapTo(HashSet()) { it.name }
         // A marked position keeps the mark as a label.
         if (st.currentMarked) labels += com.boldblot.backgammonplyground.core.AutoLabel.MARKED.name
         SaveToPositionsDialog(vm.app, study, "Game review", labels, com.boldblot.backgammonplyground.core.MyAnswer.played(d)) { saving = false }
@@ -1103,7 +1109,7 @@ private fun DecisionAnalysis(st: ReviewState, vm: ReviewViewModel, d: DecisionRe
             when {
                 tc.busy -> Text("Analyzing the cube decision…", style = MaterialTheme.typography.bodyMedium)
                 tc.eval == null -> Text("The cube decision could not be analyzed.")
-                !tc.eval.cubeAvailable -> Text("No cube decision: the cube wasn't available to ${if (d.player == Player.HUMAN) "you" else "the computer"}.")
+                !tc.eval.cubeAvailable -> Text("No cube decision: the cube wasn't available to ${st.watched?.let { w -> if (d.player == Player.HUMAN) w.first else w.second } ?: if (d.player == Player.HUMAN) "you" else "the computer"}.")
                 else -> {
                     val sev = tc.record?.scoredError?.let { st.severityOf(tc.record) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1115,7 +1121,7 @@ private fun DecisionAnalysis(st: ReviewState, vm: ReviewViewModel, d: DecisionRe
                         if (e != null && sev != null && sev != Severity.NONE) ErrorPill(errText(-e), sev, style = MaterialTheme.typography.bodySmall, mono = true)
                     }
                     CubeTable(tc.eval, tc.record?.kind, st.factor, d.beavers || tc.record?.beavers == true, colors = colors, rollerHuman = d.player == Player.HUMAN,
-                        situation = st.match?.let { m -> CubeSituation(d.board, com.boldblot.backgammonplyground.core.CubeContext(m.length, d.score, d.crawford, m.jacoby, d.cube, d.player)) })
+                        situation = st.match?.let { m -> CubeSituation(d.board, com.boldblot.backgammonplyground.core.CubeContext(m.length, d.score, d.crawford, m.jacoby, d.cube, d.player), st.watched) })
                 }
             }
             return@Column
@@ -1124,6 +1130,7 @@ private fun DecisionAnalysis(st: ReviewState, vm: ReviewViewModel, d: DecisionRe
             d.checker != null && d.checker.candidates.isNotEmpty() -> CandidateList(
                 board = d.board, player = d.player, analysis = d.checker, factor = st.factor,
                 highlightIndex = d.reviewIndex, maxRows = 8, selectedIndex = st.candidate, detailed = true,
+                playedLabel = if (st.watched != null) "played" else "you",
                 triedIndices = d.triedIndices, finalIndex = d.checker.playedIndex.takeIf { d.firstTry != null },
                 moverColor = if (d.player == Player.HUMAN) colors.human else colors.cpu,
                 moverRim = if (d.player == Player.HUMAN) colors.humanRim else colors.cpuRim,
@@ -1133,7 +1140,7 @@ private fun DecisionAnalysis(st: ReviewState, vm: ReviewViewModel, d: DecisionRe
                 onDeepen = { i, _ -> vm.deepenCandidate(i) },
             )
             d.cubeEval != null -> CubeTable(d.cubeEval, d.kind, st.factor, d.beavers, colors = colors, rollerHuman = (d.player == Player.HUMAN) != d.kind.isResponse,
-                situation = st.match?.let { CubeSituation.of(d, it.length, it.jacoby) })
+                situation = st.match?.let { CubeSituation.of(d, it.length, it.jacoby)?.copy(names = st.watched) })
             d.kind == DecisionKind.CHECKER && d.checker != null -> Text("No legal move.")
             d.auto -> Text("Not analyzed (played by autofinish).")
             d.pending -> Text("Not analyzed yet: waiting for the background analysis. Analyze again does it now.")
@@ -1159,9 +1166,9 @@ private fun GameSummary(st: ReviewState, modifier: Modifier = Modifier) {
             r.resigned -> "${r.type.name.lowercase().replace("single", "single game")} resigned"
             else -> r.type.name.lowercase().replace("single", "single game")
         }
-        Labelled("Result", "${if (r.winner == Player.HUMAN) "You" else "Computer"} +${r.points} ($how)")
-        PerfRows("You", s.performance[0])
-        PerfRows("Computer", s.performance[1])
+        Labelled("Result", "${st.watched?.let { if (r.winner == Player.HUMAN) it.first else it.second } ?: if (r.winner == Player.HUMAN) "You" else "Computer"} +${r.points} ($how)")
+        PerfRows(st.watched?.first ?: "You", s.performance[0])
+        PerfRows(st.watched?.second ?: "Computer", s.performance[1])
     }
 }
 

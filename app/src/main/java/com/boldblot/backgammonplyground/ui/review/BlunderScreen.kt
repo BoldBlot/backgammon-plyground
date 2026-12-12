@@ -119,14 +119,16 @@ import java.util.Date
 private fun BlunderContext(b: SavedBlunder, colors: BoardColors, style: androidx.compose.ui.text.TextStyle, maxLines: Int = Int.MAX_VALUE, threeLines: Boolean = false) {
     val e = b.entity
     val d = b.decision
-    val level = Opponent.name(e.cpuLevel)
+    val versus = Opponent.versus(e.cpuLevel)
+    // Neither player of a watched match is "the opponent".
+    val theirs = e.opponent && !Opponent.isWatched(e.cpuLevel)
     if (threeLines) {
         // The lists: match and opponent; score and cube; date.
         val grey = MaterialTheme.colorScheme.onSurfaceVariant
         val isMatch = e.matchLength != 0
         Column {
             Text(
-                (if (e.opponent) "Opponent's · " else "") + (if (isMatch) "${e.matchLength}-pt match" else "Unlimited") + " vs $level",
+                (if (theirs) "Opponent's · " else "") + (if (isMatch) "${e.matchLength}-pt match" else "Unlimited") + " $versus",
                 style = style, color = grey, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             ScoreText(
@@ -137,14 +139,14 @@ private fun BlunderContext(b: SavedBlunder, colors: BoardColors, style: androidx
         }
         return
     }
-    val what = (if (e.opponent) "Opponent's · " else "") + if (e.matchLength == 0) "Unlimited" else "${e.matchLength}-pt match"
+    val what = (if (theirs) "Opponent's · " else "") + if (e.matchLength == 0) "Unlimited" else "${e.matchLength}-pt match"
     val match = e.matchLength != 0
     val cube = if (d.cube.value > 1) " · cube ${d.cube.value}" else ""
     val after = (if (match && d.crawford) " Crawford" else "") + "$cube · ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(e.playedAt))}"
     ScoreText(
-        "$what vs $level" + if (match) " · " else "", d.score.takeIf { match }, after, colors,
+        "$what $versus" + if (match) " · " else "", d.score.takeIf { match }, after, colors,
         style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = maxLines, matchLength = e.matchLength,
-        awayBefore = (if (e.opponent) "Opponent's · " else "") + "vs $level · ",
+        awayBefore = (if (theirs) "Opponent's · " else "") + "$versus · ",
     )
 }
 

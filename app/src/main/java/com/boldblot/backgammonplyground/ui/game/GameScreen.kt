@@ -1617,14 +1617,12 @@ private fun GameOverDialog(
                             "You", "Computer", header = true,
                         )
                         SummaryRow("Games won", report.gamesWon[0].toString(), report.gamesWon[1].toString(), strong = true)
-                        PerformanceRows(report.human, report.cpu)
-                        LuckAdjustedRow(report.luckAdjusted, money = info.matchLength == 0)
+                        PerformanceRows(report.human, report.cpu, report.luckAdjusted, money = info.matchLength == 0)
                     } else if (shown != info.gameNumber && index >= 0) {
                         SavedGameRows(saved[index].first, saved[index].second, money = info.matchLength == 0)
                     } else {
                         SummaryRow(if (report != null) "Game ${info.gameNumber}" else "This game", "You", "Computer", header = true)
-                        PerformanceRows(info.gamePerformance, info.cpuPerformance)
-                        LuckAdjustedRow(info.luckAdjusted, money = info.matchLength == 0)
+                        PerformanceRows(info.gamePerformance, info.cpuPerformance, info.luckAdjusted, money = info.matchLength == 0)
                     }
                     val before = info.match?.eloBefore
                     val after = info.match?.eloAfter
@@ -1703,7 +1701,7 @@ private fun GameOverDialog(
 
 /** PR, rating, luck and error counts of both players. */
 @Composable
-internal fun PerformanceRows(you: PerformanceTotals, cpu: PerformanceTotals) {
+internal fun PerformanceRows(you: PerformanceTotals, cpu: PerformanceTotals, luckAdjusted: Double?, money: Boolean) {
     SummaryRow("PR", you.pr?.let { fmt(it) } ?: "–", cpu.pr?.let { fmt(it) } ?: "–", strong = true)
     SummaryRow("Rating", you.pr?.let { XgRules.ratingName(it) } ?: "–", cpu.pr?.let { XgRules.ratingName(it) } ?: "–")
     SummaryRow("Luck", eq(you.luck), eq(cpu.luck), strong = true)
@@ -1716,6 +1714,11 @@ internal fun PerformanceRows(you: PerformanceTotals, cpu: PerformanceTotals) {
         if (even) "even" else if (net > 0) eq(net) else "",
         if (even) "even" else if (net < 0) eq(-net) else "",
         strong = true,
+    )
+    // What each side won less the net luck of the dice; a dash when the game kept no luck.
+    SummaryRow(
+        if (money) "Luck-adjusted result" else "Luck-adjusted (MWC)",
+        luckAdjusted?.let { luckAdjustedText(it, money) } ?: "–", luckAdjusted?.let { luckAdjustedText(-it, money) } ?: "–", strong = true,
     )
     SummaryRow("Checker errors / blunders", "${you.checkerErrors} / ${you.checkerBlunders}", "${cpu.checkerErrors} / ${cpu.checkerBlunders}")
     SummaryRow(
@@ -1731,13 +1734,6 @@ internal fun luckAdjustedText(v: Double, money: Boolean): String {
     val s = String.format(java.util.Locale.US, if (money) "%.2f" else "%.1f", kotlin.math.abs(n))
     val sign = if (s.all { it == '0' || it == '.' }) "" else if (n > 0) "+" else "−"
     return sign + s + if (money) " pts" else "%"
-}
-
-/** What each side won less the net luck of the dice; nothing when not known. */
-@Composable
-internal fun LuckAdjustedRow(value: Double?, money: Boolean) {
-    if (value == null) return
-    SummaryRow(if (money) "Luck-adjusted result" else "Luck-adjusted (MWC)", luckAdjustedText(value, money), luckAdjustedText(-value, money), strong = true)
 }
 
 /** A row of the game summary: label, the human's value, the computer's value. */

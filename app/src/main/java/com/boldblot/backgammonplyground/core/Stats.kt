@@ -74,10 +74,11 @@ object Summaries {
      */
     fun luckAdjusted(game: GameState, matchLength: Int): Double? {
         val result = game.result ?: return null
-        if (game.rolls.any { it.luck == null || it.cube <= 0 }) return null
+        if (game.rolls.any { it.luck == null }) return null
+        val cubes = game.rollCubes()
         fun sign(player: Int) = if (player == Player.HUMAN) 1 else -1
         if (matchLength <= 0) {
-            return sign(result.winner) * result.points - game.rolls.sumOf { sign(it.player) * it.luck!!.toDouble() * it.cube }
+            return sign(result.winner) * result.points - game.rolls.withIndex().sumOf { (i, r) -> sign(r.player) * r.luck!!.toDouble() * cubes[i] }
         }
         val score = game.decisions.firstOrNull()?.score ?: return null
         val a = matchLength - score[Player.HUMAN]
@@ -87,8 +88,8 @@ object Summaries {
         val after = if (result.winner == Player.HUMAN) met.after(a, b, game.crawford, result.points, 0)
         else met.after(a, b, game.crawford, 0, result.points)
         // Luck is in equity at the cube of the moment (-1..1 = losing to winning that many points).
-        val luck = game.rolls.sumOf {
-            sign(it.player) * it.luck!!.toDouble() * (met.after(a, b, game.crawford, it.cube, 0) - met.after(a, b, game.crawford, 0, it.cube)) / 2
+        val luck = game.rolls.withIndex().sumOf { (i, r) ->
+            sign(r.player) * r.luck!!.toDouble() * (met.after(a, b, game.crawford, cubes[i], 0) - met.after(a, b, game.crawford, 0, cubes[i])) / 2
         }
         return after - before - luck
     }

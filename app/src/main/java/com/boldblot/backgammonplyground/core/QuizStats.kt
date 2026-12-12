@@ -46,6 +46,13 @@ data class QuizStatsReport(
     val labels: List<QuizLabelStat> = emptyList(),
 )
 
+/** What one bar of the answers chart covers; [counts] are the numbers of them offered, [usual] the first choice. */
+enum class QuizBucket(val label: String, val counts: List<Int>, val usual: Int) {
+    DAY("Day", listOf(7, 14, 31), 14),
+    WEEK("Week", listOf(4, 8, 13), 8),
+    MONTH("Month", listOf(6, 12, 24), 12),
+}
+
 /** The quiz page's numbers from the kept answers. */
 object QuizStats {
     const val MIN_FOLDER = 3
@@ -120,13 +127,38 @@ object QuizStats {
             .map { (label, v) -> QuizLabelStat(label, tally(v), inLibrary[label] ?: 0) }
             .filter { it.tally.answered >= MIN_FOLDER }
             .sortedWith(compareBy<QuizLabelStat> { it.tally.rate ?: 1.0 }.thenByDescending { it.tally.answered })
-        val (streak, best) = streaks(all.map { dayOf(it.at, zone) }.toSortedSet(), LocalDate.ofInstant(java.time.Instant.ofEpochMilli(now), zone).toEpochDay())
+        val (streak, best) = streaks(all.map { dayOf(it.at, zone) }.toSortedSet(), dayOf(now, zone))
         return QuizStatsReport(
             total = tally(a), checker = tally(a.filter { !it.cube }), cube = tally(a.filter { it.cube }),
             match = tally(a.filter { it.match }), money = tally(a.filter { !it.match }),
             averageError = a.takeIf { it.isNotEmpty() }?.map { it.error.toDouble() }?.average(),
             days = days, streak = streak, bestStreak = best, folders = folderStats, missed = missed, labels = labelStats,
         )
+    }
+
+    /**
+     * The answers in each of the last [count] days, weeks or months, this one included and those without any too,
+     * oldest first, each with its first day.
+     */
+    fun buckets(
+        all: List<QuizAnswer>, unit: QuizBucket, count: Int, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(),
+        weekStart: java.time.DayOfWeek = java.time.temporal.WeekFields.of(java.util.Locale.getDefault()).firstDayOfWeek,
+    ): List<Pair<LocalDate, Int>> {
+        fun first(day: LocalDate): LocalDate = when (unit) {
+            QuizBucket.DAY -> day
+            QuizBucket.WEEK -> day.with(java.time.temporal.TemporalAdjusters.previousOrSame(weekStart))
+            QuizBucket.MONTH -> day.withDayOfMonth(1)
+        }
+        val counts = all.groupingBy { first(LocalDate.ofEpochDay(dayOf(it.at, zone))) }.eachCount()
+        val last = first(LocalDate.ofEpochDay(dayOf(now, zone)))
+        return (count - 1 downTo 0).map { back ->
+            val day = when (unit) {
+                QuizBucket.DAY -> last.minusDays(back.toLong())
+                QuizBucket.WEEK -> last.minusWeeks(back.toLong())
+                QuizBucket.MONTH -> last.minusMonths(back.toLong())
+            }
+            day to (counts[day] ?: 0)
+        }
     }
 
     /** The current run of days with a quiz ending [today] (or yesterday), and the longest run. */

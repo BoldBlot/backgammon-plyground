@@ -66,6 +66,17 @@ class PlyGroundApp : Application() {
                 settings.update { it.copy(folders074 = true, errorsMode = if (collecting) ErrorsMode.AUTOMATIC else it.errorsMode) }
             }
         }
+        // Games stored before 0.10.10 get their luck-adjusted result, once.
+        appScope.launch {
+            if (settings.settings.first().luckBackfilled) return@launch
+            val t0 = System.currentTimeMillis()
+            runCatching { repository.backfillLuckAdjusted() }
+                .onSuccess { n ->
+                    settings.update { it.copy(luckBackfilled = true) }
+                    AppLog.i("Luck-adjusted result worked out for $n older games in ${System.currentTimeMillis() - t0} ms")
+                }
+                .onFailure { AppLog.error("Luck-adjusted backfill failed", it) }
+        }
         // The searches changed since the saved analyses were made ([SEARCH_VERSION] raised): mark them all obsolete, once.
         // A first start only records the version.
         appScope.launch {

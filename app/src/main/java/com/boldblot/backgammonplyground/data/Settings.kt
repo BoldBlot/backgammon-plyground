@@ -1,5 +1,6 @@
 package com.boldblot.backgammonplyground.data
 
+import com.boldblot.backgammonplyground.core.QuizBucket
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -490,6 +491,11 @@ data class Settings(
     val builtInFolders: Boolean = false,
     /** The 0.7.4 folder changes were made ([com.boldblot.backgammonplyground.data.Positions.migrateFolders074]). */
     val folders074: Boolean = false,
+    /** The games stored before 0.10.10 were given their luck-adjusted result ([Repository.backfillLuckAdjusted]). */
+    val luckBackfilled: Boolean = false,
+    /** Quiz statistics, the answers chart: per day, week or month, and how many of them. */
+    val quizAnswersUnit: QuizBucket = QuizBucket.DAY,
+    val quizAnswersCount: Int = QuizBucket.DAY.usual,
 ) {
     /** The label keys in use: the automatic ones not turned off, then the player's own. */
     val labelKeys: List<String>
@@ -833,6 +839,9 @@ class SettingsStore(private val context: Context) {
         val learnedSort = stringPreferencesKey("learned_sort")
         val builtInFolders = booleanPreferencesKey("built_in_folders")
         val folders074 = booleanPreferencesKey("folders_074")
+        val luckBackfilled = booleanPreferencesKey("luck_backfilled")
+        val quizAnswersUnit = stringPreferencesKey("quiz_answers_unit")
+        val quizAnswersCount = intPreferencesKey("quiz_answers_count")
     }
 
     private fun lines(text: String?): List<String> = text?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()
@@ -1009,6 +1018,9 @@ class SettingsStore(private val context: Context) {
             learnedSort = p.enum(Keys.learnedSort, d.learnedSort),
             builtInFolders = p[Keys.builtInFolders] ?: d.builtInFolders,
             folders074 = p[Keys.folders074] ?: d.folders074,
+            luckBackfilled = p[Keys.luckBackfilled] ?: d.luckBackfilled,
+            quizAnswersUnit = p.enum(Keys.quizAnswersUnit, d.quizAnswersUnit),
+            quizAnswersCount = p[Keys.quizAnswersCount] ?: d.quizAnswersCount,
         )
     }
 
@@ -1185,6 +1197,9 @@ class SettingsStore(private val context: Context) {
             p[Keys.learnedSort] = s.learnedSort.name
             p[Keys.builtInFolders] = s.builtInFolders
             p[Keys.folders074] = s.folders074
+            p[Keys.luckBackfilled] = s.luckBackfilled
+            p[Keys.quizAnswersUnit] = s.quizAnswersUnit.name
+            p[Keys.quizAnswersCount] = s.quizAnswersCount
         }
     }
 }

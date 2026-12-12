@@ -87,9 +87,11 @@ fun SavedSummaryDialog(
                     Text("No finished games yet.")
                     return@Column
                 }
+                val names = Opponent.watchedNames(m.cpuLevel)
                 Text(
-                    "vs ${Opponent.name(m.cpuLevel)} · " +
-                        (if (m.length == 0) "session" else "score") + ": you ${m.humanScore}, computer ${m.cpuScore} · ${m.games} game" +
+                    Opponent.versus(m.cpuLevel) + " · " + (if (m.length == 0) "session" else "score") +
+                        (if (names == null) ": you ${m.humanScore}, computer ${m.cpuScore}" else " ${m.humanScore}-${m.cpuScore}") +
+                        " · ${m.games} game" +
                         if (m.games == 1) "" else "s",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -120,10 +122,9 @@ fun SavedSummaryDialog(
                 }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 if (showMatch && r != null) {
-                    SummaryRow(if (m.length > 0) "${m.length}-point match" else "Unlimited session", "You", "Computer", header = true)
+                    SummaryRow(if (m.length > 0) "${m.length}-point match" else "Unlimited session", names?.first ?: "You", names?.second ?: "Computer", header = true)
                     SummaryRow("Games won", r.gamesWon[0].toString(), r.gamesWon[1].toString(), strong = true)
-                    PerformanceRows(r.human, r.cpu)
-                    com.boldblot.backgammonplyground.ui.game.LuckAdjustedRow(r.luckAdjusted, money = m.length == 0)
+                    PerformanceRows(r.human, r.cpu, r.luckAdjusted, money = m.length == 0)
                     val before = r.eloBefore
                     val after = r.eloAfter
                     if (before != null && after != null) {
@@ -134,7 +135,7 @@ fun SavedSummaryDialog(
                         )
                     }
                 } else {
-                    SavedGameRows(game.first, game.second, money = m.length == 0)
+                    SavedGameRows(game.first, game.second, money = m.length == 0, names = Opponent.watchedNames(m.cpuLevel))
                 }
                 Text(
                     "Luck: each player's rolls compared with the average roll in the same position, so both " +
@@ -177,23 +178,24 @@ internal fun GameStepper(number: Int, index: Int, count: Int, onStep: (Int) -> U
 
 /** A saved game's result line and its rows (PR, rating, luck, errors). */
 @Composable
-internal fun SavedGameRows(e: GameEntity, s: GameSummary, money: Boolean) {
+internal fun SavedGameRows(e: GameEntity, s: GameSummary, money: Boolean, names: Pair<String, String>? = null) {
     Text(
-        "Game ${e.number} (${e.scoreBeforeHuman}-${e.scoreBeforeCpu}): " + resultText(s.result),
+        "Game ${e.number} (${e.scoreBeforeHuman}-${e.scoreBeforeCpu}): " + resultText(s.result, names),
         style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 4.dp),
     )
-    SummaryRow("Game ${e.number}", "You", "Computer", header = true)
-    PerformanceRows(s.performance[0], s.performance[1])
-    com.boldblot.backgammonplyground.ui.game.LuckAdjustedRow(s.luckAdjusted, money)
+    SummaryRow("Game ${e.number}", names?.first ?: "You", names?.second ?: "Computer", header = true)
+    PerformanceRows(s.performance[0], s.performance[1], s.luckAdjusted, money)
 }
 
-private fun resultText(res: GameResult): String {
+private fun resultText(res: GameResult, names: Pair<String, String>?): String {
     val kind = when (res.type) {
         WinType.SINGLE -> if (res.byPass) "by a pass" else "a single game"
         WinType.GAMMON -> "a gammon"
         WinType.BACKGAMMON -> "a backgammon"
     }
-    return "${if (res.winner == Player.HUMAN) "you win" else "computer wins"} $kind, " +
+    val who = names?.let { (if (res.winner == Player.HUMAN) it.first else it.second) + " wins" }
+        ?: if (res.winner == Player.HUMAN) "you win" else "computer wins"
+    return "$who $kind, " +
         "+${res.points} point${if (res.points > 1) "s" else ""}" + if (res.resigned) " (resigned)" else ""
 }
 

@@ -39,6 +39,7 @@ enum class AutoLabel(val title: String, val group: LabelGroup, val description: 
     MISSED_HIT("Missed hit", LabelGroup.MISSED, "A blunder that did not hit when the best play hit, and no play without a hit was acceptable."),
     MISSED_POINT("Missed point", LabelGroup.MISSED, "A blunder that did not make a point when the best play made one, and no play without a point was acceptable."),
     MISSED_RUNNING("Missed running", LabelGroup.MISSED, "A blunder that left the checkers in the opponent's home board when the best play moved one out, and no play that stays was acceptable."),
+    MISSED_SLOT("Missed slot", LabelGroup.MISSED, "A blunder that did not slot (put a lone checker on an empty point from your 2 to your bar point) when the best play slotted, and no play without a slot was acceptable."),
     LUCKY("Lucky", LabelGroup.LUCK, "The roll played was lucky for the player who rolled it (0.10 or more better than an average roll)."),
     UNLUCKY("Unlucky", LabelGroup.LUCK, "The roll played was unlucky for the player who rolled it (0.10 or more worse than an average roll)."),
     MINE("Mine", LabelGroup.WHOSE, "Your own mistake."),
@@ -187,6 +188,7 @@ object Labels {
             if (missed(analysis, played, factor) { hits(board, player, it) }) out += AutoLabel.MISSED_HIT
             if (missed(analysis, played, factor) { makesPoint(board, player, it) }) out += AutoLabel.MISSED_POINT
             if (missed(analysis, played, factor) { runs(it) }) out += AutoLabel.MISSED_RUNNING
+            if (missed(analysis, played, factor) { slots(board, player, it) }) out += AutoLabel.MISSED_SLOT
         }
         if (!race) {
             if (prime(board, player) >= 4 && prime(board, opp) >= 4) out += AutoLabel.PRIME_VS_PRIME
@@ -233,6 +235,13 @@ object Labels {
     private fun makesPoint(board: Board, player: Int, move: Move): Boolean {
         val after = board.applyMove(player, move)
         return (0..23).any { board.count(player, it) < 2 && after.count(player, it) >= 2 }
+    }
+
+    /** True if [move] leaves a lone checker on a point that was empty, from [player]'s 2 point to the bar point (indices 1..6). */
+    private fun slots(board: Board, player: Int, move: Move): Boolean {
+        val after = board.applyMove(player, move)
+        val opp = Player.other(player)
+        return (1..6).any { board.count(player, it) == 0 && board.count(opp, 23 - it) == 0 && after.count(player, it) == 1 }
     }
 
     /** True if [move] takes a checker out of the opponent's home board (indices 18..23) to the outside. */

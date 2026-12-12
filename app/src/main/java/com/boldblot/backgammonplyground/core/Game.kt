@@ -266,6 +266,25 @@ data class GameState(
         }
     }
 
+    /**
+     * The cube's value at each of [rolls]: kept with the roll since 0.10.10, else that of the checker play made with it
+     * (paired as in [luckOf]), else the one before.
+     */
+    fun rollCubes(): List<Int> {
+        val cubes = IntArray(rolls.size) { rolls[it].cube }
+        val next = IntArray(2)
+        for (d in decisions) {
+            if (d.kind != DecisionKind.CHECKER || d.dice == null) continue
+            var i = next[d.player]
+            while (i < rolls.size && !(rolls[i].player == d.player && sameDice(rolls[i].dice, d.dice))) i++
+            if (i >= rolls.size) continue
+            next[d.player] = i + 1
+            if (cubes[i] <= 0) cubes[i] = d.cube.value
+        }
+        var last = 1
+        return cubes.map { c -> if (c > 0) c.also { last = it } else last }
+    }
+
     private fun sameDice(a: Dice, b: Dice) = (a.d1 == b.d1 && a.d2 == b.d2) || (a.d1 == b.d2 && a.d2 == b.d1)
 
     fun replaceLastDecision(decision: DecisionRecord): GameState =

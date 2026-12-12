@@ -37,6 +37,11 @@ import com.boldblot.backgammonplyground.PlyGroundApp
 import com.boldblot.backgammonplyground.core.QuizAnswer
 import com.boldblot.backgammonplyground.core.QuizStats
 import com.boldblot.backgammonplyground.core.QuizStatsReport
+import com.boldblot.backgammonplyground.AppLog
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.collectAsState
+import com.boldblot.backgammonplyground.core.QuizBucket
 import com.boldblot.backgammonplyground.core.QuizTally
 import com.boldblot.backgammonplyground.ui.components.GroupedBarChart
 import com.boldblot.backgammonplyground.ui.components.LineChart
@@ -65,11 +70,16 @@ fun QuizStatsBody(app: PlyGroundApp, onOpenFolder: (Long) -> Unit, onOpenLabel: 
     var answers by remember { mutableStateOf<List<QuizAnswer>>(emptyList()) }
     var window by remember { mutableStateOf(10) }
     var byError by remember { mutableStateOf(false) }
+    // Every answer kept, for the answers chart (it has its own choice of span).
+    var every by remember { mutableStateOf<List<QuizAnswer>>(emptyList()) }
+    val settings by app.settings.settings.collectAsState(initial = null)
+    val scope = rememberCoroutineScope()
     LaunchedEffect(period) {
         val all = app.positions.quizAnswers().map {
             QuizAnswer(it.at, it.positionId, runCatching { QuizAnswer.Verdict.valueOf(it.verdict) }.getOrDefault(QuizAnswer.Verdict.NEUTRAL), it.error, it.cube, it.match)
         }
         empty = all.isEmpty()
+        every = all
         val since = if (period.days == 0) 0L else System.currentTimeMillis() - period.days * 86_400_000L
         val links = app.positions.folderLinks()
         val folders = links.map { it.positionId to it.name }
@@ -133,12 +143,25 @@ fun QuizStatsBody(app: PlyGroundApp, onOpenFolder: (Long) -> Unit, onOpenLabel: 
                     floorAt = 0.0, ceilingAt = if (byError) null else 100.0,
                 ) else Text("Needs more than $window answers in this period.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (points.isNotEmpty()) {
-                Text("Answers per day", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 10.dp))
-                val shown = points.takeLast(14)
+            settings?.let { s ->
+                val unit = s.quizAnswersUnit
+                val count = s.quizAnswersCount.takeIf { it in unit.counts } ?: unit.usual
+                fun choose(u: QuizBucket, n: Int) {
+                    AppLog.i("Quiz statistics: answers per ${u.label.lowercase()}, last $n")
+                    scope.launch { app.settings.update { it.copy(quizAnswersUnit = u, quizAnswersCount = n) } }
+                }
+                Text("Answers per ${unit.label.lowercase()}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 10.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    QuizBucket.entries.forEach { u -> FilterChip(selected = unit == u, onClick = { choose(u, u.usual) }, label = { Text(u.label) }) }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    unit.counts.forEach { n -> FilterChip(selected = count == n, onClick = { choose(unit, n) }, label = { Text("Last $n") }) }
+                }
+                val shown = remember(every, unit, count) { QuizStats.buckets(every, unit, count) }
+                val format = java.time.format.DateTimeFormatter.ofPattern(if (unit == QuizBucket.MONTH) "MMM ''yy" else "d MMM", Locale.getDefault())
                 GroupedBarChart(
-                    groups = shown.map { dayFmt.format(Date(LocalDate.ofEpochDay(it.day).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())) },
-                    series = listOf("Answers" to shown.map { it.tally.answered.toDouble() }),
+                    groups = shown.map { it.first.format(format) },
+                    series = listOf("Answers" to shown.map { it.second.toDouble() }),
                     valueFormat = { fmt(it, 0) },
                     verticalLabels = true,
                 )
