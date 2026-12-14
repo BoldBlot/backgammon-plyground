@@ -1,6 +1,7 @@
 package com.boldblot.backgammonplyground.ui.review
 
 import android.content.res.Configuration
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,32 +46,37 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.boldblot.backgammonplyground.AppLog
 import com.boldblot.backgammonplyground.core.GameAnalytics
 import com.boldblot.backgammonplyground.core.MatchAnalytics
 import com.boldblot.backgammonplyground.core.Player
+import com.boldblot.backgammonplyground.core.Severity
 import com.boldblot.backgammonplyground.core.WinType
 import com.boldblot.backgammonplyground.ui.board.BoardColors
+import com.boldblot.backgammonplyground.ui.components.fmt
 import com.boldblot.backgammonplyground.ui.theme.BrandRed
 import com.boldblot.backgammonplyground.ui.theme.Quality
-import com.boldblot.backgammonplyground.core.Severity
 
 data class SummaryActions(
     val primaryLabel: String,
@@ -85,6 +91,85 @@ data class SummaryActions(
     val onQuiz: (() -> Unit)? = null,
     val onDelete: (() -> Unit)? = null,
 )
+
+internal data class GameMenuEntry(
+    val gameNumber: Int,
+    val title: String,
+    val subtitle: String,
+)
+
+internal fun summaryTypeLabel(showMatch: Boolean, matchLength: Int, gameNumber: Int, totalGames: Int): String = when {
+    showMatch && matchLength > 0 -> "MATCH · to $matchLength"
+    showMatch -> "SESSION"
+    totalGames > 1 -> "GAME $gameNumber/$totalGames"
+    else -> "GAME $gameNumber"
+}
+
+internal fun formatGameMenuEntry(
+    game: GameAnalytics,
+    youLabel: String,
+    cpuLabel: String,
+): GameMenuEntry {
+    val winner = if (game.result.winner == Player.HUMAN) youLabel else cpuLabel
+    val s0 = game.scoreBefore.getOrElse(0) { 0 }
+    val s1 = game.scoreBefore.getOrElse(1) { 0 }
+    val youPr = game.playerStats.getOrNull(0)?.pr?.let { fmt(it, 2) } ?: "—"
+    val cpuPr = game.playerStats.getOrNull(1)?.pr?.let { fmt(it, 2) } ?: "—"
+    return GameMenuEntry(
+        gameNumber = game.gameNumber,
+        title = "Game ${game.gameNumber} · $s0-$s1 · $winner +${game.result.points}",
+        subtitle = "PR $youLabel $youPr / $cpuLabel $cpuPr",
+    )
+}
+
+internal data class BottomBarOverflow(
+    val deleteInOverflow: Boolean = false,
+    val quizInOverflow: Boolean = false,
+    val reviewMarkedInOverflow: Boolean = false,
+) {
+    val hasOverflow: Boolean get() = deleteInOverflow || quizInOverflow || reviewMarkedInOverflow
+}
+
+/**
+ * Decides which portrait bottom-bar actions move into the ⋮ overflow when they do not fit
+ * [availableWidth]: Delete moves first, then Quiz this match, then Review marked if needed.
+ */
+internal fun decideBottomBarOverflow(
+    availableWidth: Int,
+    spacing: Int,
+    overflowButtonWidth: Int,
+    deleteWidth: Int?,
+    quizWidth: Int?,
+    reviewMarkedWidth: Int?,
+    fixedWidths: List<Int>,
+): BottomBarOverflow {
+    fun rowWidth(widths: List<Int>): Int =
+        if (widths.isEmpty()) 0 else widths.sum() + spacing * (widths.size - 1)
+
+    val all = fixedWidths + listOfNotNull(deleteWidth, quizWidth, reviewMarkedWidth)
+    if (rowWidth(all) <= availableWidth) return BottomBarOverflow()
+
+    val delOut = deleteWidth != null
+    val withDelOut = listOf(overflowButtonWidth) + fixedWidths + listOfNotNull(quizWidth, reviewMarkedWidth)
+    if (delOut && rowWidth(withDelOut) <= availableWidth) {
+        return BottomBarOverflow(deleteInOverflow = true)
+    }
+
+    val quizOut = quizWidth != null
+    val withQuizOut = listOf(overflowButtonWidth) + fixedWidths + listOfNotNull(reviewMarkedWidth)
+    if (quizOut && rowWidth(withQuizOut) <= availableWidth) {
+        return BottomBarOverflow(deleteInOverflow = delOut, quizInOverflow = true)
+    }
+
+    val rmOut = reviewMarkedWidth != null
+    return BottomBarOverflow(deleteInOverflow = delOut, quizInOverflow = quizOut, reviewMarkedInOverflow = rmOut)
+}
+
+private val HEADER_CHIP_HEIGHT = 32.dp
+private val TYPE_CHIP_WIDTH = 108.dp
+private val STEP_CHIP_WIDTH = 32.dp
+private val SWITCH_CHIP_WIDTH = 72.dp
+private val HeaderChipShape = RoundedCornerShape(8.dp)
 
 @Composable
 fun SummarySheet(
@@ -103,22 +188,30 @@ fun SummarySheet(
     summaryBanners: @Composable ColumnScope.(isMatchMode: Boolean) -> Unit = {},
     summaryFooter: @Composable ColumnScope.(isMatchMode: Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
+    initialView: SummaryViewKind = SummaryViewKind.SUMMARY,
+    onModeChange: ((Boolean) -> Unit)? = null,
+    onGameChange: ((Int) -> Unit)? = null,
+    onViewChange: ((SummaryViewKind) -> Unit)? = null,
 ) {
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    var showMatch by remember(startWithMatch, allowMatchSwitch) {
+    var showMatch by rememberSaveable(startWithMatch, allowMatchSwitch, match != null) {
         mutableStateOf(startWithMatch && allowMatchSwitch && match != null)
     }
-    var gameNumber by remember(initialGameNumber, games.size) {
-        mutableStateOf(
+    var gameNumber by rememberSaveable(initialGameNumber, games.size) {
+        mutableIntStateOf(
             initialGameNumber?.takeIf { n -> games.any { it.gameNumber == n } }
                 ?: games.lastOrNull()?.gameNumber
                 ?: 1,
         )
     }
-    var view by remember { mutableStateOf(SummaryViewKind.SUMMARY) }
+    var viewOrdinal by rememberSaveable(initialView) { mutableIntStateOf(initialView.ordinal) }
 
     val availableViews = if (showMatch) SummaryViewKind.matchViews else SummaryViewKind.gameViews
-    if (view !in availableViews) view = SummaryViewKind.SUMMARY
+    val rawView = SummaryViewKind.entries.getOrElse(viewOrdinal) { SummaryViewKind.SUMMARY }
+    val view = if (rawView in availableViews) rawView else SummaryViewKind.SUMMARY
+    if (view.ordinal != viewOrdinal) {
+        viewOrdinal = view.ordinal
+    }
 
     val gameIndex = games.indexOfFirst { it.gameNumber == gameNumber }.coerceAtLeast(0)
     val currentGame = games.getOrNull(gameIndex)
@@ -130,10 +223,30 @@ fun SummarySheet(
         )
     }
 
+    fun selectView(next: SummaryViewKind) {
+        viewOrdinal = next.ordinal
+        onViewChange?.invoke(next)
+    }
+
+    fun selectGame(num: Int, toSummary: Boolean = false) {
+        gameNumber = num
+        onGameChange?.invoke(num)
+        if (showMatch) {
+            showMatch = false
+            onModeChange?.invoke(false)
+        }
+        if (toSummary || view !in SummaryViewKind.gameViews) {
+            selectView(SummaryViewKind.SUMMARY)
+        }
+        AppLog.i("Summary game selected: game $num (toSummary=$toSummary)")
+    }
+
     fun switchMode() {
         showMatch = !showMatch
+        onModeChange?.invoke(showMatch)
         val nextViews = if (showMatch) SummaryViewKind.matchViews else SummaryViewKind.gameViews
-        if (view !in nextViews) view = SummaryViewKind.SUMMARY
+        if (view !in nextViews) selectView(SummaryViewKind.SUMMARY)
+        AppLog.i("Summary mode switched: ${if (showMatch) "match" else "game $gameNumber"}")
     }
 
     val shape = RoundedCornerShape(if (landscape) 14.dp else 18.dp)
@@ -167,11 +280,7 @@ fun SummarySheet(
                             colors = colors,
                             youLabel = youLabel,
                             cpuLabel = cpuLabel,
-                            onSelectGame = { num ->
-                                gameNumber = num
-                                showMatch = false
-                                view = SummaryViewKind.SUMMARY
-                            },
+                            onSelectGame = { num -> selectGame(num, toSummary = true) },
                         )
                     }
                     SummaryViewKind.PROGRESSION -> if (match != null) {
@@ -219,14 +328,16 @@ fun SummarySheet(
                         activeView = view,
                         match = match,
                         game = currentGame,
+                        games = games,
                         youLabel = youLabel,
                         cpuLabel = cpuLabel,
                         actions = actions,
-                        onSelectView = { view = it },
+                        onSelectView = ::selectView,
+                        onSelectGame = { num -> selectGame(num) },
                         onSwitchMode = ::switchMode,
                         onStepGame = { delta ->
                             val nextIdx = (gameIndex + delta).coerceIn(0, games.lastIndex.coerceAtLeast(0))
-                            games.getOrNull(nextIdx)?.let { gameNumber = it.gameNumber }
+                            games.getOrNull(nextIdx)?.let { selectGame(it.gameNumber) }
                         },
                     )
                 }
@@ -251,14 +362,18 @@ fun SummarySheet(
                     gameNumber = currentGame?.gameNumber ?: gameNumber,
                     gameIndex = gameIndex,
                     totalGames = games.size,
+                    games = games,
+                    youLabel = youLabel,
+                    cpuLabel = cpuLabel,
                     allowMatchSwitch = allowMatchSwitch && match != null,
                     views = availableViews,
                     activeView = view,
-                    onSelectView = { view = it },
+                    onSelectView = ::selectView,
+                    onSelectGame = { num -> selectGame(num) },
                     onSwitchMode = ::switchMode,
                     onStepGame = { delta ->
                         val nextIdx = (gameIndex + delta).coerceIn(0, games.lastIndex.coerceAtLeast(0))
-                        games.getOrNull(nextIdx)?.let { gameNumber = it.gameNumber }
+                        games.getOrNull(nextIdx)?.let { selectGame(it.gameNumber) }
                     },
                 )
                 HorizontalDivider(thickness = dividerThickness, color = dividerColor)
@@ -270,37 +385,130 @@ fun SummarySheet(
 }
 
 @Composable
-private fun SummaryTypeChip(showMatch: Boolean, matchLength: Int, gameNumber: Int, totalGames: Int) {
-    val label = when {
-        showMatch && matchLength > 0 -> "MATCH · to $matchLength"
-        showMatch -> "SESSION"
-        totalGames > 1 -> "GAME $gameNumber/$totalGames"
-        else -> "GAME $gameNumber"
-    }
-    if (showMatch) {
-        Box(
-            Modifier.clip(RoundedCornerShape(50))
-                .background(BrandRed)
-                .padding(horizontal = 9.dp, vertical = 4.dp),
-        ) {
-            Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1, softWrap = false)
+private fun SummaryTypeChip(
+    showMatch: Boolean,
+    matchLength: Int,
+    gameNumber: Int,
+    totalGames: Int,
+    games: List<GameAnalytics>,
+    youLabel: String,
+    cpuLabel: String,
+    onSelectGame: (Int) -> Unit,
+    borderColor: Color = MaterialTheme.colorScheme.outline,
+    neutralBg: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    neutralInk: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    var gameMenuOpen by remember { mutableStateOf(false) }
+    val label = summaryTypeLabel(showMatch, matchLength, gameNumber, totalGames)
+    val canPickGame = !showMatch && games.isNotEmpty()
+
+    Box {
+        if (showMatch) {
+            Surface(
+                modifier = Modifier.size(width = TYPE_CHIP_WIDTH, height = HEADER_CHIP_HEIGHT),
+                shape = HeaderChipShape,
+                color = BrandRed,
+                contentColor = Color.White,
+            ) {
+                Box(Modifier.fillMaxSize().padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        label,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        } else {
+            Surface(
+                modifier = Modifier
+                    .size(width = TYPE_CHIP_WIDTH, height = HEADER_CHIP_HEIGHT)
+                    .clip(HeaderChipShape)
+                    .clickable(enabled = canPickGame) { gameMenuOpen = true },
+                shape = HeaderChipShape,
+                color = neutralBg,
+                contentColor = neutralInk,
+                border = BorderStroke(1.dp, borderColor),
+            ) {
+                Row(
+                    Modifier.fillMaxSize().padding(start = 7.dp, end = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        label,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    if (canPickGame) {
+                        Spacer(Modifier.width(1.dp))
+                        Icon(Icons.Default.ArrowDropDown, "Choose game", Modifier.size(16.dp))
+                    }
+                }
+            }
+            DropdownMenu(expanded = gameMenuOpen, onDismissRequest = { gameMenuOpen = false }) {
+                games.forEach { g ->
+                    val entry = formatGameMenuEntry(g, youLabel, cpuLabel)
+                    val selected = g.gameNumber == gameNumber
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(entry.title, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                                Text(
+                                    entry.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        },
+                        trailingIcon = if (selected) ({ Icon(Icons.Default.Check, null) }) else null,
+                        onClick = {
+                            gameMenuOpen = false
+                            onSelectGame(g.gameNumber)
+                        },
+                    )
+                }
+            }
         }
-    } else {
-        // Game summary uses neutral surface/onSurface colours with outline (no red accent).
-        Box(
-            Modifier.clip(RoundedCornerShape(50))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(50))
-                .padding(horizontal = 9.dp, vertical = 4.dp),
+    }
+}
+
+@Composable
+private fun ModeSwitchChip(
+    showMatch: Boolean,
+    onClick: () -> Unit,
+    borderColor: Color = MaterialTheme.colorScheme.outline,
+    containerColor: Color = Color.Transparent,
+    contentColor: Color = LocalContentColor.current,
+) {
+    Surface(
+        modifier = Modifier
+            .size(width = SWITCH_CHIP_WIDTH, height = HEADER_CHIP_HEIGHT)
+            .clip(HeaderChipShape)
+            .clickable(onClick = onClick),
+        shape = HeaderChipShape,
+        color = containerColor,
+        contentColor = contentColor,
+        border = BorderStroke(1.dp, borderColor),
+    ) {
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
         ) {
             Text(
-                label,
+                if (showMatch) "Game" else "Match",
                 fontSize = 11.5.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 softWrap = false,
             )
+            Spacer(Modifier.width(3.dp))
+            Icon(Icons.Default.SwapHoriz, "Switch summary mode", Modifier.size(15.dp))
         }
     }
 }
@@ -312,10 +520,14 @@ private fun PortraitHeader(
     gameNumber: Int,
     gameIndex: Int,
     totalGames: Int,
+    games: List<GameAnalytics>,
+    youLabel: String,
+    cpuLabel: String,
     allowMatchSwitch: Boolean,
     views: List<SummaryViewKind>,
     activeView: SummaryViewKind,
     onSelectView: (SummaryViewKind) -> Unit,
+    onSelectGame: (Int) -> Unit,
     onSwitchMode: () -> Unit,
     onStepGame: (Int) -> Unit,
 ) {
@@ -326,150 +538,276 @@ private fun PortraitHeader(
             .heightIn(min = 52.dp)
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        SummaryTypeChip(showMatch, matchLength, gameNumber, totalGames)
-        Box {
-            Row(
-                Modifier.heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
-                    .clickable { menuOpen = true }
-                    .padding(start = 10.dp, end = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    activeView.label,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Icon(Icons.Default.ArrowDropDown, "Choose view", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
-            }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                views.forEach { v ->
-                    DropdownMenuItem(
-                        text = { Text(v.label, fontWeight = if (v == activeView) FontWeight.Bold else FontWeight.Normal) },
-                        trailingIcon = if (v == activeView) ({ Icon(Icons.Default.Check, null) }) else null,
-                        onClick = { menuOpen = false; onSelectView(v) },
-                    )
+        SummaryTypeChip(
+            showMatch = showMatch,
+            matchLength = matchLength,
+            gameNumber = gameNumber,
+            totalGames = totalGames,
+            games = games,
+            youLabel = youLabel,
+            cpuLabel = cpuLabel,
+            onSelectGame = onSelectGame,
+        )
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            Box {
+                Surface(
+                    modifier = Modifier
+                        .height(HEADER_CHIP_HEIGHT)
+                        .clip(HeaderChipShape)
+                        .clickable { menuOpen = true },
+                    shape = HeaderChipShape,
+                    color = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                ) {
+                    Row(
+                        Modifier.padding(start = 10.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            activeView.label,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Icon(Icons.Default.ArrowDropDown, "Choose view", Modifier.size(18.dp))
+                    }
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    views.forEach { v ->
+                        DropdownMenuItem(
+                            text = { Text(v.label, fontWeight = if (v == activeView) FontWeight.Bold else FontWeight.Normal) },
+                            trailingIcon = if (v == activeView) ({ Icon(Icons.Default.Check, null) }) else null,
+                            onClick = { menuOpen = false; onSelectView(v) },
+                        )
+                    }
                 }
             }
         }
-        Spacer(Modifier.weight(1f))
         if (!showMatch && totalGames > 1) {
-            GameStepButton(enabled = gameIndex > 0, previous = true, compact = false) { onStepGame(-1) }
-            GameStepButton(enabled = gameIndex < totalGames - 1, previous = false, compact = false) { onStepGame(1) }
+            GameStepButton(enabled = gameIndex > 0, previous = true) { onStepGame(-1) }
+            GameStepButton(enabled = gameIndex < totalGames - 1, previous = false) { onStepGame(1) }
         }
         if (allowMatchSwitch) {
-            Row(
-                Modifier.heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(50))
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(50))
-                    .clickable(onClick = onSwitchMode)
-                    .padding(horizontal = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text(if (showMatch) "Game" else "Match", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                Icon(Icons.Default.SwapHoriz, "Switch summary mode", Modifier.size(15.dp))
-            }
+            ModeSwitchChip(
+                showMatch = showMatch,
+                onClick = onSwitchMode,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            )
         }
     }
 }
 
 @Composable
-private fun GameStepButton(enabled: Boolean, previous: Boolean, compact: Boolean, onClick: () -> Unit) {
+private fun GameStepButton(
+    enabled: Boolean,
+    previous: Boolean,
+    borderColor: Color = MaterialTheme.colorScheme.outline,
+    onClick: () -> Unit,
+) {
     val tint = if (enabled) LocalContentColor.current else LocalContentColor.current.copy(alpha = 0.35f)
-    Box(
-        Modifier
-            .let { if (compact) it.size(width = 28.dp, height = 36.dp) else it.minimumInteractiveComponentSize().size(width = 34.dp, height = 44.dp) }
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (enabled) 0.6f else 0.25f), RoundedCornerShape(8.dp))
+    Surface(
+        modifier = Modifier
+            .size(width = STEP_CHIP_WIDTH, height = HEADER_CHIP_HEIGHT)
+            .clip(HeaderChipShape)
             .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
+        shape = HeaderChipShape,
+        color = Color.Transparent,
+        contentColor = tint,
+        border = BorderStroke(1.dp, borderColor.copy(alpha = if (enabled) 0.7f else 0.25f)),
     ) {
-        Icon(
-            if (previous) Icons.AutoMirrored.Filled.KeyboardArrowLeft else Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = if (previous) "Previous game" else "Next game",
-            tint = tint,
-            modifier = Modifier.size(18.dp),
-        )
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(
+                if (previous) Icons.AutoMirrored.Filled.KeyboardArrowLeft else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = if (previous) "Previous game" else "Next game",
+                tint = tint,
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }
 
 @Composable
 private fun PortraitBottomBar(actions: SummaryActions) {
-    val hasOverflow = actions.onDelete != null || actions.onQuiz != null || (actions.onEndSession != null && actions.onReviewMarked != null)
-    var overflowOpen by remember { mutableStateOf(false) }
+    var overflowOpen by rememberSaveable { mutableStateOf(false) }
 
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
         HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
-        Row(
+        SubcomposeLayout(
             Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (hasOverflow) {
-                Box {
+        ) { constraints ->
+            val maxW = constraints.maxWidth
+            val minH = constraints.minHeight
+            val spacingPx = 4.dp.roundToPx()
+            val itemConstraints = Constraints(
+                minWidth = 0,
+                maxWidth = Constraints.Infinity,
+                minHeight = 0,
+                maxHeight = constraints.maxHeight,
+            )
+
+            fun measureSlot(id: String, content: @Composable () -> Unit): Placeable =
+                subcompose(id, content).first().measure(itemConstraints)
+
+            val deletePlaceable = actions.onDelete?.let { del ->
+                measureSlot("delete") {
+                    TextButton(
+                        onClick = del,
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) { Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false) }
+                }
+            }
+            val quizPlaceable = actions.onQuiz?.let { quiz ->
+                measureSlot("quiz") {
+                    TextButton(
+                        onClick = quiz,
+                        enabled = actions.quizEnabled,
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) { Text("Quiz this match", maxLines = 1, softWrap = false) }
+                }
+            }
+            val reviewMarkedPlaceable = actions.onReviewMarked?.let { rm ->
+                measureSlot("reviewMarked") {
+                    TextButton(
+                        onClick = rm,
+                        enabled = actions.reviewMarkedEnabled,
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) { Text("Review marked", maxLines = 1, softWrap = false) }
+                }
+            }
+            val endPlaceable = actions.onEndSession?.let { end ->
+                measureSlot("endSession") {
+                    TextButton(
+                        onClick = end,
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) { Text("End session", maxLines = 1, softWrap = false) }
+                }
+            }
+            val reviewPlaceable = actions.onReview?.let { rev ->
+                measureSlot("review") {
+                    TextButton(
+                        onClick = rev,
+                        enabled = actions.reviewEnabled,
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) { Text(actions.reviewLabel ?: "Review", maxLines = 1, softWrap = false) }
+                }
+            }
+            val primaryPlaceable = measureSlot("primary") {
+                Button(
+                    onClick = actions.onPrimary,
+                    contentPadding = PaddingValues(horizontal = 14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                ) { Text(actions.primaryLabel, maxLines = 1, softWrap = false) }
+            }
+
+            val fixedPlaceables = listOfNotNull(endPlaceable, reviewPlaceable, primaryPlaceable)
+            val fixedWidths = fixedPlaceables.map { it.width }
+
+            val fitAll = decideBottomBarOverflow(
+                availableWidth = maxW,
+                spacing = spacingPx,
+                overflowButtonWidth = 0,
+                deleteWidth = deletePlaceable?.width,
+                quizWidth = quizPlaceable?.width,
+                reviewMarkedWidth = reviewMarkedPlaceable?.width,
+                fixedWidths = fixedWidths,
+            )
+
+            val overflowButtonPlaceable: Placeable?
+            val decision: BottomBarOverflow
+            if (!fitAll.hasOverflow) {
+                overflowButtonPlaceable = null
+                decision = fitAll
+            } else {
+                val btn = measureSlot("overflowBtn") {
                     IconButton(onClick = { overflowOpen = true }) {
                         Icon(Icons.Default.MoreVert, "More actions")
                     }
-                    DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
-                        if (actions.onEndSession != null && actions.onReviewMarked != null) {
-                            DropdownMenuItem(
-                                text = { Text("Review marked") },
-                                enabled = actions.reviewMarkedEnabled,
-                                onClick = { overflowOpen = false; actions.onReviewMarked.invoke() },
-                            )
-                        }
-                        actions.onQuiz?.let { quiz ->
-                            DropdownMenuItem(
-                                text = { Text("Quiz this match") },
-                                enabled = actions.quizEnabled,
-                                onClick = { overflowOpen = false; quiz() },
-                            )
-                        }
-                        actions.onDelete?.let { del ->
-                            DropdownMenuItem(
-                                text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-                                onClick = { overflowOpen = false; del() },
-                            )
+                }
+                overflowButtonPlaceable = btn
+                decision = decideBottomBarOverflow(
+                    availableWidth = maxW,
+                    spacing = spacingPx,
+                    overflowButtonWidth = btn.width,
+                    deleteWidth = deletePlaceable?.width,
+                    quizWidth = quizPlaceable?.width,
+                    reviewMarkedWidth = reviewMarkedPlaceable?.width,
+                    fixedWidths = fixedWidths,
+                )
+            }
+
+            val menuPlaceable = if (decision.hasOverflow && overflowButtonPlaceable != null) {
+                val btnW = overflowButtonPlaceable.width.toDp()
+                val btnH = overflowButtonPlaceable.height.toDp()
+                measureSlot("overflowMenu") {
+                    Box(Modifier.size(btnW, btnH)) {
+                        DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                            if (decision.reviewMarkedInOverflow) {
+                                actions.onReviewMarked?.let { rm ->
+                                    DropdownMenuItem(
+                                        text = { Text("Review marked") },
+                                        enabled = actions.reviewMarkedEnabled,
+                                        onClick = { overflowOpen = false; rm() },
+                                    )
+                                }
+                            }
+                            if (decision.quizInOverflow) {
+                                actions.onQuiz?.let { quiz ->
+                                    DropdownMenuItem(
+                                        text = { Text("Quiz this match") },
+                                        enabled = actions.quizEnabled,
+                                        onClick = { overflowOpen = false; quiz() },
+                                    )
+                                }
+                            }
+                            if (decision.deleteInOverflow) {
+                                actions.onDelete?.let { del ->
+                                    DropdownMenuItem(
+                                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                                        onClick = { overflowOpen = false; del() },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
+            } else null
+
+            val visibleRow = buildList {
+                if (!decision.deleteInOverflow && deletePlaceable != null) add(deletePlaceable)
+                if (!decision.quizInOverflow && quizPlaceable != null) add(quizPlaceable)
+                if (!decision.reviewMarkedInOverflow && reviewMarkedPlaceable != null) add(reviewMarkedPlaceable)
+                if (endPlaceable != null) add(endPlaceable)
+                if (reviewPlaceable != null) add(reviewPlaceable)
+                add(primaryPlaceable)
             }
-            Spacer(Modifier.weight(1f))
-            if (actions.onEndSession == null && actions.onReviewMarked != null) {
-                TextButton(
-                    onClick = actions.onReviewMarked,
-                    enabled = actions.reviewMarkedEnabled,
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                ) { Text("Review marked", maxLines = 1, softWrap = false) }
+
+            val maxItemH = (visibleRow + listOfNotNull(overflowButtonPlaceable)).maxOfOrNull { it.height } ?: 0
+            val layoutH = maxOf(minH, maxItemH)
+
+            layout(maxW, layoutH) {
+                if (overflowButtonPlaceable != null) {
+                    val oy = (layoutH - overflowButtonPlaceable.height) / 2
+                    overflowButtonPlaceable.placeRelative(0, oy)
+                    menuPlaceable?.placeRelative(0, oy)
+                }
+                val visibleTotal = if (visibleRow.isEmpty()) 0 else visibleRow.sumOf { it.width } + spacingPx * (visibleRow.size - 1)
+                val minStart = if (overflowButtonPlaceable != null) overflowButtonPlaceable.width + spacingPx else 0
+                var x = (maxW - visibleTotal).coerceAtLeast(minStart)
+                for (p in visibleRow) {
+                    val py = (layoutH - p.height) / 2
+                    p.placeRelative(x, py)
+                    x += p.width + spacingPx
+                }
             }
-            actions.onEndSession?.let { end ->
-                TextButton(
-                    onClick = end,
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                ) { Text("End session", maxLines = 1, softWrap = false) }
-            }
-            actions.onReview?.let { rev ->
-                TextButton(
-                    onClick = rev,
-                    enabled = actions.reviewEnabled,
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                ) { Text(actions.reviewLabel ?: "Review", maxLines = 1, softWrap = false) }
-            }
-            Button(
-                onClick = actions.onPrimary,
-                contentPadding = PaddingValues(horizontal = 14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-            ) { Text(actions.primaryLabel, maxLines = 1, softWrap = false) }
         }
     }
 }
@@ -487,10 +825,12 @@ private fun LandscapeSideRail(
     activeView: SummaryViewKind,
     match: MatchAnalytics?,
     game: GameAnalytics?,
+    games: List<GameAnalytics>,
     youLabel: String,
     cpuLabel: String,
     actions: SummaryActions,
     onSelectView: (SummaryViewKind) -> Unit,
+    onSelectGame: (Int) -> Unit,
     onSwitchMode: () -> Unit,
     onStepGame: (Int) -> Unit,
 ) {
@@ -530,46 +870,44 @@ private fun LandscapeSideRail(
 
     CompositionLocalProvider(LocalContentColor provides railInk) {
         Column(
-            Modifier.width(244.dp)
+            Modifier.width(272.dp)
                 .fillMaxHeight()
                 .background(railBg)
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
+            val railBorder = railInk.copy(alpha = 0.65f)
             // Top row: chip, switch, optional game stepper
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 38.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                SummaryTypeChip(showMatch, matchLength, gameNumber, totalGames)
+                SummaryTypeChip(
+                    showMatch = showMatch,
+                    matchLength = matchLength,
+                    gameNumber = gameNumber,
+                    totalGames = totalGames,
+                    games = games,
+                    youLabel = youLabel,
+                    cpuLabel = cpuLabel,
+                    onSelectGame = onSelectGame,
+                    borderColor = railBorder,
+                    neutralBg = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    neutralInk = MaterialTheme.colorScheme.onSurface,
+                )
                 if (allowMatchSwitch) {
-                    Row(
-                        Modifier.weight(1f)
-                            .heightIn(min = 34.dp)
-                            .clip(RoundedCornerShape(50))
-                            .border(1.dp, railInk.copy(alpha = 0.7f), RoundedCornerShape(50))
-                            .clickable(onClick = onSwitchMode)
-                            .padding(horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        Text(
-                            if (showMatch) "Game $gameNumber" else "Match",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.width(2.dp))
-                        Icon(Icons.Default.SwapHoriz, "Switch mode", Modifier.size(14.dp))
-                    }
-                } else {
-                    Spacer(Modifier.weight(1f))
+                    ModeSwitchChip(
+                        showMatch = showMatch,
+                        onClick = onSwitchMode,
+                        borderColor = railBorder,
+                        contentColor = railInk,
+                    )
                 }
+                Spacer(Modifier.weight(1f))
                 if (!showMatch && totalGames > 1) {
-                    GameStepButton(enabled = gameIndex > 0, previous = true, compact = true) { onStepGame(-1) }
-                    GameStepButton(enabled = gameIndex < totalGames - 1, previous = false, compact = true) { onStepGame(1) }
+                    GameStepButton(enabled = gameIndex > 0, previous = true, borderColor = railBorder) { onStepGame(-1) }
+                    GameStepButton(enabled = gameIndex < totalGames - 1, previous = false, borderColor = railBorder) { onStepGame(1) }
                 }
             }
 

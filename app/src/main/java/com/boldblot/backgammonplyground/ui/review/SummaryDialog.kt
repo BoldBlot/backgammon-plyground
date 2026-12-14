@@ -17,9 +17,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,7 +65,10 @@ fun SavedSummaryDialog(
     /** Offers "Quiz this match" (the game quiz's menu). */
     onQuiz: (() -> Unit)? = null,
 ) {
-    var deleting by remember { mutableStateOf(false) }
+    var deleting by rememberSaveable { mutableStateOf(false) }
+    var savedMode by rememberSaveable(matchId, gameNumber, startWithMatch) { mutableIntStateOf(-1) }
+    var savedGame by rememberSaveable(matchId, gameNumber) { mutableIntStateOf(-1) }
+    var savedViewOrdinal by rememberSaveable(matchId) { mutableIntStateOf(SummaryViewKind.SUMMARY.ordinal) }
     if (deleting) {
         DeleteMatchDialog(app, matchId, onDismiss = { deleting = false }) {
             deleting = false
@@ -145,11 +150,15 @@ fun SavedSummaryDialog(
             onDelete = if (onDeleted != null && m.status != MatchStatus.IN_PROGRESS) ({ deleting = true }) else null,
         )
 
+        val effectiveStartWithMatch = if (savedMode == -1) startWithMatch && allowMatchSwitch else (savedMode == 1 && allowMatchSwitch)
+        val effectiveGameNumber = savedGame.takeIf { n -> a.games.any { it.gameNumber == n } } ?: gameNumber
+        val effectiveView = SummaryViewKind.entries.getOrElse(savedViewOrdinal) { SummaryViewKind.SUMMARY }
+
         SummarySheet(
             match = a,
             games = a.games,
-            initialGameNumber = gameNumber,
-            startWithMatch = startWithMatch && allowMatchSwitch,
+            initialGameNumber = effectiveGameNumber,
+            startWithMatch = effectiveStartWithMatch,
             allowMatchSwitch = allowMatchSwitch,
             matchLength = m.length,
             colors = colors,
@@ -158,6 +167,10 @@ fun SavedSummaryDialog(
             winnerName = winnerName,
             railRight = railRight,
             actions = actions,
+            initialView = effectiveView,
+            onModeChange = { savedMode = if (it) 1 else 0 },
+            onGameChange = { savedGame = it },
+            onViewChange = { savedViewOrdinal = it.ordinal },
             summaryBanners = {
                 if (onReviewMistakes != null) {
                     val n = summaries.sumOf { it.second.performance[0].mistakes }

@@ -91,6 +91,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -147,6 +148,7 @@ import com.boldblot.backgammonplyground.ui.components.pct
 import com.boldblot.backgammonplyground.ui.review.SavedSummaryDialog
 import com.boldblot.backgammonplyground.ui.review.SummaryActions
 import com.boldblot.backgammonplyground.ui.review.SummarySheet
+import com.boldblot.backgammonplyground.ui.review.SummaryViewKind
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -169,10 +171,11 @@ fun GameScreen(
     val m = st.match
     var confirmAbandon by remember { mutableStateOf(false) }
     var chooseResign by remember { mutableStateOf(false) }
+    var lastGameSummary by rememberSaveable { mutableStateOf(false) }
     // A money session just ended with its mistakes held back ("after the match" training): its summary.
-    var endedSession by remember { mutableStateOf<Long?>(null) }
+    var endedSession by rememberSaveable { mutableStateOf<Long?>(null) }
     // Bumped to open the end-of-game summary again.
-    var summaryKey by remember { mutableIntStateOf(0) }
+    var summaryKey by rememberSaveable { mutableIntStateOf(0) }
     fun endSession(id: Long, finishedGames: Boolean, end: () -> Unit) {
         end()
         if (finishedGames && st.settings.trainingMode == TrainingMode.AFTER_GAME) endedSession = id else onBack()
@@ -182,7 +185,16 @@ fun GameScreen(
         when {
             st.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
             m == null -> NoMatch(onBack)
-            else -> GameContent(st, m, vm, onBack, onAbandon = { confirmAbandon = true }, onResign = { chooseResign = true }, onSettings = onSettings)
+            else -> GameContent(
+                st, m, vm, onBack,
+                onAbandon = { confirmAbandon = true },
+                onResign = { chooseResign = true },
+                onSettings = onSettings,
+                onLastGameSummary = {
+                    AppLog.i("Last game's summary opened: match=${m.id}, game=${m.gameNumber - 1}")
+                    lastGameSummary = true
+                },
+            )
         }
         if (st.autoFinishing) AutoFinishOverlay(st.settings.railRight, vm::stopAutoFinishAndPlay)
         // In portrait below the board (where the screen is free), in landscape over it.
@@ -231,6 +243,9 @@ fun GameScreen(
         )
     }
 
+    if (lastGameSummary && m != null) {
+        SavedSummaryDialog(vm.app, m.id, gameNumber = null, startWithMatch = false, onDismiss = { lastGameSummary = false })
+    }
     st.gameOver?.let { info ->
         key(summaryKey) { GameOverDialog(info, st.inStats, st.settings.gameSummary, st.analysisLeft, st.analysisEta, vm, onReview, onReviewMistakes, onReviewMarked, onBack, onQuiz) {
             endSession(info.matchId, true, vm::endSession)
@@ -392,12 +407,10 @@ private fun GameShareButton(st: GameUiState, m: MatchState, capture: BoardCaptur
 }
 
 @Composable
-private fun GameMenu(st: GameUiState, m: MatchState, vm: GameViewModel, onAbandon: () -> Unit, onResign: () -> Unit, onSettings: () -> Unit, onLeave: () -> Unit) {
+private fun GameMenu(st: GameUiState, m: MatchState, vm: GameViewModel, onAbandon: () -> Unit, onResign: () -> Unit, onSettings: () -> Unit, onLeave: () -> Unit, onLastGameSummary: () -> Unit) {
     var open by remember { mutableStateOf(false) }
-    var summary by remember { mutableStateOf(false) }
     var table by remember { mutableStateOf(false) }
     var confirmResignMatch by remember { mutableStateOf(false) }
-    if (summary) SavedSummaryDialog(vm.app, m.id, gameNumber = null, startWithMatch = false, onDismiss = { summary = false })
     if (table) {
         val away = if (m.rules.isMoney) null else (m.rules.length - m.score[Player.HUMAN]) to (m.rules.length - m.score[Player.CPU])
         com.boldblot.backgammonplyground.ui.components.MetDialog(
@@ -428,7 +441,7 @@ private fun GameMenu(st: GameUiState, m: MatchState, vm: GameViewModel, onAbando
                 DropdownMenuItem(
                     text = { Text("Last game's summary") },
                     leadingIcon = { Icon(Icons.Default.Summarize, null) },
-                    onClick = { open = false; summary = true },
+                    onClick = { open = false; onLastGameSummary() },
                 )
             }
             DropdownMenuItem(
@@ -500,7 +513,7 @@ private fun blocksPlay(st: GameUiState) = st.feedback != null
 
 @Composable
 private fun GameContent(
-    st: GameUiState, m: MatchState, vm: GameViewModel, onBack: () -> Unit, onAbandon: () -> Unit, onResign: () -> Unit, onSettings: () -> Unit,
+    st: GameUiState, m: MatchState, vm: GameViewModel, onBack: () -> Unit, onAbandon: () -> Unit, onResign: () -> Unit, onSettings: () -> Unit, onLastGameSummary: () -> Unit,
 ) {
     val capture = rememberBoardCapture()
     // Double asked for (Settings → Play: confirm), from the board button or the Double chip.
@@ -531,7 +544,7 @@ private fun GameContent(
                                 Panels(st, m, vm)
                             }
                         } else {
-                            Rail(st, m, vm, capture, onBack, onAbandon, onResign, onSettings, askState, Modifier.widthIn(max = RAIL_MAX_WIDTH).fillMaxSize())
+                            Rail(st, m, vm, capture, onBack, onAbandon, onResign, onSettings, onLastGameSummary, askState, Modifier.widthIn(max = RAIL_MAX_WIDTH).fillMaxSize())
                         }
                     }
                 }
@@ -556,7 +569,7 @@ private fun GameContent(
                         Text(subtitle(m, st.inStats), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     GameShareButton(st, m, capture)
-                    GameMenu(st, m, vm, onAbandon, onResign, onSettings, onLeave = onBack)
+                    GameMenu(st, m, vm, onAbandon, onResign, onSettings, onLeave = onBack, onLastGameSummary = onLastGameSummary)
                 }
                 Column(Modifier.padding(horizontal = 6.dp)) {
                     PlayerStrip(st, m, Player.CPU)
@@ -592,14 +605,14 @@ private val RAIL_MAX_WIDTH = 240.dp
 @Composable
 private fun Rail(
     st: GameUiState, m: MatchState, vm: GameViewModel, capture: BoardCapture, onBack: () -> Unit, onAbandon: () -> Unit, onResign: () -> Unit,
-    onSettings: () -> Unit, askState: MutableState<CubeAsk?>, modifier: Modifier,
+    onSettings: () -> Unit, onLastGameSummary: () -> Unit, askState: MutableState<CubeAsk?>, modifier: Modifier,
 ) {
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             MenuButton(onBack)
             Spacer(Modifier.weight(1f))
             GameShareButton(st, m, capture)
-            GameMenu(st, m, vm, onAbandon, onResign, onSettings, onLeave = onBack)
+            GameMenu(st, m, vm, onAbandon, onResign, onSettings, onLeave = onBack, onLastGameSummary = onLastGameSummary)
         }
         PlayerCard(st, m, Player.CPU)
         Spacer(Modifier.height(6.dp))
@@ -1555,7 +1568,10 @@ private fun GameOverDialog(
 
     // At the end of a match with the summary after each game turned off: a box to turn it back on.
     val offerSummary = remember(info) { info.matchOver && !gameSummary }
-    var deleting by remember { mutableStateOf(false) }
+    var deleting by rememberSaveable { mutableStateOf(false) }
+    var savedMode by rememberSaveable(info.matchId, info.gameNumber, info.matchOver) { mutableIntStateOf(-1) }
+    var savedGame by rememberSaveable(info.matchId, info.gameNumber) { mutableIntStateOf(-1) }
+    var savedViewOrdinal by rememberSaveable(info.matchId, info.gameNumber) { mutableIntStateOf(SummaryViewKind.SUMMARY.ordinal) }
 
     Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false)) {
         if (deleting) {
@@ -1575,6 +1591,9 @@ private fun GameOverDialog(
 
         val allowMatchSwitch = a.games.size > 1 || info.matchOver
         val startWithMatch = info.matchOver && a.games.size > 1
+        val effectiveStartWithMatch = if (savedMode == -1) startWithMatch else (savedMode == 1 && allowMatchSwitch)
+        val effectiveGameNumber = savedGame.takeIf { n -> a.games.any { it.gameNumber == n } } ?: info.gameNumber
+        val effectiveView = SummaryViewKind.entries.getOrElse(savedViewOrdinal) { SummaryViewKind.SUMMARY }
         val winnerName = info.matchWinner?.let { if (it == Player.HUMAN) "You" else "Computer" }
         val reviewIsMistakes = info.afterMatch && (info.mistakes > 0 || analysisLeft > 0)
         val actions = SummaryActions(
@@ -1598,8 +1617,8 @@ private fun GameOverDialog(
         SummarySheet(
             match = a,
             games = a.games,
-            initialGameNumber = info.gameNumber,
-            startWithMatch = startWithMatch,
+            initialGameNumber = effectiveGameNumber,
+            startWithMatch = effectiveStartWithMatch,
             allowMatchSwitch = allowMatchSwitch,
             matchLength = info.matchLength,
             colors = colors,
@@ -1608,6 +1627,10 @@ private fun GameOverDialog(
             winnerName = winnerName,
             railRight = railRight,
             actions = actions,
+            initialView = effectiveView,
+            onModeChange = { savedMode = if (it) 1 else 0 },
+            onGameChange = { savedGame = it },
+            onViewChange = { savedViewOrdinal = it.ordinal },
             summaryBanners = {
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

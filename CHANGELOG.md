@@ -4,6 +4,13 @@
 
 - A .mat file cannot record an automatic double: a game that had one exports with the cube starting at 1.
 
+## 0.10.15 — 2026-12-14 (build 137, internal test)
+
+- The summary **stays open when you turn the phone**, on the same view and game.
+- **Shared pictures** show the analysis level icons too, without the "Only X-ply below this line" line.
+- The buttons at the top of the summary keep their size; tap **Game x/y** to pick any game of the match.
+- In portrait, Delete and Quiz this match go under ⋮ only when the buttons don't fit on one line.
+
 ## 0.10.14 — 2026-12-14 (build 136, internal test)
 
 - **New Game and Match summaries**, with views as in eXtreme Gammon. Match: Summary, Game per Game, Match

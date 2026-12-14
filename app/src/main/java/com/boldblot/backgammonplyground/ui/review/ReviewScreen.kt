@@ -61,6 +61,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.boldblot.backgammonplyground.AppLog
 import com.boldblot.backgammonplyground.PlyGroundApp
 import com.boldblot.backgammonplyground.core.Opponent
 import com.boldblot.backgammonplyground.core.StudyPosition
@@ -600,13 +602,14 @@ private fun title(m: MatchEntity?): String = when {
 @Composable
 private fun ReviewContent(st: ReviewState, vm: ReviewViewModel, onBack: () -> Unit, onQuiz: ((Long) -> Unit)? = null) {
     val capture = rememberBoardCapture()
+    var summaryOpen by rememberSaveable { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Wide enough for the view chips in one row (Board, After, Save, Deep dive); the board and the played/best boxes give way.
         val sideWidth = minOf(440.dp, maxWidth * 0.48f)
         if (maxWidth > maxHeight) {
             Row(Modifier.fillMaxSize().padding(6.dp)) {
                 Column(Modifier.width(sideWidth).fillMaxHeight()) {
-                    Header(st, vm, onBack, capture, onQuiz)
+                    Header(st, vm, onBack, capture, onQuiz, onOpenSummary = { summaryOpen = true })
                     ReviewTools(st, vm, Modifier.fillMaxWidth().padding(bottom = 4.dp))
                     DecisionList(st, vm, Modifier.weight(1f))
                 }
@@ -620,17 +623,34 @@ private fun ReviewContent(st: ReviewState, vm: ReviewViewModel, onBack: () -> Un
             }
         } else {
             Column(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
-                Header(st, vm, onBack, capture, onQuiz)
+                Header(st, vm, onBack, capture, onQuiz, onOpenSummary = { summaryOpen = true })
                 ReviewBoard(st, Modifier.fillMaxWidth().aspectRatio(1.38f).then(capture.modifier))
                 BottomBar(st, vm, landscape = false)
                 DecisionList(st, vm, Modifier.weight(1f))
             }
         }
     }
+    if (summaryOpen) {
+        st.match?.let { m ->
+            SavedSummaryDialog(
+                vm.app, m.id, gameNumber = st.games.getOrNull(st.gameIndex)?.first?.number, startWithMatch = false,
+                onDismiss = { summaryOpen = false },
+                onDeleted = { summaryOpen = false; onBack() },
+                onQuiz = onQuiz?.let { q -> { summaryOpen = false; q(m.id) } },
+            )
+        }
+    }
 }
 
 @Composable
-private fun Header(st: ReviewState, vm: ReviewViewModel, onBack: () -> Unit, capture: BoardCapture, onQuiz: ((Long) -> Unit)? = null) {
+private fun Header(
+    st: ReviewState,
+    vm: ReviewViewModel,
+    onBack: () -> Unit,
+    capture: BoardCapture,
+    onQuiz: ((Long) -> Unit)? = null,
+    onOpenSummary: () -> Unit,
+) {
     var ask by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
@@ -666,7 +686,6 @@ private fun Header(st: ReviewState, vm: ReviewViewModel, onBack: () -> Unit, cap
         )
     }
     // One row: the game picker (a menu, so a long match takes no extra row) and the filters.
-    var summary by remember { mutableStateOf(false) }
     val chipsScroll = rememberScrollState()
     Row(Modifier.horizontalScroll(chipsScroll), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (st.games.size > 1) GamePicker(st, vm)
@@ -676,7 +695,12 @@ private fun Header(st: ReviewState, vm: ReviewViewModel, onBack: () -> Unit, cap
             leadingIcon = { Icon(com.boldblot.backgammonplyground.ui.components.BlotIcon, null, Modifier.size(18.dp)) },
         )
         FilterChip(
-            selected = false, onClick = { summary = true }, label = { Text("Summary") },
+            selected = false,
+            onClick = {
+                AppLog.i("Review summary opened: match=${st.match?.id}")
+                onOpenSummary()
+            },
+            label = { Text("Summary") },
             leadingIcon = { Icon(Icons.Default.BarChart, null, Modifier.size(18.dp)) },
         )
         ReviewFilter.entries.forEach { f ->
@@ -686,14 +710,6 @@ private fun Header(st: ReviewState, vm: ReviewViewModel, onBack: () -> Unit, cap
         }
     }
     ScrollHint(chipsScroll)
-    st.match?.let { m ->
-        if (summary) SavedSummaryDialog(
-            vm.app, m.id, gameNumber = st.games.getOrNull(st.gameIndex)?.first?.number, startWithMatch = false,
-            onDismiss = { summary = false },
-            onDeleted = { summary = false; onBack() },
-            onQuiz = onQuiz?.let { q -> { summary = false; q(m.id) } },
-        )
-    }
 }
 
 /** A thin bar under a sideways-scrolling row, showing that it scrolls and where it is; none when all fits. */

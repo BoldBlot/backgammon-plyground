@@ -64,6 +64,7 @@ import com.boldblot.backgammonplyground.core.Severity
 import com.boldblot.backgammonplyground.core.StudyPosition
 import com.boldblot.backgammonplyground.core.XgRules
 import com.boldblot.backgammonplyground.ui.components.PlayedBestBar
+import com.boldblot.backgammonplyground.ui.components.drawDepthIcon
 import com.boldblot.backgammonplyground.ui.components.eq
 import com.boldblot.backgammonplyground.ui.theme.Quality
 import kotlinx.coroutines.launch
@@ -279,8 +280,8 @@ object PositionShare {
         val chances: String? = null,
         /** A line of text under all the rows (a cube decision's chances), not a row: it has no equity and no highlight. */
         val note: Boolean = false,
-        /** The depth the play was searched at ("4-ply", "T-Roller 48"): where the plays shown differ, each depth's plays end with a line under them. */
-        val depth: String? = null)
+        /** The encoded depth ([Depth.code]) of a candidate move, drawn as a depth icon at the left of the row. */
+        val plies: Int? = null)
 
     fun text(context: Context, text: String) {
         val send = Intent(Intent.ACTION_SEND).apply {
@@ -377,7 +378,7 @@ object PositionShare {
             return shown.map { i ->
                 val c = a.candidates[i]
                 line("${i + 1}. ${MoveNotation.format(board, player, c.move)}", c.equity, a.bestEquity, i == playedIndex)
-                    .copy(chances = chancesText(c.probs), depth = Depth.of(c.plies).copy(incomplete = false).label(cube = true))
+                    .copy(chances = chancesText(c.probs), plies = c.plies)
             }
         }
         val e = cube ?: return emptyList()
@@ -464,12 +465,7 @@ object PositionShare {
         // A row is a block (its highlight): the play's line, the chances line under it if any, with room above and below.
         val gap = text * 0.3f
         fun block(l: Line) = if (l.note) text * 1.2f else if (chances && l.chances != null) text * 2.65f else text * 1.75f
-        // Plays searched at different depths: under each depth's last play, its depth and a line ([Line.depth]).
-        val rows = shown.filterNot { it.note }
-        val split = rows.mapNotNull { it.depth }.distinct().size > 1
-        val groupEnds: Set<Line> = if (!split) emptySet() else rows.filterIndexed { i, l -> l.depth != null && rows.getOrNull(i + 1)?.depth != l.depth }.toSet()
-        val band = small * 1.7f
-        val below = (if (shown.isNotEmpty()) pad + shown.sumOf { (block(it) + gap).toDouble() }.toFloat() + groupEnds.size * band + text * 0.4f else 0f) + (if (footer) small * 1.6f else 0f) +
+        val below = (if (shown.isNotEmpty()) pad + shown.sumOf { (block(it) + gap).toDouble() }.toFloat() + text * 0.4f else 0f) + (if (footer) small * 1.6f else 0f) +
             (if (xgid != null) small * 2 else 0f) + pad / 2
         val h = (top + board.height + below).toInt()
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -477,6 +473,9 @@ object PositionShare {
         c.drawColor(background)
         val dark = ink
         val grey = inkGrey
+        val iconH = text * 0.95f
+        val iconW = iconH * (12f / 14f)
+        val iconGap = text * 0.45f
         val sans = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = text; color = dark }
         val bold = Paint(sans).apply { typeface = Typeface.DEFAULT_BOLD }
         val mono = Paint(sans).apply { typeface = Typeface.MONOSPACE; textAlign = Paint.Align.RIGHT }
@@ -491,28 +490,29 @@ object PositionShare {
                 y += h + gap
                 continue
             }
+            val rowTint = if (l.played) tint(Quality.color(l.severity, false).toArgb()) else background
             if (l.played) {
                 // The decision made: a tint of its error level's colour behind the play and its chances, and the level in its tag.
-                c.drawRect(pad / 2, y, w - pad / 2, y + h, Paint().apply { color = tint(Quality.color(l.severity, false).toArgb()) })
+                c.drawRect(pad / 2, y, w - pad / 2, y + h, Paint().apply { color = rowTint })
             }
             val withChances = chances && l.chances != null
             // The play's line; with chances under it, the pair is centred in the block, and the equity beside both.
             val line1 = if (withChances) y + text * 1.15f else mid
-            c.drawText(l.text + if (l.played) "   (${l.tag ?: playedTag} · ${l.severity.label})" else "", pad, line1, if (l.played) bold else sans)
+            val textX = if (l.plies != null) pad + iconW + iconGap else pad
+            l.plies?.let { plies ->
+                val iconTop = line1 - text * 0.35f - iconH / 2f
+                drawDepthIcon(c, Depth.of(plies), pad, iconTop, iconW, iconH, dark, rowTint)
+            }
+            c.drawText(l.text + if (l.played) "   (${l.tag ?: playedTag} · ${l.severity.label})" else "", textX, line1, if (l.played) bold else sans)
             c.drawText(eq(l.equity), w - pad - text * 5.5f, mid, mono)
             if (l.diff < -0.0005f) {
                 c.drawText(err(l.diff, unit), w - pad, mid, Paint(mono).apply { color = Quality.color(l.severity, false).toArgb() })
             }
             if (withChances) {
-                c.drawText(l.chances!!, pad + text * 1.2f, line1 + small * 1.45f, Paint(sans).apply { textSize = small * 0.9f; color = grey })
+                val chancesX = if (l.plies != null) textX else pad + text * 1.2f
+                c.drawText(l.chances!!, chancesX, line1 + small * 1.45f, Paint(sans).apply { textSize = small * 0.9f; color = grey })
             }
             y += h + gap
-            if (l in groupEnds) {
-                c.drawText(l.depth!!, pad, y + small * 0.9f, Paint(sans).apply { textSize = small; color = grey })
-                val ruleY = y + small * 1.2f
-                c.drawLine(pad / 2, ruleY, w - pad / 2, ruleY, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = grey; strokeWidth = maxOf(1f, w / 600f) })
-                y += band
-            }
         }
         y += text * 0.4f
         if (footer) {

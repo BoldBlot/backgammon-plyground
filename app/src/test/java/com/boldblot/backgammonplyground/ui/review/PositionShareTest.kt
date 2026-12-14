@@ -1,11 +1,20 @@
 package com.boldblot.backgammonplyground.ui.review
 
 import com.boldblot.backgammonplyground.core.Board
+import com.boldblot.backgammonplyground.core.Candidate
+import com.boldblot.backgammonplyground.core.CheckerAnalysis
 import com.boldblot.backgammonplyground.core.CubeEval
 import com.boldblot.backgammonplyground.core.DecisionKind
+import com.boldblot.backgammonplyground.core.Depth
+import com.boldblot.backgammonplyground.core.GameSearch
+import com.boldblot.backgammonplyground.core.Move
+import com.boldblot.backgammonplyground.core.MoveFilter
 import com.boldblot.backgammonplyground.core.Player
 import com.boldblot.backgammonplyground.core.Severity
+import com.boldblot.backgammonplyground.core.Step
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The shared picture: the network named in its footer, and the decision made marked at its error level. */
@@ -48,5 +57,33 @@ class PositionShareTest {
         assertEquals(listOf("Take", "Pass"), take.map { it.text })
         assertEquals(listOf(true, false), take.map { it.played })
         assertEquals(Severity.BLUNDER, take[0].severity)
+        assertTrue(take.all { it.plies == null })
+    }
+
+    @Test
+    fun `checker lines carry per-candidate plies without separator notes`() {
+        val probs = listOf(0.60f, 0.15f, 0.01f, 0.10f, 0.01f)
+        val t48 = Depth(4, MoveFilter.WIDE, GameSearch.T48).code
+        val ply2 = Depth(2, MoveFilter.WIDE).code
+        val checker = CheckerAnalysis(
+            candidates = listOf(
+                Candidate(Move(listOf(Step(23, 20))), 0.30f, probs, plies = t48),
+                Candidate(Move(listOf(Step(12, 7))), 0.20f, probs, plies = ply2),
+            ),
+            playedIndex = 1,
+            playedEquity = 0.20f,
+            bestEquity = 0.30f,
+            worstEquity = 0.20f,
+            legalMoves = 2,
+            plies = t48,
+        )
+        val out = PositionShare.analysisLines(
+            Board.INITIAL, Player.HUMAN, checker, null, response = false, beavers = false,
+            playedIndex = 1, playedKind = null, factor = 1f,
+        )
+        assertEquals(2, out.size)
+        assertEquals(listOf(t48, ply2), out.map { it.plies })
+        assertTrue(out.none { it.note })
+        assertNull(lines(DecisionKind.NO_DOUBLE).first().plies)
     }
 }

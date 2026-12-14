@@ -31,8 +31,10 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -383,12 +385,13 @@ fun MatchErrorsChart(
     cpuLabel: String,
     modifier: Modifier = Modifier,
 ) {
-    var showYou by remember { mutableStateOf(true) }
-    var showCpu by remember { mutableStateOf(true) }
-    var showMoves by remember { mutableStateOf(true) }
-    var showDoubles by remember { mutableStateOf(true) }
-    var showTakes by remember { mutableStateOf(true) }
-    var unit by remember { mutableStateOf(ChartMetricUnit.PER_MOVE) }
+    var showYou by rememberSaveable { mutableStateOf(true) }
+    var showCpu by rememberSaveable { mutableStateOf(true) }
+    var showMoves by rememberSaveable { mutableStateOf(true) }
+    var showDoubles by rememberSaveable { mutableStateOf(true) }
+    var showTakes by rememberSaveable { mutableStateOf(true) }
+    var unitOrdinal by rememberSaveable { mutableIntStateOf(ChartMetricUnit.PER_MOVE.ordinal) }
+    val unit = ChartMetricUnit.entries.getOrElse(unitOrdinal) { ChartMetricUnit.PER_MOVE }
 
     val hasAny = match.games.any { it.hasRecords || it.playerStats.any { p -> p.decisions > 0 } }
     if (!hasAny) {
@@ -459,7 +462,7 @@ fun MatchErrorsChart(
             ChartMetricUnit.entries.forEach { u ->
                 val label = if (u == ChartMetricUnit.COST && match.matchLength == 0) "Equity" else u.label
                 if (!(u == ChartMetricUnit.COST && match.matchLength == 0)) {
-                    ChartRadio(label, unit == u) { unit = u }
+                    ChartRadio(label, unit == u) { unitOrdinal = u.ordinal }
                 }
             }
         },
@@ -497,9 +500,9 @@ fun GameErrorsChart(
     cpuLabel: String,
     modifier: Modifier = Modifier,
 ) {
-    var showMoves by remember { mutableStateOf(true) }
-    var showDoubles by remember { mutableStateOf(true) }
-    var showTakes by remember { mutableStateOf(true) }
+    var showMoves by rememberSaveable { mutableStateOf(true) }
+    var showDoubles by rememberSaveable { mutableStateOf(true) }
+    var showTakes by rememberSaveable { mutableStateOf(true) }
 
     val moves = game.halfMoves
     if (moves.isEmpty()) {
@@ -593,7 +596,8 @@ fun GameErrorsChart(
 @Composable
 fun MatchLuckChart(match: MatchAnalytics, colors: BoardColors, modifier: Modifier = Modifier) {
     val isMatch = match.matchLength > 0
-    var unit by remember(isMatch) { mutableStateOf(ChartMetricUnit.PER_MOVE) }
+    var unitOrdinal by rememberSaveable(isMatch) { mutableIntStateOf(ChartMetricUnit.PER_MOVE.ordinal) }
+    val unit = ChartMetricUnit.entries.getOrElse(unitOrdinal) { ChartMetricUnit.PER_MOVE }
     val hasLuck = match.games.any { it.luckRolls.any { r -> r.signedLuckEmg != null } || it.playerStats.any { p -> p.rolls > 0 } }
     if (!hasLuck) {
         EmptyChartNote("No luck data available.", modifier)
@@ -659,9 +663,9 @@ fun MatchLuckChart(match: MatchAnalytics, colors: BoardColors, modifier: Modifie
         yTicks = ticks,
         xTickLabel = { i -> bars[i].first },
         controls = {
-            if (isMatch) ChartRadio("Show as Cost", unit == ChartMetricUnit.COST) { unit = ChartMetricUnit.COST }
-            ChartRadio("Show as Equity", unit == ChartMetricUnit.EQUITY) { unit = ChartMetricUnit.EQUITY }
-            ChartRadio("Show as per move", unit == ChartMetricUnit.PER_MOVE) { unit = ChartMetricUnit.PER_MOVE }
+            if (isMatch) ChartRadio("Show as Cost", unit == ChartMetricUnit.COST) { unitOrdinal = ChartMetricUnit.COST.ordinal }
+            ChartRadio("Show as Equity", unit == ChartMetricUnit.EQUITY) { unitOrdinal = ChartMetricUnit.EQUITY.ordinal }
+            ChartRadio("Show as per move", unit == ChartMetricUnit.PER_MOVE) { unitOrdinal = ChartMetricUnit.PER_MOVE.ordinal }
         },
     ) { geom ->
         drawHorizontalGrid(geom, ticks, ink, outlineVar)
@@ -695,7 +699,7 @@ fun GameLuckChart(
     modifier: Modifier = Modifier,
 ) {
     val isMatch = matchLength > 0
-    var showAsCost by remember(isMatch) { mutableStateOf(isMatch) }
+    var showAsCost by rememberSaveable(isMatch) { mutableStateOf(isMatch) }
     val rolls = game.luckRolls
     if (rolls.isEmpty() || rolls.all { it.signedLuckEmg == null }) {
         EmptyChartNote("No roll luck data available.", modifier)

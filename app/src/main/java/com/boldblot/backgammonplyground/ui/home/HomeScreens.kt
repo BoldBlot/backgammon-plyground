@@ -509,7 +509,7 @@ fun HistoryScreen(
     var matches by remember { mutableStateOf<List<MatchEntity>?>(null) }
     var filtering by remember { mutableStateOf(false) }
     var toDelete by remember { mutableStateOf<MatchEntity?>(null) }
-    var summaryOf by remember { mutableStateOf<MatchEntity?>(null) }
+    var summaryMatchId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
     var clear by remember { mutableStateOf<ClearKind?>(null) }
     // Selecting matches for export (Matches tab).
     var selecting by remember { mutableStateOf(false) }
@@ -730,7 +730,10 @@ fun HistoryScreen(
                         fun toggle() { selected = if (checked) selected - m.id else selected + m.id }
                         HistoryRow(
                             m, { if (selecting) toggle() else onReview(m.id) }, { toDelete = m },
-                            onSummary = { summaryOf = m },
+                            onSummary = {
+                                AppLog.i("Match library summary opened: match=${m.id}")
+                                summaryMatchId = m.id
+                            },
                             onQuiz = { onQuiz(m.id) },
                             onFavourite = {
                                 scope.launch {
@@ -844,11 +847,11 @@ fun HistoryScreen(
         onChange = { f -> scope.launch { app.settings.update { it.copy(libraryFilter = if (f.active) f.encode() else "") } } },
         onDismiss = { filtering = false },
     )
-    summaryOf?.let { m ->
+    summaryMatchId?.let { id ->
         com.boldblot.backgammonplyground.ui.review.SavedSummaryDialog(
-            app, m.id, gameNumber = null, startWithMatch = true, onDismiss = { summaryOf = null },
-            onDeleted = { summaryOf = null; scope.launch { matches = app.repository.history() } },
-            onQuiz = { summaryOf = null; onQuiz(m.id) },
+            app, id, gameNumber = null, startWithMatch = true, onDismiss = { summaryMatchId = null },
+            onDeleted = { summaryMatchId = null; scope.launch { matches = app.repository.history() } },
+            onQuiz = { summaryMatchId = null; onQuiz(id) },
         )
     }
     toDelete?.let { m ->
