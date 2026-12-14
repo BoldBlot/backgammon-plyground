@@ -4,7 +4,7 @@
 
 - A .mat file cannot record an automatic double: a game that had one exports with the cube starting at 1.
 
-## 0.10.15 — 2026-12-14 (build 137, internal test)
+## 0.10.15 — 2026-12-14 (build 137)
 
 - The summary **stays open when you turn the phone**, on the same view and game.
 - **Shared pictures** show the analysis level icons too, without the "Only X-ply below this line" line.
