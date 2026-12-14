@@ -4,7 +4,7 @@
 
 - A .mat file cannot record an automatic double: a game that had one exports with the cube starting at 1.
 
-## 0.10.16 — 2026-12-14 (build 138, internal test)
+## 0.10.16 — 2026-12-14 (build 138)
 
 - The summaries, the marked play on shared pictures and the chart legends use **your name** (Settings → Data and
   help) in place of "You". The computer is named by engine and level, for example **PureTD Advanced**, on the game
