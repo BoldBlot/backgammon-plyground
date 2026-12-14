@@ -4,6 +4,19 @@
 
 - A .mat file cannot record an automatic double: a game that had one exports with the cube starting at 1.
 
+## 0.10.14 — 2026-12-14 (build 136, internal test)
+
+- **New Game and Match summaries**, with views as in eXtreme Gammon. Match: Summary, Game per Game, Match
+  progression, Errors, Luck and Dice. Game: Summary, Winning chances, Equity, Errors, Luck and Dice. Pick the view
+  from the menu (in landscape, the side panel, which follows your Side panel setting). The Match summary has a red
+  title; the Game summary a plain one. All the buttons are still there; in portrait, the less used ones are under ⋮.
+- The Summary table now has XG's rows: Level of Play, Performance Rating, errors with their cost in equity and
+  match winning chances, wrong and missed doubles, wrong takes and passes, Jokers, luck cost, and luck based rating
+  and Elo. Dice adds doubles streaks, entering from the bar and race dice.
+- Charts fill the screen and scroll sideways, with the scale kept in place.
+- **Analysis level icons** on each move in the candidate list (bars for 1- to 4-ply, a T for T-Roller), in place of
+  the "Only X-ply below this line" line.
+
 ## 0.10.13 — 2026-12-12 (build 135, internal test)
 
 - A match file that marks an illegal play as Snowie does, **"Illegal play (…)"** with the board after it, now imports.

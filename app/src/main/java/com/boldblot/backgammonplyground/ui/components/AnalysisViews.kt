@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -290,12 +289,8 @@ fun CandidateList(
     val best = analysis.bestEquity
     Column(Modifier.fillMaxWidth()) {
         val rows = analysis.candidates.withIndex().filter { (i, _) -> i < maxRows || i == highlightIndex || i == checkIndex || i in triedIndices || i == finalIndex }
-        var prevDepth: Depth? = null
         for ((i, c) in rows) {
-            // Deeper plays come first; a line marks where the shallower ones start, as their values are on another scale.
-            val depth = Depth.of(c.plies).copy(incomplete = false)
-            if (prevDepth != null && depth != prevDepth) ShallowerBelow(depth)
-            prevDepth = depth
+            val depth = Depth.of(c.plies)
             val diff = c.equity - best
             val sev = XgRules.severity(-diff * factor)
             val isPlayed = i == highlightIndex
@@ -318,7 +313,9 @@ fun CandidateList(
                     .padding(horizontal = 8.dp, vertical = 6.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${i + 1}", Modifier.width(22.dp), style = MaterialTheme.typography.bodySmall,
+                    DepthIcon(depth, Modifier.size(width = 12.dp, height = 14.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("${i + 1}", Modifier.width(18.dp), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         MoveNotation.format(board, player, c.move),
@@ -335,7 +332,7 @@ fun CandidateList(
                 }
                 if (detailed) {
                     val (me, them) = odds(c.probs)
-                    FlowRow(Modifier.padding(start = 22.dp, top = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FlowRow(Modifier.padding(start = 36.dp, top = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OddsChip(moverColor, moverRim, me)
                         OddsChip(opponentColor, opponentRim, them)
                     }
@@ -347,19 +344,6 @@ fun CandidateList(
             Modifier.padding(4.dp), style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-    }
-}
-
-/** The line above the first play searched less deeply than the ones before it. */
-@Composable
-private fun ShallowerBelow(depth: Depth) {
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        HorizontalDivider(Modifier.width(12.dp))
-        Text(
-            " Only ${depth.plain.plies}-ply below this line ",
-            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-        )
-        HorizontalDivider(Modifier.weight(1f))
     }
 }
 
@@ -558,6 +542,10 @@ fun CubeTable(
         val spread = eval.spread?.takeIf { LocalCubeSpread.current }
         val spreadShown = androidx.compose.runtime.remember(eval) { androidx.compose.runtime.mutableStateOf(false) }
         Row(verticalAlignment = Alignment.CenterVertically) {
+            eval.plies?.let { p ->
+                DepthIcon(Depth.of(p), Modifier.size(width = 11.dp, height = 13.dp), cube = true)
+                Spacer(Modifier.width(5.dp))
+            }
             Text(
                 "${eval.label}${if (eval.imported) " (from the .xg file)" else ""} · cubeless chances",
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
