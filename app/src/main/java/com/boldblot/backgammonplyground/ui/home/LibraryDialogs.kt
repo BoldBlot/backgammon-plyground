@@ -241,7 +241,7 @@ fun LibraryFilterDialog(
                 Group("Kind", com.boldblot.backgammonplyground.data.LibraryKind.entries, f.kinds, { it.label }) { set(f.copy(kinds = f.kinds.toggled(it))) }
                 Group("Match length", lengths, f.lengths, { "$it-pt" }) { set(f.copy(lengths = f.lengths.toggled(it))) }
                 Group("My PR grade", com.boldblot.backgammonplyground.data.LibraryView.GRADES, f.grades, { it }) { set(f.copy(grades = f.grades.toggled(it))) }
-                Group("Opponent", opponents, f.opponents, { it }) { set(f.copy(opponents = f.opponents.toggled(it))) }
+                Group("Opponent", opponents, f.opponents, com.boldblot.backgammonplyground.core.Opponent::shown) { set(f.copy(opponents = f.opponents.toggled(it))) }
                 Group("Favourites", listOf(true), if (f.favourites) setOf(true) else emptySet(), { "★ Favourites only" }) { set(f.copy(favourites = !f.favourites)) }
                 Group("Analysis", listOf(true, false), setOfNotNull(f.analyzed), { if (it) "Analyzed" else "Not analyzed" }) { set(f.copy(analyzed = if (f.analyzed == it) null else it)) }
                 Group("Played", com.boldblot.backgammonplyground.data.LibraryPeriod.entries.toList(), setOf(f.period), { it.label }) { set(f.copy(period = it)) }

@@ -263,6 +263,19 @@ object XgImport {
         return MoveRec(b.getInt(at + 64), intArrayOf(b.getInt(at + 100), b.getInt(at + 104)), played, b.getInt(at + 2472) >= 0, plays)
     }
 
+    /** XG Roller, XG Roller+ and XG Roller++ among XG's level numbers. */
+    private val ROLLERS = 1000..1002
+
+    /** The dots of the "XG" icon for a level named [level]: XG Roller none, XG Roller+ one, XG Roller++ two; else null. */
+    fun rollerDots(level: String?): Int? = ROLLERS.firstOrNull { levelName(it) == level }?.let { it - ROLLERS.first }
+
+    /**
+     * [rollerDots] of play [c] in [analysis]. Matches imported before 0.10.16 kept only the analysis's level: its
+     * plays at the deepest depth code are taken to be at that level.
+     */
+    fun rollerDots(c: Candidate, analysis: CheckerAnalysis): Int? = c.xgLevel?.let { rollerDots(levelName(it)) }
+        ?: rollerDots(analysis.level).takeIf { Depth.of(c.plies).plies == Depth.MAX_SEARCH_PLIES }
+
     /** XG's name for an analysis level ("3-ply", "XG Roller++", "rollout"). */
     fun levelName(level: Int): String = when (level) {
         in 0..6 -> "${level + 1}-ply"
@@ -386,7 +399,7 @@ object XgImport {
             // XG lists an illegal play among its candidates: that one is left out. Any other mismatch is not this turn.
             val move = byBoard[board(p.after, d.player)] ?: if (d.illegal != null) return@mapNotNull null else return null
             if (!p.eval[6].isFinite()) return null
-            Candidate(move, p.eval[6], probs(p.eval), depthCode(p.level))
+            Candidate(move, p.eval[6], probs(p.eval), depthCode(p.level), xgLevel = p.level.takeIf { it in ROLLERS })
         }
         if (d.illegal != null) {
             // Not scored: XG's plays are listed, none of them as the one made.

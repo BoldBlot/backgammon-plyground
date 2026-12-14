@@ -335,7 +335,7 @@ data class MatchState(
 
     /** How the opponent is stored with the match ([Opponent.key]) and shown. */
     val opponentKey: String get() = Opponent.key(cpuLevel, mistakes, engine)
-    val opponentLabel: String get() = Opponent.name(cpuLevel, mistakes, engine)
+    val opponentLabel: String get() = Opponent.shown(Opponent.name(cpuLevel, mistakes, engine))
 
     fun ctx(onRoll: Int = game.turn) = game.cubeContext(rules, score, onRoll)
 

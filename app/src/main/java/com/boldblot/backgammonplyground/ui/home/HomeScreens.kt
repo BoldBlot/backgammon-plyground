@@ -763,6 +763,10 @@ fun HistoryScreen(
         val im = withContext(Dispatchers.Default) {
             MatImport.replay(f.match, side, skipBad = f.xg != null).let { im -> if (f.xg != null) XgImport.withAnalysis(im, f.xg, side) else im }
         }
+        f.xg?.let {
+            val rollers = im.games.sumOf { g -> g.state.decisions.sumOf { d -> d.checker?.candidates?.count { c -> c.xgLevel != null } ?: 0 } }
+            AppLog.i("Import: .xg analysis, $rollers plays evaluated by XG's Rollers")
+        }
         if (watched) AppLog.i("Import: neither player (watched) ${im.names[0]} vs ${im.names[1]}, both players' mistakes: $both")
         onImported(app.repository.importMatch(im, both, withAnalysis = f.xg != null, minError = settings?.newErrorsMin ?: 0f, watched = watched))
         return im
@@ -2046,13 +2050,13 @@ private fun DisplaySettings(s: Settings, update: (f: (Settings) -> Settings) -> 
 
 @Composable
 private fun DataSettings(app: PlyGroundApp, s: Settings, update: (f: (Settings) -> Settings) -> Unit, onClear: (ClearKind) -> Unit) {
-    Header("Exported files")
+    Header("Name and exported files")
     var name by remember { mutableStateOf(s.playerName) }
     OutlinedTextField(
         value = name,
         onValueChange = { v -> name = v.take(30); update { it.copy(playerName = name) } },
-        label = { Text("Your name in exported files") },
-        supportingText = { Text("Shown in .mat files for eXtreme Gammon and GNU Backgammon; the computer is named after its engine and PR, e.g. \"PureTD PR 4\" or \"PureTD PR <1\".") },
+        label = { Text("Your name") },
+        supportingText = { Text("Shown in summaries, shared pictures and .mat files for eXtreme Gammon and GNU Backgammon. In .mat files the computer is named after its engine and PR, e.g. \"PureTD PR 4\" or \"PureTD PR <1\".") },
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )

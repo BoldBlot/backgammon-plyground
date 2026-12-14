@@ -1,6 +1,8 @@
 package com.boldblot.backgammonplyground.core
 
+import com.boldblot.backgammonplyground.ui.review.PositionShare
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** Analysis labels name the engine, and say so when an older analysis did not record it. */
@@ -39,5 +41,20 @@ class AnalysisLabelTest {
         val a = PositionAnalysis(cube = cube(null, null)).withRecordedEngine()
         assertEquals("Engine unknown", a.cube!!.label)
         assertEquals("Engine unknown", a.label)
+    }
+
+    /** A game decision's card or picture names the engine, not "Game analysis". */
+    @Test fun gameAnalysisShowsItsEngine() {
+        val a = PositionAnalysis(cube = cube("PureTD", Depth(4).code), label = GAME_ANALYSIS_LABEL)
+        assertEquals("PureTD 4-ply", a.shownLabel)
+        assertEquals("PureTD 5L 4-ply", PositionShare.netLabel(a.shownLabel))
+    }
+
+    @Test fun boldBlotIsCreditedForItsSearchAndRoller() {
+        assertEquals("Search and roller by Bold Blot", PositionShare.creditLine("PureTD 5L T-Roller 48"))
+        assertEquals("Search by Bold Blot", PositionShare.creditLine("PureTD 4L 3-ply, pruned"))
+        assertNull(PositionShare.creditLine("PureTD 5L 1-ply"))
+        assertNull(PositionShare.creditLine("eXtreme Gammon XG Roller++"))
+        assertNull(PositionShare.creditLine("GNU BG 3-ply"))
     }
 }

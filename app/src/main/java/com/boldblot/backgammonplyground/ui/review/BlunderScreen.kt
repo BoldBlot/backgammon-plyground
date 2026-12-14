@@ -383,7 +383,7 @@ private fun BlunderContent(st: BlunderState, b: SavedBlunder, vm: BlunderViewMod
         Box {
             IconButton(onClick = { open = true }) { Icon(Icons.Default.Share, "Share") }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                SharePositionItems(b.decision, b.entity.matchLength, jacoby, PositionShare.title(b.decision, b.entity.matchLength, com.boldblot.backgammonplyground.ui.components.LocalScoreAway.current), capture) { open = false }
+                SharePositionItems(b.decision, b.entity.matchLength, jacoby, PositionShare.title(b.decision, b.entity.matchLength, com.boldblot.backgammonplyground.ui.components.LocalScoreAway.current), capture, b.entity.cpuLevel) { open = false }
             }
         }
     }

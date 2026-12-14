@@ -284,13 +284,13 @@ fun SummarySheet(
                         )
                     }
                     SummaryViewKind.PROGRESSION -> if (match != null) {
-                        MatchProgressionChart(match, colors)
+                        MatchProgressionChart(match, colors, youLabel, cpuLabel)
                     }
                     SummaryViewKind.WIN_CHANCES -> if (currentGame != null) {
-                        GameWinningChancesChart(currentGame, colors)
+                        GameWinningChancesChart(currentGame, colors, youLabel, cpuLabel)
                     }
                     SummaryViewKind.EQUITY -> if (currentGame != null) {
-                        GameEquityChart(currentGame, colors)
+                        GameEquityChart(currentGame, colors, youLabel, cpuLabel)
                     }
                     SummaryViewKind.ERRORS -> if (showMatch && match != null) {
                         MatchErrorsChart(match, colors, youLabel, cpuLabel)

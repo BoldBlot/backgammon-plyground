@@ -1699,7 +1699,7 @@ private fun QuizResultCard(
                 Box {
                     IconButton(onClick = { sharing = true }, icon) { Icon(Icons.Default.Share, "Share") }
                     DropdownMenu(expanded = sharing, onDismissRequest = { sharing = false }) {
-                        SharePositionItems(p, r.analysis, answerIndex, r.cube, capture) { sharing = false }
+                        SharePositionItems(p, r.analysis, answerIndex, r.cube, capture, friend = st.friend) { sharing = false }
                     }
                 }
                 IconButton(onClick = {

@@ -127,7 +127,7 @@ internal fun computeAxisTicks(
 }
 
 @Composable
-fun MatchProgressionChart(match: MatchAnalytics, colors: BoardColors, modifier: Modifier = Modifier) {
+fun MatchProgressionChart(match: MatchAnalytics, colors: BoardColors, youLabel: String, cpuLabel: String, modifier: Modifier = Modifier) {
     if (match.matchLength <= 0) {
         EmptyChartNote("Match progression (MWC %) is available for match play.", modifier)
         return
@@ -148,8 +148,8 @@ fun MatchProgressionChart(match: MatchAnalytics, colors: BoardColors, modifier: 
     StickyYAxisChart(
         modifier = modifier,
         legend = listOf(
-            ChartLegendItem("You MWC ↑", colors.human, colors.humanRim),
-            ChartLegendItem("CPU MWC ↓", colors.cpu, colors.cpuRim),
+            ChartLegendItem("$youLabel MWC ↑", colors.human, colors.humanRim),
+            ChartLegendItem("$cpuLabel MWC ↓", colors.cpu, colors.cpuRim),
         ),
         totalItems = values.size,
         stepDp = 14.dp,
@@ -216,7 +216,7 @@ fun MatchProgressionChart(match: MatchAnalytics, colors: BoardColors, modifier: 
 }
 
 @Composable
-fun GameWinningChancesChart(game: GameAnalytics, colors: BoardColors, modifier: Modifier = Modifier) {
+fun GameWinningChancesChart(game: GameAnalytics, colors: BoardColors, youLabel: String, cpuLabel: String, modifier: Modifier = Modifier) {
     val moves = game.halfMoves
     if (moves.isEmpty() || moves.all { it.probs == null }) {
         EmptyChartNote("No analyzed moves available for Winning chances.", modifier)
@@ -235,7 +235,7 @@ fun GameWinningChancesChart(game: GameAnalytics, colors: BoardColors, modifier: 
             ChartLegendItem("Single", youShades[0], colors.humanRim),
             ChartLegendItem("Gammon", youShades[1]),
             ChartLegendItem("BG", youShades[2]),
-            ChartLegendItem("CPU", cpuShades[0], colors.cpuRim),
+            ChartLegendItem(cpuLabel, cpuShades[0], colors.cpuRim),
         ),
         totalItems = moves.size,
         stepDp = 14.dp,
@@ -329,7 +329,7 @@ fun GameWinningChancesChart(game: GameAnalytics, colors: BoardColors, modifier: 
 }
 
 @Composable
-fun GameEquityChart(game: GameAnalytics, colors: BoardColors, modifier: Modifier = Modifier) {
+fun GameEquityChart(game: GameAnalytics, colors: BoardColors, youLabel: String, cpuLabel: String, modifier: Modifier = Modifier) {
     val moves = game.halfMoves
     if (moves.isEmpty() || moves.all { it.equity == null }) {
         EmptyChartNote("No analyzed moves available for Equity.", modifier)
@@ -349,8 +349,8 @@ fun GameEquityChart(game: GameAnalytics, colors: BoardColors, modifier: Modifier
     StickyYAxisChart(
         modifier = modifier,
         legend = listOf(
-            ChartLegendItem("You (+)", colors.human, colors.humanRim),
-            ChartLegendItem("CPU (−)", colors.cpu, colors.cpuRim),
+            ChartLegendItem("$youLabel (+)", colors.human, colors.humanRim),
+            ChartLegendItem("$cpuLabel (−)", colors.cpu, colors.cpuRim),
         ),
         totalItems = moves.size,
         stepDp = 14.dp,

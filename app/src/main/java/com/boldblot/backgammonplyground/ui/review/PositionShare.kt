@@ -51,7 +51,9 @@ import com.boldblot.backgammonplyground.core.Board
 import com.boldblot.backgammonplyground.core.CheckerAnalysis
 import com.boldblot.backgammonplyground.core.CubeEval
 import com.boldblot.backgammonplyground.core.Player
+import com.boldblot.backgammonplyground.core.Opponent
 import com.boldblot.backgammonplyground.core.PositionAnalysis
+import com.boldblot.backgammonplyground.core.XgImport
 import com.boldblot.backgammonplyground.data.ErrorUnit
 import com.boldblot.backgammonplyground.ui.components.LocalErrorUnit
 import com.boldblot.backgammonplyground.ui.components.err
@@ -164,18 +166,36 @@ class BoardCapture(val layer: GraphicsLayer) {
 @Composable
 fun rememberBoardCapture(): BoardCapture = BoardCapture(rememberGraphicsLayer())
 
+/** The player's name for a shared picture, or null while none is set (Data and help). */
+@Composable
+private fun chosenName(): String? {
+    val app = LocalContext.current.applicationContext as? com.boldblot.backgammonplyground.PlyGroundApp
+    return app?.settings?.settings?.collectAsState(initial = null)?.value?.chosenName
+}
+
 /**
  * The share menu's entries for decision [d]: its XGID, the board as shown ([capture]), and the board
  * with the top five plays (or the cube table). [title] heads the picture ("5-point match · score 2-1").
  */
 @Composable
 fun SharePositionItems(
-    d: DecisionRecord, matchLength: Int, jacoby: Boolean, title: String, capture: BoardCapture, onDone: () -> Unit,
+    d: DecisionRecord, matchLength: Int, jacoby: Boolean, title: String, capture: BoardCapture,
+    /** The match's opponent ([com.boldblot.backgammonplyground.core.MatchState.cpuLevel]): whose name marks its decisions. */
+    opponent: String, onDone: () -> Unit,
 ) {
+    val name = chosenName()
+    val watched = Opponent.watchedNames(opponent)
+    val mine = d.player == Player.HUMAN
+    // Who made the marked decision.
+    val tag = when {
+        watched != null -> if (mine) watched.first else watched.second
+        mine -> name ?: "played"
+        else -> Opponent.displayName(opponent)
+    }
     val study = StudyPosition.of(d, matchLength, jacoby)
     SharePositionItems(
         study?.let { PositionIds.toXgid(it.setup.copy(doubled = it.doubled)) }, title,
-        PositionShare.analysisLines(d, XgRules.errorFactor(matchLength)), capture,
+        PositionShare.analysisLines(d, XgRules.errorFactor(matchLength)), capture, playedTag = tag,
         analysisLabel = (d.checker?.label ?: d.cubeEval?.label)?.ifBlank { null }, onDone = onDone,
     )
 }
@@ -183,13 +203,14 @@ fun SharePositionItems(
 /**
  * The share menu's entries for a saved position [p] (the quiz): its XGID, the board as shown, and the
  * board with the top five plays or the cube actions of [analysis]; [answerIndex] / [answerCube] mark the
- * player's answer, tagged "you".
+ * player's answer, tagged with their name ("you" without one, and always for [friend]'s answers).
  */
 @Composable
 fun SharePositionItems(
     p: StudyPosition, analysis: PositionAnalysis?, answerIndex: Int?, answerCube: DecisionKind?, capture: BoardCapture,
-    noAnalysis: (() -> Unit)? = null, onDone: () -> Unit,
+    noAnalysis: (() -> Unit)? = null, friend: Boolean = false, onDone: () -> Unit,
 ) {
+    val name = chosenName().takeUnless { friend }
     val lines = analysis?.let {
         PositionShare.analysisLines(
             p.board, Player.HUMAN, it.checker, it.cube, response = p.doubled, beavers = p.beavers,
@@ -197,7 +218,7 @@ fun SharePositionItems(
         )
     }.orEmpty()
     val label = analysis?.shownLabel?.ifBlank { null }
-    SharePositionItems(PositionIds.toXgid(p.setup.copy(doubled = p.doubled)), PositionShare.title(p, com.boldblot.backgammonplyground.ui.components.LocalScoreAway.current), lines, capture, playedTag = "you", analysisLabel = label, noAnalysis = noAnalysis, onDone = onDone)
+    SharePositionItems(PositionIds.toXgid(p.setup.copy(doubled = p.doubled)), PositionShare.title(p, com.boldblot.backgammonplyground.ui.components.LocalScoreAway.current), lines, capture, playedTag = name ?: "you", analysisLabel = label, noAnalysis = noAnalysis, onDone = onDone)
 }
 
 /** The share menu's entries: [xgid] as text (if any), the board picture, and the board with [lines] (if any). */
@@ -281,7 +302,9 @@ object PositionShare {
         /** A line of text under all the rows (a cube decision's chances), not a row: it has no equity and no highlight. */
         val note: Boolean = false,
         /** The encoded depth ([Depth.code]) of a candidate move, drawn as a depth icon at the left of the row. */
-        val plies: Int? = null)
+        val plies: Int? = null,
+        /** The dots of the "XG" icon drawn instead, for a play one of XG's Rollers evaluated ([XgImport.rollerDots]). */
+        val xg: Int? = null)
 
     fun text(context: Context, text: String) {
         val send = Intent(Intent.ACTION_SEND).apply {
@@ -378,7 +401,7 @@ object PositionShare {
             return shown.map { i ->
                 val c = a.candidates[i]
                 line("${i + 1}. ${MoveNotation.format(board, player, c.move)}", c.equity, a.bestEquity, i == playedIndex)
-                    .copy(chances = chancesText(c.probs), plies = c.plies)
+                    .copy(chances = chancesText(c.probs), plies = c.plies, xg = XgImport.rollerDots(c, a))
             }
         }
         val e = cube ?: return emptyList()
@@ -460,12 +483,14 @@ object PositionShare {
         // The chances note of a cube decision is only drawn when the picture asks for chances.
         val shown = if (chances) allLines else allLines.filterNot { it.note }
         val label = analysisLabel?.takeIf { shown.isNotEmpty() }?.let(::netLabel)
+        val credit = label?.let(::creditLine)
+        if (shown.isNotEmpty()) AppLog.i("Picture: analysis '${label ?: ""}', credit '${credit ?: ""}', tag '${shown.firstOrNull { it.played }?.let { it.tag ?: playedTag } ?: ""}'")
         // The footer: "Analysis: …" with boldblot.com at its right end (pictures with an analysis).
         val footer = shown.isNotEmpty()
         // A row is a block (its highlight): the play's line, the chances line under it if any, with room above and below.
         val gap = text * 0.3f
         fun block(l: Line) = if (l.note) text * 1.2f else if (chances && l.chances != null) text * 2.65f else text * 1.75f
-        val below = (if (shown.isNotEmpty()) pad + shown.sumOf { (block(it) + gap).toDouble() }.toFloat() + text * 0.4f else 0f) + (if (footer) small * 1.6f else 0f) +
+        val below = (if (shown.isNotEmpty()) pad + shown.sumOf { (block(it) + gap).toDouble() }.toFloat() + text * 0.4f else 0f) + (if (footer) small * 1.6f else 0f) + (if (credit != null) small * 1.4f else 0f) +
             (if (xgid != null) small * 2 else 0f) + pad / 2
         val h = (top + board.height + below).toInt()
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -501,7 +526,7 @@ object PositionShare {
             val textX = if (l.plies != null) pad + iconW + iconGap else pad
             l.plies?.let { plies ->
                 val iconTop = line1 - text * 0.35f - iconH / 2f
-                drawDepthIcon(c, Depth.of(plies), pad, iconTop, iconW, iconH, dark, rowTint)
+                drawDepthIcon(c, Depth.of(plies), pad, iconTop, iconW, iconH, dark, rowTint, xg = l.xg)
             }
             c.drawText(l.text + if (l.played) "   (${l.tag ?: playedTag} · ${l.severity.label})" else "", textX, line1, if (l.played) bold else sans)
             c.drawText(eq(l.equity), w - pad - text * 5.5f, mid, mono)
@@ -520,6 +545,10 @@ object PositionShare {
             val foot = Paint(sans).apply { textSize = small; color = grey }
             if (label != null) c.drawText("Analysis: $label", pad, y, foot)
             c.drawText(SITE, w - pad, y, Paint(foot).apply { textAlign = Paint.Align.RIGHT })
+            if (credit != null) {
+                y += small * 1.4f
+                c.drawText(credit, pad, y, foot)
+            }
             y += small * 1.6f
         }
         if (xgid != null) {
@@ -528,6 +557,20 @@ object PositionShare {
         }
         return out
     }
+
+    /**
+     * The credit under an analysis label: PureTD's search in PlyGround is Bold Blot's, and so are the games it plays out
+     * (T-Roller, the roller). Nothing for 1-ply (the network alone) or for another program's analysis.
+     */
+    fun creditLine(label: String): String? = when {
+        !label.startsWith("PureTD") -> null
+        ROLLER.containsMatchIn(label) -> "Search and roller by Bold Blot"
+        (SEARCH_PLIES.find(label)?.groupValues?.get(1)?.toInt() ?: 1) >= 2 -> "Search by Bold Blot"
+        else -> null
+    }
+
+    private val ROLLER = Regex("""T-Roller|\b\d/\d+/\d+\b""")
+    private val SEARCH_PLIES = Regex("""(\d)-ply""")
 
     /** The site named at the foot of a picture with an analysis. */
     const val SITE = "boldblot.com"

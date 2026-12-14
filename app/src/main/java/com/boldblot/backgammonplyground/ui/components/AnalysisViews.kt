@@ -313,7 +313,7 @@ fun CandidateList(
                     .padding(horizontal = 8.dp, vertical = 6.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    DepthIcon(depth, Modifier.size(width = 12.dp, height = 14.dp))
+                    DepthIcon(depth, Modifier.size(width = 12.dp, height = 14.dp), xg = com.boldblot.backgammonplyground.core.XgImport.rollerDots(c, analysis))
                     Spacer(Modifier.width(6.dp))
                     Text("${i + 1}", Modifier.width(18.dp), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -542,8 +542,10 @@ fun CubeTable(
         val spread = eval.spread?.takeIf { LocalCubeSpread.current }
         val spreadShown = androidx.compose.runtime.remember(eval) { androidx.compose.runtime.mutableStateOf(false) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            eval.plies?.let { p ->
-                DepthIcon(Depth.of(p), Modifier.size(width = 11.dp, height = 13.dp), cube = true)
+            // An imported decision has no depth of ours: only XG's Rollers have an icon.
+            val xg = com.boldblot.backgammonplyground.core.XgImport.rollerDots(eval.level)
+            (eval.plies ?: xg?.let { Depth.MAX_SEARCH_PLIES })?.let { p ->
+                DepthIcon(Depth.of(p), Modifier.size(width = 11.dp, height = 13.dp), cube = true, xg = xg)
                 Spacer(Modifier.width(5.dp))
             }
             Text(

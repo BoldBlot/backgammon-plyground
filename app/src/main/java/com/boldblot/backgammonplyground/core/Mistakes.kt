@@ -174,7 +174,7 @@ object Opponent {
         watchedNames(key)?.let { (a, b) -> "$a vs $b" } ?: key.takeIf { it.startsWith(IMPORTED) }?.removePrefix(IMPORTED)
 
     /** "vs <opponent>" as lists put it; a watched match is just its two players. */
-    fun versus(key: String): String = if (isWatched(key)) name(key) else "vs " + name(key)
+    fun versus(key: String): String = if (isWatched(key)) name(key) else "vs " + displayName(key)
 
     fun key(level: CpuLevel, rate: MistakeRate?, engine: EngineKind = EngineKind.PURETD): String =
         (if (engine == EngineKind.PURETD) "" else "${engine.name}@") + levelKey(level, rate)
@@ -216,6 +216,19 @@ object Opponent {
      * opponent's estimated PR, "PureTD PR 7.3".
      */
     fun name(key: String): String = importedName(key) ?: parse(key).let { (l, r) -> name(l, r, engine(key)) }
+
+    /**
+     * The computer's name on screen: engine and level, "PureTD Advanced" (a preset), "PureTD Maximum", or a custom
+     * opponent's estimated PR, "PureTD PR 7.3"; an imported match's opponent by name. Exported files use [name].
+     */
+    fun displayName(key: String): String = importedName(key) ?: shown(name(key))
+
+    /** A [name] as screens show it (the library's filter stores [name]s); anything else as it is. */
+    fun shown(name: String): String {
+        val levels = MistakeRate.presets.associate { it.name to it.description } + ("PR <1" to CpuLevel.MAXIMUM.label) + ("PR <2" to CpuLevel.STRONG.label)
+        for (e in EngineKind.entries) for ((pr, level) in levels) if (name == "${e.label} $pr") return "${e.label} $level"
+        return name
+    }
 
     fun name(level: CpuLevel, rate: MistakeRate?, engine: EngineKind = EngineKind.PURETD): String {
         val pr = when {

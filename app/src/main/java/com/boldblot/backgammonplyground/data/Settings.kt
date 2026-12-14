@@ -497,6 +497,9 @@ data class Settings(
     val quizAnswersUnit: QuizBucket = QuizBucket.DAY,
     val quizAnswersCount: Int = QuizBucket.DAY.usual,
 ) {
+    /** The name set in Data and help, or null while it is blank or the default. */
+    val chosenName: String? get() = playerName.trim().takeIf { it.isNotEmpty() && it != "Player" }
+
     /** The label keys in use: the automatic ones not turned off, then the player's own. */
     val labelKeys: List<String>
         get() = com.boldblot.backgammonplyground.core.AutoLabel.entries.filter { it.name !in labelsOff }.map { it.name } +

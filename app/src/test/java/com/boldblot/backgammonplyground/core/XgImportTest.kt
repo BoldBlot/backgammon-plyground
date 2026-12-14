@@ -87,6 +87,18 @@ class XgImportTest {
     }
 
     @Test
+    fun xgRollersGetTheirDots() {
+        assertEquals(listOf(0, 1, 2), listOf(1000, 1001, 1002).map { XgImport.rollerDots(XgImport.levelName(it)) })
+        assertEquals(null, XgImport.rollerDots("3-ply"))
+        val c = Candidate(Move.NONE, 0f, emptyList(), Depth.MAX_SEARCH_PLIES * 10, xgLevel = 1001)
+        val a = CheckerAnalysis(listOf(c), 0, 0f, 0f, 0f, legalMoves = 1, plies = c.plies, engine = XgImport.ENGINE, level = "XG Roller++")
+        assertEquals(1, XgImport.rollerDots(c, a))
+        // A match imported before the level was kept: the deepest plays take the analysis's level, a 3-ply one does not.
+        assertEquals(2, XgImport.rollerDots(c.copy(xgLevel = null), a))
+        assertEquals(null, XgImport.rollerDots(c.copy(xgLevel = null, plies = Depth(3).code), a))
+    }
+
+    @Test
     fun survivesJson() {
         val m = XgImport.withAnalysis(MatImport.replay(xg.match, 1), xg, 1)
         val g = m.games.first().state

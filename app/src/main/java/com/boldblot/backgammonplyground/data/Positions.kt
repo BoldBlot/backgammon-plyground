@@ -562,7 +562,7 @@ class PositionsRepository(private val db: AppDatabase) {
         private const val FAVOURITES_NAME = "Favourites"
 
         /** The analysis label of positions added from the blunder list (the game's own analysis). */
-        const val GAME_ANALYSIS = "Game analysis"
+        const val GAME_ANALYSIS = com.boldblot.backgammonplyground.core.GAME_ANALYSIS_LABEL
 
         /**
          * The export's text: one XGID per line for each stored (xgid, doubled, beavers), with the double on offer for

@@ -1536,6 +1536,7 @@ private fun GameOverDialog(
     val railRight = uiState.settings.railRight
 
     var analytics by remember(info.matchId, info.gameNumber) { mutableStateOf<MatchAnalytics?>(null) }
+    var opponentName by remember(info.matchId) { mutableStateOf<String?>(null) }
     var eloPair by remember(info.matchId, info.gameNumber) { mutableStateOf<Pair<Double?, Double?>>(info.match?.eloBefore to info.match?.eloAfter) }
     LaunchedEffect(info, analysisLeft) {
         val t0 = System.currentTimeMillis()
@@ -1555,6 +1556,7 @@ private fun GameOverDialog(
                         )
                     }
                 } else null
+                opponentName = m?.let { com.boldblot.backgammonplyground.core.Opponent.displayName(it.cpuLevel) }
                 Triple(a, info.match?.eloBefore ?: m?.eloBefore, info.match?.eloAfter ?: m?.eloAfter)
             }
         }.onSuccess { (a, b, e) ->
@@ -1594,7 +1596,9 @@ private fun GameOverDialog(
         val effectiveStartWithMatch = if (savedMode == -1) startWithMatch else (savedMode == 1 && allowMatchSwitch)
         val effectiveGameNumber = savedGame.takeIf { n -> a.games.any { it.gameNumber == n } } ?: info.gameNumber
         val effectiveView = SummaryViewKind.entries.getOrElse(savedViewOrdinal) { SummaryViewKind.SUMMARY }
-        val winnerName = info.matchWinner?.let { if (it == Player.HUMAN) "You" else "Computer" }
+        val youLabel = uiState.settings.chosenName ?: "You"
+        val cpuLabel = opponentName ?: "Computer"
+        val winnerName = info.matchWinner?.let { if (it == Player.HUMAN) youLabel else cpuLabel }
         val reviewIsMistakes = info.afterMatch && (info.mistakes > 0 || analysisLeft > 0)
         val actions = SummaryActions(
             primaryLabel = if (info.matchOver) "Done" else "Next game",
@@ -1622,8 +1626,8 @@ private fun GameOverDialog(
             allowMatchSwitch = allowMatchSwitch,
             matchLength = info.matchLength,
             colors = colors,
-            youLabel = "You",
-            cpuLabel = "Computer",
+            youLabel = youLabel,
+            cpuLabel = cpuLabel,
             winnerName = winnerName,
             railRight = railRight,
             actions = actions,

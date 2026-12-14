@@ -22,10 +22,13 @@ sealed interface DepthIconSpec {
 
     data class PlyBars(val filled: Int, override val incomplete: Boolean) : DepthIconSpec
     data class TRoller(val dots: Int, override val incomplete: Boolean) : DepthIconSpec
+    /** eXtreme Gammon's Rollers, in analyses read from .xg files: "XG", with 0 (Roller), 1 (+) or 2 (++) dots. */
+    data class XgRoller(val dots: Int) : DepthIconSpec { override val incomplete: Boolean get() = false }
 }
 
 /** Maps an analysis [Depth] (1-4 ply, T-Roller, or legacy game search) to its icon shape. */
-fun depthIconSpec(depth: Depth): DepthIconSpec {
+fun depthIconSpec(depth: Depth, xg: Int? = null): DepthIconSpec {
+    if (xg != null) return DepthIconSpec.XgRoller(xg)
     val search = depth.search
     return if (search != null && search.games > 0) {
         val dots = when {
@@ -45,15 +48,26 @@ fun depthIconSpec(depth: Depth): DepthIconSpec {
  * T badge with 1-3 dots for T-Roller and legacy game searches.
  */
 @Composable
-fun DepthIcon(depth: Depth, modifier: Modifier = Modifier.size(width = 12.dp, height = 14.dp), cube: Boolean = false) {
-    val spec = depthIconSpec(depth)
+fun DepthIcon(depth: Depth, modifier: Modifier = Modifier.size(width = 12.dp, height = 14.dp), cube: Boolean = false, xg: Int? = null) {
+    val spec = depthIconSpec(depth, xg)
     val ink = MaterialTheme.colorScheme.onSurface
     val cutout = MaterialTheme.colorScheme.surface
-    val desc = depth.label(cube = cube)
+    val desc = if (xg != null) "XG Roller" + "+".repeat(xg) else depth.label(cube = cube)
     Canvas(modifier.semantics { contentDescription = desc }) {
         val sx = size.width / 12f
         val sy = size.height / 14f
         when (spec) {
+            is DepthIconSpec.XgRoller -> {
+                drawRoundRect(color = ink, topLeft = Offset(0f, 0.6f * sy), size = Size(12f * sx, 9.4f * sy), cornerRadius = CornerRadius(2.1f * sx, 2.1f * sy))
+                val letters = Path().apply {
+                    for (s in XG_LETTERS) {
+                        moveTo(s[0] * sx, s[1] * sy)
+                        for (i in 2 until s.size step 2) lineTo(s[i] * sx, s[i + 1] * sy)
+                    }
+                }
+                drawPath(letters, color = cutout, style = Stroke(width = XG_STROKE * sx))
+                for (cx in xgDots(spec.dots)) drawCircle(color = ink, radius = 1.15f * sx, center = Offset(cx * sx, 12.5f * sy))
+            }
             is DepthIconSpec.PlyBars -> {
                 val ys = floatArrayOf(10.6f, 7.4f, 4.2f, 1.0f)
                 for (i in 0..3) {
@@ -122,6 +136,20 @@ fun DepthIcon(depth: Depth, modifier: Modifier = Modifier.size(width = 12.dp, he
     }
 }
 
+/** "XG" as strokes on the icon's 12 x 14 grid (x, y pairs): the two strokes of the X, then the G. */
+private val XG_LETTERS = listOf(
+    floatArrayOf(1.5f, 2.6f, 5.0f, 8.0f),
+    floatArrayOf(5.0f, 2.6f, 1.5f, 8.0f),
+    floatArrayOf(10.6f, 3.1f, 8.0f, 2.8f, 6.9f, 4.0f, 6.9f, 6.6f, 8.0f, 7.8f, 10.3f, 7.6f, 10.3f, 5.6f, 8.8f, 5.6f),
+)
+private const val XG_STROKE = 1.15f
+
+private fun xgDots(n: Int): FloatArray = when (n) {
+    0 -> floatArrayOf()
+    1 -> floatArrayOf(6.0f)
+    else -> floatArrayOf(4.1f, 7.9f)
+}
+
 private fun argbWithAlpha(argb: Int, alpha: Float): Int = android.graphics.Color.argb(
     (android.graphics.Color.alpha(argb) * alpha).roundToInt().coerceIn(0, 255),
     android.graphics.Color.red(argb),
@@ -143,8 +171,9 @@ fun drawDepthIcon(
     height: Float,
     ink: Int,
     cutout: Int,
+    xg: Int? = null,
 ) {
-    val spec = depthIconSpec(depth)
+    val spec = depthIconSpec(depth, xg)
     val sx = width / 12f
     val sy = height / 14f
     val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -154,6 +183,20 @@ fun drawDepthIcon(
         style = android.graphics.Paint.Style.STROKE
     }
     when (spec) {
+        is DepthIconSpec.XgRoller -> {
+            fill.color = ink
+            canvas.drawRoundRect(left, top + 0.6f * sy, left + 12f * sx, top + 10.0f * sy, 2.1f * sx, 2.1f * sy, fill)
+            val letters = android.graphics.Path().apply {
+                for (s in XG_LETTERS) {
+                    moveTo(left + s[0] * sx, top + s[1] * sy)
+                    for (i in 2 until s.size step 2) lineTo(left + s[i] * sx, top + s[i + 1] * sy)
+                }
+            }
+            stroke.color = cutout
+            stroke.strokeWidth = XG_STROKE * sx
+            canvas.drawPath(letters, stroke)
+            for (cx in xgDots(spec.dots)) canvas.drawCircle(left + cx * sx, top + 12.5f * sy, 1.15f * sx, fill)
+        }
         is DepthIconSpec.PlyBars -> {
             val ys = floatArrayOf(10.6f, 7.4f, 4.2f, 1.0f)
             for (i in 0..3) {

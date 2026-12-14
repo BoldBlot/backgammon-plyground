@@ -83,6 +83,9 @@ data class StudyPosition(val setup: PositionSetup, val doubled: Boolean, val bea
     }
 }
 
+/** The [PositionAnalysis.label] that marks the game's own analysis; shown, it gives way to the engine's name. */
+const val GAME_ANALYSIS_LABEL = "Game analysis"
+
 /** A saved position's analysis: a checker play's candidates, or the cube decision (the doubler's view). */
 @Serializable
 data class PositionAnalysis(
@@ -98,7 +101,7 @@ data class PositionAnalysis(
     fun markedObsolete(): PositionAnalysis? = copy(checker = checker?.markedObsolete(), cube = cube?.markedObsolete()).takeIf { it != this }
 
     /** The label as shown: [label] (or the analysis's own), " (obsolete)" after it. */
-    val shownLabel: String get() = label.ifBlank { checker?.label ?: cube?.label ?: "" }.let { l ->
+    val shownLabel: String get() = label.takeUnless { it.isBlank() || it == GAME_ANALYSIS_LABEL }.orEmpty().ifEmpty { checker?.label ?: cube?.label ?: label }.let { l ->
         if (obsolete && l.isNotBlank() && !l.endsWith(OBSOLETE)) l + OBSOLETE else l
     }
 

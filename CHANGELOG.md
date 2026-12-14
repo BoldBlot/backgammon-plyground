@@ -4,6 +4,16 @@
 
 - A .mat file cannot record an automatic double: a game that had one exports with the cube starting at 1.
 
+## 0.10.16 — 2026-12-14 (build 138, internal test)
+
+- The summaries, the marked play on shared pictures and the chart legends use **your name** (Settings → Data and
+  help) in place of "You". The computer is named by engine and level, for example **PureTD Advanced**, on the game
+  screen, in the Match Library and in the summaries. Exported .mat files are as before.
+- Shared pictures of game decisions name the **engine and depth** in place of "Game analysis", and credit Bold
+  Blot's search and roller where they were used.
+- Imported eXtreme Gammon analyses show an **XG icon** for XG Roller (no dots), XG Roller+ (one dot) and XG
+  Roller++ (two dots).
+
 ## 0.10.15 — 2026-12-14 (build 137)
 
 - The summary **stays open when you turn the phone**, on the same view and game.

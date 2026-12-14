@@ -46,7 +46,7 @@ data class LibraryFilter(
         if (outcomes.isNotEmpty()) add(outcomes.joinToString(" or ") { it.label })
         if (kinds.isNotEmpty()) add(kinds.joinToString(" or ") { it.label })
         if (lengths.isNotEmpty()) add(lengths.sorted().joinToString(", ") { "$it-pt" })
-        if (opponents.isNotEmpty()) add(if (opponents.size == 1) "vs ${opponents.first()}" else "${opponents.size} opponents")
+        if (opponents.isNotEmpty()) add(if (opponents.size == 1) "vs ${Opponent.shown(opponents.first())}" else "${opponents.size} opponents")
         if (grades.isNotEmpty()) add(if (grades.size == 1) grades.first() else "${grades.size} PR grades")
         if (favourites) add("Favourites")
         analyzed?.let { add(if (it) "Analyzed" else "Not analyzed") }

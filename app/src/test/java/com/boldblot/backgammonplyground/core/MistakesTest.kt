@@ -126,4 +126,15 @@ class MistakesTest {
         assertEquals("Ann Smith", com.boldblot.backgammonplyground.ui.review.MatFiles.fileName("  Ann: \"Smith\" "))
         assertEquals("Player", com.boldblot.backgammonplyground.ui.review.MatFiles.fileName("  "))
     }
+
+    @Test fun screensNameTheOpponentByEngineAndLevel() {
+        assertEquals("PureTD Advanced", Opponent.displayName(Opponent.key(CpuLevel.MISTAKES, MistakeRate.PR6)))
+        assertEquals("vs PureTD Expert", Opponent.versus(Opponent.key(CpuLevel.MISTAKES, MistakeRate.PR4)))
+        assertEquals("PureTD Maximum", Opponent.displayName(Opponent.key(CpuLevel.MAXIMUM, null)))
+        assertEquals("PureTD Strong", Opponent.displayName(Opponent.key(CpuLevel.STRONG, null)))
+        val custom = Opponent.key(CpuLevel.MISTAKES, MistakeRate(0.3f, 0.08f))
+        assertEquals(Opponent.name(custom), Opponent.displayName(custom))
+        assertEquals("Bob", Opponent.displayName(Opponent.imported("Bob")))
+        assertEquals("Ann vs Bob", Opponent.displayName(Opponent.watched("Ann", "Bob")))
+    }
 }

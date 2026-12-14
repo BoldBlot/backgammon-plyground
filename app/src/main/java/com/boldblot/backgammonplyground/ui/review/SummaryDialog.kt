@@ -133,8 +133,8 @@ fun SavedSummaryDialog(
         }
 
         val watched = Opponent.watchedNames(m.cpuLevel)
-        val youLabel = watched?.first ?: "You"
-        val cpuLabel = watched?.second ?: "CPU"
+        val youLabel = watched?.first ?: settings?.chosenName ?: "You"
+        val cpuLabel = watched?.second ?: Opponent.displayName(m.cpuLevel)
         val winnerName = m.winner?.let { if (it == Player.HUMAN) youLabel else cpuLabel }
         val allowMatchSwitch = a.games.size > 1 || m.status != MatchStatus.IN_PROGRESS
 
