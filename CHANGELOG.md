@@ -4,7 +4,7 @@
 
 - A .mat file cannot record an automatic double: a game that had one exports with the cube starting at 1.
 
-## 0.10.17 — 2026-12-15 (build 139, internal test)
+## 0.10.17 — 2026-12-15 (build 139)
 
 - The **cube table shows the gain as well as the loss**, as eXtreme Gammon and GNU Backgammon do: every row is set
   against the best action, so when the opponent would be wrong to take (or to pass), the other row shows the
