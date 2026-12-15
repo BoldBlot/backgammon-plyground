@@ -52,12 +52,29 @@ class PositionShareTest {
         assertEquals(listOf(false, false, true), lines(DecisionKind.DOUBLE).map { it.played })
         // No double: the doubler's error.
         assertEquals(Severity.BLUNDER, lines(DecisionKind.NO_DOUBLE)[0].severity)
-        // With the double offered: take and pass only.
+        // With the double offered: XG's doubler rows, the answer's row at the taker's error, the gain beside it.
         val take = lines(DecisionKind.TAKE, response = true)
-        assertEquals(listOf("Take", "Pass"), take.map { it.text })
-        assertEquals(listOf(true, false), take.map { it.played })
-        assertEquals(Severity.BLUNDER, take[0].severity)
+        assertEquals(listOf("No double", "Double, take", "Double, pass"), take.map { it.text })
+        assertEquals(listOf(false, true, false), take.map { it.played })
+        assertEquals(Severity.BLUNDER, take[1].severity)
         assertTrue(take.all { it.plies == null })
+        assertEquals(Severity.NONE, lines(DecisionKind.PASS, response = true)[2].severity)
+    }
+
+    @Test
+    fun `every row is set against the best action, the gain of a wrong answer positive`() {
+        // Pass case (D/T 1.20 beats D/P 1.00): No double -0.20, Double, take +0.20 (as XG's +0.160 on Redouble/Take).
+        val pass = lines(null)
+        assertEquals(listOf(-0.20f, 0.20f, 0f), pass.map { Math.round(it.diff * 100) / 100f })
+        // Take case (GNU BG: ND +0.755, D/T +0.833, D/P +1.000): -0.078, 0, +0.167 on Double, pass.
+        val takeEval = CubeEval(
+            0.755f, 0.833f, 1.00f, 0.833f, shouldDouble = true, shouldTake = true, optional = false, cubeAvailable = true, probs = emptyList(),
+        )
+        val take = PositionShare.analysisLines(
+            Board.INITIAL, Player.HUMAN, null, takeEval, response = false, beavers = false,
+            playedIndex = null, playedKind = null, factor = 1f,
+        )
+        assertEquals(listOf(-0.078f, 0f, 0.167f), take.map { Math.round(it.diff * 1000) / 1000f })
     }
 
     @Test

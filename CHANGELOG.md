@@ -4,6 +4,16 @@
 
 - A .mat file cannot record an automatic double: a game that had one exports with the cube starting at 1.
 
+## 0.10.17 — 2026-12-15 (build 139, internal test)
+
+- The **cube table shows the gain as well as the loss**, as eXtreme Gammon and GNU Backgammon do: every row is set
+  against the best action, so when the opponent would be wrong to take (or to pass), the other row shows the
+  doubler's gain in grey, for example **+0.167** on Double, pass. The coloured pill stays on the error of the
+  decision made. This is in Analyze Position, My positions, quizzes, the game, the review, the Deep dive and
+  shared pictures.
+- A **take decision shows the doubler's three rows** (No double, Double take, Double pass) with the answer marked,
+  as XG does, and a "Best answer" line. The Deep dive shows the doubler's equities there too.
+
 ## 0.10.16 — 2026-12-14 (build 138)
 
 - The summaries, the marked play on shared pictures and the chart legends use **your name** (Settings → Data and

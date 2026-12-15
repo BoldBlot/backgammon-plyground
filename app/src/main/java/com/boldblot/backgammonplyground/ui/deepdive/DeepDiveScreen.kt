@@ -861,40 +861,49 @@ private fun TrackedPills(st: DeepDiveState, i: Int, unit: ErrorUnit) {
 @Composable
 private fun CubeRows(st: DeepDiveState, e: CubeEval, v: com.boldblot.backgammonplyground.core.DeepDive.Version, i: Int, unit: ErrorUnit) {
     val doubled = v.position.doubled
-    // The doubler's values; a take decision shows the taker's (the bottom player's).
+    // As in XG, the doubler's rows and values, also on a take decision. Only the match winning chance is the bottom
+    // player's, who is the taker there: [sign] turns a row's equity into that.
     val sign = if (doubled) -1f else 1f
     val takes = e.doubleTake <= e.doublePass
-    val noDouble = Triple("No double", sign * e.noDouble, listOf(DecisionKind.NO_DOUBLE))
+    val after = minOf(e.doubleTake, e.doublePass)
+    val noDouble = Triple("No double", e.noDouble, listOf(DecisionKind.NO_DOUBLE))
     val rows: List<Triple<String, Float, List<DecisionKind>>> = when (st.cubeView) {
-        CubeScope.ALL -> if (doubled) listOf(
-            noDouble,
-            Triple("Take", -e.doubleTake, listOf(DecisionKind.TAKE)),
-            Triple("Pass", -e.doublePass, listOf(DecisionKind.PASS)),
-        ) else listOf(
+        CubeScope.ALL -> listOf(
             noDouble,
             Triple("Double, take", e.doubleTake, listOf(DecisionKind.TAKE)),
             Triple("Double, pass", e.doublePass, listOf(DecisionKind.PASS)),
         )
         CubeScope.DOUBLE -> listOf(
             noDouble,
-            Triple(if (takes) "Double, take" else "Double, pass", sign * minOf(e.doubleTake, e.doublePass), listOf(DecisionKind.DOUBLE)),
+            Triple(if (takes) "Double, take" else "Double, pass", after, listOf(DecisionKind.DOUBLE)),
         )
         CubeScope.TAKE -> listOf(
-            Triple(if (doubled) "Take" else "Double, take", sign * e.doubleTake, listOf(DecisionKind.TAKE)),
-            Triple(if (doubled) "Pass" else "Double, pass", sign * e.doublePass, listOf(DecisionKind.PASS)),
+            Triple("Double, take", e.doubleTake, listOf(DecisionKind.TAKE)),
+            Triple("Double, pass", e.doublePass, listOf(DecisionKind.PASS)),
         )
+    }
+    // Each row against the best action of the view, as XG's bracketed column: the loss of a worse row, and the gain of one the opponent would wrongly allow.
+    val ref = when (st.cubeView) {
+        CubeScope.ALL -> if (e.cubeAvailable) maxOf(e.noDouble, after) else after
+        CubeScope.DOUBLE -> maxOf(e.noDouble, after)
+        CubeScope.TAKE -> after
     }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         for ((label, value, kinds) in rows) {
             val k = st.tracked.indexOfFirst { it is Tracked.Cube && it.kind in kinds }
             val c = if (k >= 0) st.colorOf(k) else Color.Transparent
+            val diff = value - ref
             Row(
                 Modifier.fillMaxWidth().background(c.copy(alpha = if (k >= 0) 0.18f else 0f), RoundedCornerShape(6.dp))
                     .border(if (k >= 0) 2.dp else 0.dp, c, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
             ) {
                 Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 Text(eq(value), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
-                DeepDive.mwc(v.position, value)?.let {
+                if (kotlin.math.abs(diff) > 0.0005f) Text(
+                    "  ${err(diff, unit)}", style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                DeepDive.mwc(v.position, sign * value)?.let {
                     Text("  MWC ${pctText(it)}", style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
                 }
             }

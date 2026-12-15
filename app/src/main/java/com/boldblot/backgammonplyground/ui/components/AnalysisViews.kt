@@ -521,19 +521,22 @@ fun CubeTable(
             if (beaver) CubeRow("Double, beaver", 2 * eval.doubleTake, 2 * eval.doubleTake - optimal, factor, doubled && answerRow == 3, playedDouble && playedRow == 3, mineLabel, pill = made == null || made == 3)
             Text("Best: $best", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
         } else {
-            val (take, pass, beaver) = DecisionMath.responseEquities(eval, beavers || kind == DecisionKind.BEAVER)
-            val best = maxOf(take, pass, beaver ?: take)
-            // The answer made: only its row carries the error pill (a pass that is right shows no pill on Take).
+            // As in XG, a take decision shows the doubler's rows: the gain of the answer that costs the taker.
+            val beaverRow = beavers || kind == DecisionKind.BEAVER
+            val after = DecisionMath.afterDouble(eval, beaverRow)
+            val optimal = if (eval.cubeAvailable) maxOf(eval.noDouble, after) else after
+            // The answer made: only its row carries the taker's error pill (a pass that is right shows no pill on Take).
             val made = (mine ?: played ?: kind)?.takeIf { it == DecisionKind.TAKE || it == DecisionKind.PASS || it == DecisionKind.BEAVER }
-            CubeRow("Take", take, take - best, factor, mine == DecisionKind.TAKE, played == DecisionKind.TAKE, mineLabel, pill = made == null || made == DecisionKind.TAKE)
-            CubeRow("Pass", pass, pass - best, factor, mine == DecisionKind.PASS, played == DecisionKind.PASS, mineLabel, pill = made == null || made == DecisionKind.PASS)
-            if (beaver != null) CubeRow("Beaver", beaver, beaver - best, factor, mine == DecisionKind.BEAVER, played == DecisionKind.BEAVER, mineLabel, pill = made == null || made == DecisionKind.BEAVER)
-            val bestName = when {
-                beaver != null && beaver > take && beaver >= pass -> "Beaver"
-                take >= pass -> "Take"
-                else -> "Pass"
-            }
-            Text("Best: $bestName", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            @Composable fun row(label: String, answer: DecisionKind, value: Float) = CubeRow(
+                label, value, value - optimal, factor, mine == answer, played == answer, mineLabel,
+                pill = made == null || made == answer, pillDiff = -DecisionMath.takeError(eval, answer, beaverRow),
+            )
+            if (eval.cubeAvailable) CubeRow("No double", eval.noDouble, eval.noDouble - optimal, factor, pill = false)
+            row("Double, take", DecisionKind.TAKE, eval.doubleTake)
+            row("Double, pass", DecisionKind.PASS, eval.doublePass)
+            if (beaverRow) row("Double, beaver", DecisionKind.BEAVER, 2 * eval.doubleTake)
+            Text("Best: ${bestCubeLabel(eval, null, beavers)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Text("Best answer: ${bestCubeLabel(eval, kind, beavers)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         val c = colors ?: com.boldblot.backgammonplyground.ui.board.BoardColors.gray()
         val human = c.human to c.humanRim
@@ -571,8 +574,11 @@ private fun CubeRow(
     label: String, equity: Float, diff: Float, factor: Float, mine: Boolean = false, played: Boolean = false, mineLabel: String = "my answer",
     /** The error as a coloured pill (the decision made, or none known); otherwise the difference in plain grey. */
     pill: Boolean = true,
+    /** The error the pill shows when it is not the row's [diff]: a take decision's row shows the taker's error, its [diff] being the doubler's. */
+    pillDiff: Float? = null,
 ) {
-    val sev = XgRules.severity(-diff * factor)
+    val shown = pillDiff ?: diff
+    val sev = XgRules.severity(-shown * factor)
     Row(
         Modifier.fillMaxWidth().let { if (mine) it.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f), RoundedCornerShape(6.dp)) else it },
         verticalAlignment = Alignment.CenterVertically,
@@ -582,10 +588,9 @@ private fun CubeRow(
         if (played) Tag("played")
         Text(eq(equity), Modifier.width(70.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
         Box(Modifier.width(76.dp), contentAlignment = Alignment.CenterEnd) {
-            if (diff < -0.0005f) {
-                if (pill) ErrorPill(errText(diff), sev, style = MaterialTheme.typography.bodySmall, mono = true)
-                else Text(errText(diff), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            // As in XG: every row against the best action, the loss of a worse one and the gain of one the opponent would wrongly allow.
+            if (pill && shown < -0.0005f) ErrorPill(errText(shown), sev, style = MaterialTheme.typography.bodySmall, mono = true)
+            else if (kotlin.math.abs(diff) > 0.0005f) Text(errText(diff), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
