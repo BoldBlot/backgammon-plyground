@@ -4,7 +4,11 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /** One kept quiz answer (see [com.boldblot.backgammonplyground.data.QuizAnswerEntity]). */
-data class QuizAnswer(val at: Long, val positionId: Long, val verdict: Verdict, val error: Float, val cube: Boolean, val match: Boolean) {
+data class QuizAnswer(
+    val at: Long, val positionId: Long, val verdict: Verdict, val error: Float, val cube: Boolean, val match: Boolean,
+    /** Time ran out in a timed quiz: missed, but with no play to value, so it stays out of the average errors. */
+    val timedOut: Boolean = false,
+) {
     enum class Verdict { RIGHT, NEUTRAL, WRONG }
 }
 
@@ -62,7 +66,10 @@ object QuizStats {
      * The rolling share right over the last [window] answers of [answers] (oldest first): (index of the answer, share
      * 0..1) for every answer from the [window]-th on.
      */
-    /** The average error (equity lost, as stored) over each [window] answers in a row, at the last answer of each. */
+    /**
+     * The average error (equity lost, as stored) over each [window] answers in a row, at the last answer of each. Leave
+     * timed-out answers out of [answers]: the indices are into the list given.
+     */
     fun rollingError(answers: List<QuizAnswer>, window: Int): List<Pair<Int, Double>> {
         if (window <= 0 || answers.size < window) return emptyList()
         var sum = answers.take(window).sumOf { it.error.toDouble() }
@@ -131,7 +138,7 @@ object QuizStats {
         return QuizStatsReport(
             total = tally(a), checker = tally(a.filter { !it.cube }), cube = tally(a.filter { it.cube }),
             match = tally(a.filter { it.match }), money = tally(a.filter { !it.match }),
-            averageError = a.takeIf { it.isNotEmpty() }?.map { it.error.toDouble() }?.average(),
+            averageError = a.filterNot { it.timedOut }.takeIf { it.isNotEmpty() }?.map { it.error.toDouble() }?.average(),
             days = days, streak = streak, bestStreak = best, folders = folderStats, missed = missed, labels = labelStats,
         )
     }

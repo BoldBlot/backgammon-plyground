@@ -16,9 +16,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.GpsFixed
 
-/** The learning tools a screen offers; [map] and [practice] null while it has no position for them. */
-class LearningTools(val table: () -> Unit, val map: (() -> Unit)?, val practice: (() -> Unit)?)
+/** The learning tools a screen offers; [map], [practice] and [hits] null while it has no position for them. */
+class LearningTools(val table: () -> Unit, val map: (() -> Unit)?, val practice: (() -> Unit)?, val hits: (() -> Unit)?)
 
 @Composable
 fun LearningToolsMenu(expanded: Boolean, onDismiss: () -> Unit, tools: LearningTools) {
@@ -34,6 +35,10 @@ fun LearningToolsMenu(expanded: Boolean, onDismiss: () -> Unit, tools: LearningT
         DropdownMenuItem(
             text = { Text("Practice good / bad rolls") }, leadingIcon = { Icon(Icons.Default.TrackChanges, null) },
             enabled = tools.practice != null, onClick = { onDismiss(); tools.practice?.invoke() },
+        )
+        DropdownMenuItem(
+            text = { Text("Mark the rolls that hit") }, leadingIcon = { Icon(Icons.Default.GpsFixed, null) },
+            enabled = tools.hits != null, onClick = { onDismiss(); tools.hits?.invoke() },
         )
     }
 }

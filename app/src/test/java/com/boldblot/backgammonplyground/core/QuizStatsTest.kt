@@ -32,6 +32,14 @@ class QuizStatsTest {
         assertEquals(2, r.days.size)
     }
 
+    @Test fun a_time_out_is_missed_but_not_in_the_average_error() {
+        val out = a(0, 2, W).copy(timedOut = true)
+        val r = QuizStats.report(listOf(a(0, 1, W, err = 0.2f), out), emptyList(), 0, now = t0 + 5000, zone = zone)
+        assertEquals(2, r.total.wrong)
+        assertEquals(0.2, r.averageError!!, 1e-7)
+        assertNull(QuizStats.report(listOf(out), emptyList(), 0, now = t0 + 5000, zone = zone).averageError)
+    }
+
     @Test fun empty_has_no_rate() {
         val r = QuizStats.report(emptyList(), emptyList(), 0, now = t0, zone = zone)
         assertNull(r.total.rate)

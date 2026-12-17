@@ -167,6 +167,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import com.boldblot.backgammonplyground.ui.learning.TempMode
 
 @Composable
 fun GameScreen(
@@ -487,7 +488,7 @@ private fun GameMenu(st: GameUiState, m: MatchState, vm: GameViewModel, onAbando
 }
 
 /** What the Temperature map is about on the game screen: the position before the roll, and after a move. */
-private fun gameRequest(st: GameUiState, m: MatchState, practice: Boolean, onHint: () -> Unit): TempRequest? {
+private fun gameRequest(st: GameUiState, m: MatchState, mode: TempMode, onHint: () -> Unit): TempRequest? {
     val g = m.game
     val viewed = st.viewing?.let { g.decisions.getOrNull(it) }
     fun ctx(d: DecisionRecord) = decisionContext(d, m.rules.length, m.rules.jacoby)
@@ -510,12 +511,12 @@ private fun gameRequest(st: GameUiState, m: MatchState, practice: Boolean, onHin
         val entered = g.phase == Phase.MOVING && mine && st.moveComplete && st.steps.isNotEmpty()
         later = if (entered) afterScene(g.board, m.ctx(Player.HUMAN), Move(st.steps), current = true)
         else g.decisions.lastOrNull { it.player == Player.HUMAN && it.kind == DecisionKind.CHECKER }?.let(::after)
-        startAfter = practice || entered || !mine
+        startAfter = mode != TempMode.MAP || entered || !mine
     }
     if (before == null && later == null) return null
     return TempRequest(
         before, later, if (before?.ctx?.onRoll == Player.HUMAN) "My roll" else "Before roll",
-        "game, match ${m.id} game ${m.gameNumber}", startAfter, practice, onHint,
+        "game, match ${m.id} game ${m.gameNumber}", startAfter, mode, onHint,
     )
 }
 
@@ -565,11 +566,12 @@ private fun GameContent(
     val scope = rememberCoroutineScope()
     val temp = remember { TempMapState(vm.app, scope) }
     LaunchedEffect(m.id, m.gameNumber, st.gameOver != null) { temp.close() }
-    val mapRequest = gameRequest(st, m, practice = false, onHint = vm::markHinted)
+    val mapRequest = gameRequest(st, m, TempMode.MAP, onHint = vm::markHinted)
     val tools = LearningTools(
         table = { table = true },
         map = mapRequest?.let { r -> { temp.open(r, st.settings.tempDepth) } },
-        practice = gameRequest(st, m, practice = true, onHint = vm::markHinted)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
+        practice = gameRequest(st, m, TempMode.PRACTICE, onHint = vm::markHinted)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
+        hits = gameRequest(st, m, TempMode.HITS, onHint = vm::markHinted)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
     )
     if (table) {
         val away = if (m.rules.isMoney) null else (m.rules.length - m.score[Player.HUMAN]) to (m.rules.length - m.score[Player.CPU])

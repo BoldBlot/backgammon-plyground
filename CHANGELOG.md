@@ -4,6 +4,17 @@
 
 - A .mat file cannot record an automatic double: a game that had one exports with the cube starting at 1.
 
+## 0.10.22 — 2026-12-17 (build 144, internal test)
+
+- **Timed quiz**: a switch in the Quiz menu gives every position a countdown (15, 30, 60 or 90 seconds, or set
+  your own from 5 seconds to 10 minutes). Out of time, the answer is shown and the card counts as missed, with no
+  equity lost in the averages. The clock stops while the app is in the background.
+- **Include the results** (on by default) decides whether a timed quiz is kept: right and missed counts, last
+  answers, Learned and the quiz statistics. Off, nothing is saved.
+- **Mark the rolls that hit**, a new learning tool under the book button: mark every roll that can hit, after a
+  move or before the roll, then Reveal to see how many of the 36 rolls hit, what you missed and marked wrongly,
+  and a hitting play for each.
+
 ## 0.10.21 — 2026-12-17 (build 143, internal test)
 
 - The **Temperature map** shows under the Jokers and Anti-jokers percentages how many rolls out of 36 each is, in

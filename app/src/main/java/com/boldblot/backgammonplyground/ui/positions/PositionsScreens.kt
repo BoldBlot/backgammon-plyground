@@ -171,6 +171,8 @@ import com.boldblot.backgammonplyground.ui.components.fmt
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
+import androidx.lifecycle.repeatOnLifecycle
+import com.boldblot.backgammonplyground.ui.learning.TempMode
 
 /** A My positions screen title (one line). */
 @Composable
@@ -805,12 +807,12 @@ internal fun PositionRow(
  * What the Temperature map is about on a position's own screen: before its roll, and after the play selected in
  * the analysis (else the one played in the game). [p] is turned so that the player who decides is at the bottom.
  */
-private fun detailRequest(p: SavedPosition, selected: Int?, source: String, practice: Boolean): TempRequest {
+private fun detailRequest(p: SavedPosition, selected: Int?, source: String, mode: TempMode): TempRequest {
     val sp = p.position
     val move = sp.dice?.let { p.analysis?.checker?.candidates?.getOrNull(selected ?: -1)?.move ?: p.played?.move }
     return TempRequest(
         beforeScene(sp.board, sp.ctx(), sp.dice, names = false), move?.let { afterScene(sp.board, sp.ctx(), it, names = false) },
-        "Before roll", source, startAfter = true, practice = practice,
+        "Before roll", source, startAfter = true, mode = mode,
     )
 }
 
@@ -891,8 +893,9 @@ fun PositionDetailScreen(
     val source = if (setId != null) "set card $id" else "my positions, position $id"
     val tools = LearningTools(
         table = { table = true },
-        map = p?.let { cur -> { temp.open(detailRequest(cur, selected, source, practice = false), settings.tempDepth) } },
-        practice = p?.let { cur -> { temp.open(detailRequest(cur, selected, source, practice = true), settings.tempDepth) } },
+        map = p?.let { cur -> { temp.open(detailRequest(cur, selected, source, TempMode.MAP), settings.tempDepth) } },
+        practice = p?.let { cur -> { temp.open(detailRequest(cur, selected, source, TempMode.PRACTICE), settings.tempDepth) } },
+        hits = p?.let { cur -> { temp.open(detailRequest(cur, selected, source, TempMode.HITS), settings.tempDepth) } },
     )
     if (table) p?.position?.setup?.let { s ->
         val away = if (s.matchLength > 0) (s.matchLength - s.score[Player.HUMAN]) to (s.matchLength - s.score[Player.CPU]) else null
@@ -1464,7 +1467,8 @@ fun QuizScreen(vm: QuizViewModel, onBack: () -> Unit, onOpen: (Long) -> Unit = {
         if (r == SnackbarResult.ActionPerformed) vm.undoDelete(d)
     }
     val name = if (st.setQuiz) (if (st.friend) "Set quiz · friend" else "Set quiz")
-        else if (st.detached) (if (st.friend) "Game quiz · friend" else "Game quiz") else if (st.friend) "Quiz a friend" else "Quiz"
+        else if (st.detached) (if (st.friend) "Game quiz · friend" else "Game quiz")
+        else if (st.timeLimitMs > 0) (if (st.friend) "Timed quiz · friend" else "Timed quiz") else if (st.friend) "Quiz a friend" else "Quiz"
     val title = if (st.finished || st.total == 0) name else "$name · ${st.answered + if (st.result == null) 1 else 0}"
     // In landscape the title goes into the side panel, so the board has the whole height and sits in the middle.
     val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -1474,13 +1478,28 @@ fun QuizScreen(vm: QuizViewModel, onBack: () -> Unit, onOpen: (Long) -> Unit = {
     val asks = playing && st.answered > 0
     val back = { if (asks) leaving = true else onBack() }
     BackHandler(enabled = asks && !leaving) { leaving = true }
+    // A timed quiz's clock runs while the card is on the screen to be answered: not with the app in the background, in
+    // Settings (this screen is then gone), at "Leave the quiz?" or while an answered card is browsed.
+    val ticking = playing && st.timeLimitMs > 0 && st.timeLeftMs > 0 && st.result == null && !st.busy && st.viewing == null && !leaving
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(ticking, st.current?.id) {
+        if (ticking) lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            var last = android.os.SystemClock.elapsedRealtime()
+            while (true) {
+                kotlinx.coroutines.delay(100)
+                val now = android.os.SystemClock.elapsedRealtime()
+                vm.tick(now - last)
+                last = now
+            }
+        }
+    }
     if (leaving) AlertDialog(
         onDismissRequest = { leaving = false },
         title = { Text("Leave the quiz?") },
         text = {
             Text(
                 "${st.queue.size - if (st.result != null) 1 else 0} of ${st.total} positions are left. " +
-                    if (st.friend) "Nothing is saved in this quiz." else if (st.setQuiz) "The set keeps the answers so far (they are not in the statistics)." else if (st.detached) "The answers count in the statistics; the positions are not changed." else "The answers so far are kept.",
+                    if (st.friend || st.unrecorded) "Nothing is saved in this quiz." else if (st.setQuiz) "The set keeps the answers so far (they are not in the statistics)." else if (st.detached) "The answers count in the statistics; the positions are not changed." else "The answers so far are kept.",
             )
         },
         confirmButton = { TextButton(onClick = { leaving = false; onBack() }) { Text("Leave") } },
@@ -1533,16 +1552,20 @@ private fun QuizSummary(st: QuizState, vm: QuizViewModel, onBack: () -> Unit, on
         if (st.setQuiz) Text("Set quiz${st.gameTitle?.let { ": $it" } ?: ""}. " + if (st.friend) "Nothing was saved." else "The set keeps the last answers; they are not in the statistics.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         else if (st.detached) Text("Game quiz${st.gameTitle?.let { ": $it" } ?: ""}. " + if (st.friend) "Nothing was saved." else "The answers are in the statistics.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         else if (st.friend) Text("Quiz a friend: nothing was saved.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else if (st.unrecorded) Text("Results not included: nothing was saved.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
             "${st.total} position${if (st.total == 1) "" else "s"}, ${st.answered} answer${if (st.answered == 1) "" else "s"}" +
                 if (st.stoppedEarly) " (finished early)." else ".",
         )
         Text("Right: ${st.right} of ${st.answered}" + if (st.neutral > 0) " · neutral: ${st.neutral} · missed: ${st.answered - st.right - st.neutral}" else "")
-        if (st.answered > 0) {
+        if (st.timedOut > 0) Text("Timed out: ${st.timedOut}")
+        // Cards that ran out have no play to value.
+        val valued = st.answered - st.timedOut
+        if (valued > 0) {
             // Beside it, what the original decisions (played in the game) lost on the same cards, where known.
             val original = st.history.mapNotNull { c -> c.position.played?.let { answerError(c.position.position, c.result.analysis, it) }?.div(factorOf(c.position.position)) }
             Text(
-                "Average error: ${errWithUnit(st.totalError.toDouble() / st.answered, LocalErrorUnit.current)}" +
+                "Average error: ${errWithUnit(st.totalError.toDouble() / valued, LocalErrorUnit.current)}" +
                     if (original.isNotEmpty()) " · original decisions: ${errWithUnit(original.average(), LocalErrorUnit.current)}" + (if (original.size < st.answered) " (${original.size} known)" else "") else "",
             )
         }
@@ -1640,6 +1663,7 @@ private fun QuizContent(st: QuizState, vm: QuizViewModel, header: (@Composable (
     }
     // [wide]: landscape, beside the board (Undo and Done as chips there, as in a game).
     val panel: @Composable (wide: Boolean) -> Unit = { wide ->
+        if (st.timeLimitMs > 0 && r == null && past == null) TimeLeft(st.timeLeftMs, st.timeLimitMs)
         ContextText(p, deciderColors, style = MaterialTheme.typography.titleSmall)
         // A set's card: its line (number, who decides, score) is its note, shown below; here the set's name.
         if (st.setQuiz) Text(
@@ -1739,6 +1763,19 @@ private fun QuizContent(st: QuizState, vm: QuizViewModel, header: (@Composable (
     }
 }
 
+/** A timed quiz's countdown: "0:24" and a shrinking bar, red for the last 5 seconds. */
+@Composable
+private fun TimeLeft(left: Long, limit: Long) {
+    val seconds = (left + 999) / 1000
+    val colour = if (seconds <= 5) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("%d:%02d".format(seconds / 60, seconds % 60), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colour)
+        androidx.compose.material3.LinearProgressIndicator(
+            progress = { left.toFloat() / limit }, modifier = Modifier.weight(1f).padding(start = 10.dp), color = colour,
+        )
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QuizResultCard(
@@ -1768,7 +1805,7 @@ private fun QuizResultCard(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
                     QuizChip(
-                        when (r.verdict) { QuizVerdict.RIGHT -> "Right"; QuizVerdict.NEUTRAL -> "Neutral"; QuizVerdict.WRONG -> "Wrong" },
+                        if (r.timedOut) "Time's up" else when (r.verdict) { QuizVerdict.RIGHT -> "Right"; QuizVerdict.NEUTRAL -> "Neutral"; QuizVerdict.WRONG -> "Wrong" },
                         verdictChipColor(r.verdict), bold = true,
                     )
                 }
@@ -1827,7 +1864,7 @@ private fun QuizResultCard(
                 value = if (st.detached && st.setQuiz) emptyList() else vm.app.positions.answersOf(sp.id)
             }
             if (earlier.isNotEmpty()) {
-                val groups = earlier.groupBy { (_, a) -> a?.let { decisionText(p, it.move, it.cube) } }
+                val groups = earlier.groupBy { (_, a) -> a?.let { if (it.timedOut) answerText(p, it) else decisionText(p, it.move, it.cube) } }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                     Text("Your answers:", style = MaterialTheme.typography.labelMedium)
                     for ((text, list) in groups.entries.sortedByDescending { it.value.size }) {
@@ -1903,7 +1940,7 @@ private fun QuizResultCard(
                 )
             } else Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Engine: $best", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                SeverityBadge(r.severity, r.error, factor = r.factor)
+                if (!r.timedOut) SeverityBadge(r.severity, r.error, factor = r.factor)
             }
             if (r.equity != null && r.bestEquity != null) {
                 Text("Equity: yours ${eq(r.equity)}, best ${eq(r.bestEquity)}", style = MaterialTheme.typography.labelMedium)

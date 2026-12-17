@@ -142,6 +142,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.boldblot.backgammonplyground.ui.learning.TempMode
 
 enum class ReviewFilter(val label: String) { ALL("All"), MINE("Mine"), MISTAKES("My mistakes") }
 
@@ -620,8 +621,9 @@ private fun ReviewContent(st: ReviewState, vm: ReviewViewModel, onBack: () -> Un
     LaunchedEffect(st.gameIndex, st.position) { temp.close() }
     val tools = LearningTools(
         table = { table = true },
-        map = reviewRequest(st, practice = false)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
-        practice = reviewRequest(st, practice = true)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
+        map = reviewRequest(st, TempMode.MAP)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
+        practice = reviewRequest(st, TempMode.PRACTICE)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
+        hits = reviewRequest(st, TempMode.HITS)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
     )
     if (table) {
         val length = st.match?.length ?: 0
@@ -1234,7 +1236,7 @@ private fun PerfRows(who: String, p: PerformanceTotals) {
 }
 
 /** What the Temperature map is about in the review: the decision shown, before its roll and after the move picked or made. */
-private fun reviewRequest(st: ReviewState, practice: Boolean): TempRequest? {
+private fun reviewRequest(st: ReviewState, mode: TempMode): TempRequest? {
     val match = st.match ?: return null
     val d = st.current ?: return null
     val names = st.watched == null
@@ -1243,6 +1245,6 @@ private fun reviewRequest(st: ReviewState, practice: Boolean): TempRequest? {
     val after = if (d.dice != null && move != null) afterScene(d.board, ctx, move, names = names) else null
     return TempRequest(
         beforeScene(d.board, ctx, d.dice, names = names), after, if (names && ctx.onRoll == Player.HUMAN) "My roll" else "Before roll",
-        "review, match ${match.id}", startAfter = true, practice = practice,
+        "review, match ${match.id}", startAfter = true, mode = mode,
     )
 }

@@ -126,6 +126,8 @@ data class MyAnswer(
     val cube: DecisionKind? = null,
     /** With [cube] DOUBLE: the answer expected, TAKE or PASS ("Double, take"); null for the double alone (older answers, games). */
     val expect: DecisionKind? = null,
+    /** A timed quiz ran out before the answer (0.10.22): no play or cube action, counted as missed. */
+    val timedOut: Boolean = false,
 ) {
     companion object {
         /**

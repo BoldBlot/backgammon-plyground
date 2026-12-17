@@ -88,6 +88,8 @@ data class QuizResult(
     val doubleRight: Boolean? = null,
     /** After "Analyze again": the saved answer is an error by the new analysis, and the card asks what to do with it. */
     val savedNote: SavedAnswerNote? = null,
+    /** A timed quiz ran out: missed, with no answer to value ([error] is 0 and left out of the averages). */
+    val timedOut: Boolean = false,
 ) {
     val verdict: QuizVerdict get() = if (right) QuizVerdict.RIGHT else if (neutral) QuizVerdict.NEUTRAL else QuizVerdict.WRONG
 }
@@ -152,6 +154,12 @@ data class QuizState(
     /** Game quiz: the cards that are the opponent's decisions, and how they are shown. */
     val theirs: Set<Long> = emptySet(),
     val theirView: TheirView = TheirView.COLOUR,
+    /** A timed quiz: each position's time (0 = no clock), what is left of the current one's, and the cards that ran out. */
+    val timeLimitMs: Long = 0,
+    val timeLeftMs: Long = 0,
+    val timedOut: Int = 0,
+    /** A timed quiz whose results are not included: nothing is saved. */
+    val unrecorded: Boolean = false,
 ) {
     /** Whether [sp] is shown as the opponent's decision, and how. */
     fun viewOf(sp: SavedPosition): TheirView? = theirView.takeIf { sp.id in theirs }
@@ -173,8 +181,8 @@ class QuizViewModel(
     private val detached = game != null || set != null
     /** Quiz a friend, in any of the quizzes. */
     private val friend = game?.friend ?: set?.friend ?: spec.friend
-    /** The answers go to the positions' quiz counts, last answers and trends (not with Quiz a friend or a game quiz). */
-    private val keep = !spec.friend && !detached
+    /** The answers go to the positions' quiz counts, last answers and trends (not with Quiz a friend, a game quiz or a timed quiz without results). */
+    private val keep = !spec.friend && !detached && spec.record
     private var theirs: Set<Long> = emptySet()
     private var gameTitle: String? = null
 
@@ -271,8 +279,10 @@ class QuizViewModel(
             QuizState(
                 loading = false, settings = it.settings, queue = list, total = list.size, finished = list.isEmpty(),
                 friend = friend, detached = detached, setQuiz = set != null, gameTitle = gameTitle, theirs = theirs, theirView = game?.theirView ?: TheirView.COLOUR,
+                timeLimitMs = spec.seconds * 1000L, unrecorded = !spec.record && !friend,
             )
         }
+        if (spec.seconds > 0) AppLog.i("Quiz: timed, ${spec.seconds} s per position, ${list.size} positions, results ${if (keep) "included" else "not saved"}")
         show()
     }
 
@@ -452,9 +462,24 @@ class QuizViewModel(
                 board = p.board, steps = emptyList(), movable = opts?.movableFrom(emptyList()) ?: emptySet(),
                 diceOrder = d?.highFirst ?: emptyList(), diceDim = d?.highFirst?.map { 0f } ?: emptyList(),
                 moveComplete = opts != null && !opts.canMove, result = null, message = null,
-                view = ReviewView.ARROWS, candidate = null, firstCube = null,
+                view = ReviewView.ARROWS, candidate = null, firstCube = null, timeLeftMs = it.timeLimitMs,
             )
         }
+    }
+
+    // ---- the clock of a timed quiz ----------------------------------------------------------
+
+    /** [ms] more of the current card's time has gone by (the screen counts only while the card is there to answer). */
+    fun tick(ms: Long) {
+        val st = _state.value
+        val cur = st.current ?: return
+        if (st.timeLimitMs <= 0 || st.timeLeftMs <= 0 || st.busy || st.result != null || st.finished) return
+        val left = (st.timeLeftMs - ms).coerceAtLeast(0)
+        _state.update { it.copy(timeLeftMs = left) }
+        if (left > 0) return
+        AppLog.i("Quiz: time up on position ${cur.id} after ${st.timeLimitMs / 1000} s, ${st.steps.size} steps on the board, ${cur.position.xgid}")
+        _state.update { it.copy(board = cur.position.board, steps = emptyList(), movable = emptySet(), moveComplete = false, firstCube = null) }
+        answer(move = null, cube = null)
     }
 
     // ---- move input (as in a game) ---------------------------------------------------------
@@ -590,6 +615,11 @@ class QuizViewModel(
         val sp = _state.value.current ?: return
         val p = sp.position
         val s = _state.value.settings
+        val limit = _state.value.timeLimitMs
+        val timedOut = limit > 0 && _state.value.timeLeftMs <= 0
+        // Out of time (an answer tried after Stop, say): it is no answer.
+        if (timedOut && (move != null || cube != null)) return answer(move = null, cube = null)
+        if (limit > 0 && !timedOut) AppLog.i("Quiz: position ${sp.id} answered in ${"%.1f".format(java.util.Locale.US, (limit - _state.value.timeLeftMs) / 1000.0)} s of ${limit / 1000}")
         _state.update { it.copy(busy = true, slow = false) }
         judging.value = true
         work = viewModelScope.launch {
@@ -606,12 +636,12 @@ class QuizViewModel(
                 val factor = factorOf(p)
                 val asked = cubeAnswer?.let { if (partial) withBestResponse(p, a, it.double) else it }
                 val judged = judge(sp, a, move, cube, asked, s, null)
-                val given = MyAnswer(move = move, cube = cube)
+                val given = MyAnswer(move = move, cube = cube, timedOut = timedOut)
                 val asJudged = judged.withAsked(p, a, s, cubeAnswer.takeIf { partial }, claim)
                 // The trend: this answer's cost against the last answer's (the first time, the original play's), both by
                 // the analysis the position has now (a play outside the candidates is valued by the engine, as a new one is).
                 // Not kept (Quiz a friend, game quiz): no trend, and nothing written.
-                val trend = if (!keep) null else Labels.trend(
+                val trend = if (!keep || timedOut) null else Labels.trend(
                     (sp.lastAnswer ?: sp.played)?.let { answerCost(p, a, it, s) },
                     if (move != null) judged.error else answerError(p, a, given),
                     right = asJudged.right,
@@ -648,6 +678,7 @@ class QuizViewModel(
                     it.copy(
                         busy = false, result = result.copy(played = played, counts = counted?.let(::quizCountText), deleted = deleted, favourite = favourite), answered = it.answered + 1, right = it.right + if (result.right) 1 else 0, neutral = it.neutral + if (result.neutral) 1 else 0,
                         totalError = it.totalError + result.error / factor,
+                        timedOut = it.timedOut + if (result.timedOut) 1 else 0,
                         deleted = it.deleted + if (deleted) 1 else 0, learned = it.learned + if (deleted) 1 else 0,
                         board = p.board,
                         // The card as it is now: a repeat compares with this answer, and the list after the quiz shows its trend.
@@ -693,6 +724,14 @@ class QuizViewModel(
     ): QuizResult {
         val p = sp.position
         val factor = factorOf(p)
+        // Neither a play nor a cube action: a timed quiz ran out. The engine's best is still shown.
+        if (move == null && cube == null) return QuizResult(
+            right = false, error = 0f, severity = Severity.NONE, timedOut = true, youText = answerText(p, MyAnswer(timedOut = true)),
+            bestMove = a.checker?.candidates?.firstOrNull()?.move,
+            bestCube = if (p.dice == null) bestCube(p, a) else null,
+            bestCubeAnswer = if (p.dice == null && !p.doubled) bestCubeAnswer(p, a) else null,
+            mine = sp.answer?.let { answerText(p, it) }, analysis = a, factor = factor,
+        )
         val average = if (s.quizNeedsAverage) libraryAverageError(app) else null
         return if (move != null) {
             val c = a.checker!!

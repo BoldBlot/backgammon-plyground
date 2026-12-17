@@ -422,6 +422,10 @@ data class Settings(
     val quickQuiz: String = "",
     /** The Quick quiz button on the main screen: to the right of My positions (or the left). */
     val quickQuizRight: Boolean = true,
+    /** The timed quiz's time per position, as last chosen in the quiz menu. */
+    val quizTimeSeconds: Int = 60,
+    /** Whether a timed quiz's results are kept (counts, last answers, Learned, statistics), as last chosen. */
+    val quizTimedRecord: Boolean = true,
     val boardTheme: BoardTheme = BoardTheme.GRAY,
     val checkerSide: CheckerSide = CheckerSide.FIRST,
     val checkerStyle: CheckerStyle = CheckerStyle.RIMMED,
@@ -818,6 +822,8 @@ class SettingsStore(private val context: Context) {
         val learnedKeep = intPreferencesKey("learned_keep")
         val quickQuiz = stringPreferencesKey("quick_quiz")
         val quickQuizRight = booleanPreferencesKey("quick_quiz_right")
+        val quizTimeSeconds = intPreferencesKey("quiz_time_seconds")
+        val quizTimedRecord = booleanPreferencesKey("quiz_timed_record")
         val theme = stringPreferencesKey("board_theme")
         val checker = stringPreferencesKey("checker_color")
         val checkerStyle = stringPreferencesKey("checker_style")
@@ -1005,6 +1011,8 @@ class SettingsStore(private val context: Context) {
             learnedKeep = p[Keys.learnedKeep] ?: d.learnedKeep,
             quickQuiz = p[Keys.quickQuiz] ?: d.quickQuiz,
             quickQuizRight = p[Keys.quickQuizRight] ?: d.quickQuizRight,
+            quizTimeSeconds = p[Keys.quizTimeSeconds] ?: d.quizTimeSeconds,
+            quizTimedRecord = p[Keys.quizTimedRecord] ?: d.quizTimedRecord,
             boardTheme = p.enum(Keys.theme, d.boardTheme),
             // build 31 and earlier stored the grey board's colour, YELLOW (first) or RED (second)
             checkerSide = if (p[Keys.checker] in setOf("RED", "SECOND")) CheckerSide.SECOND else CheckerSide.FIRST,
@@ -1197,6 +1205,8 @@ class SettingsStore(private val context: Context) {
             p[Keys.learnedKeep] = s.learnedKeep
             p[Keys.quickQuiz] = s.quickQuiz
             p[Keys.quickQuizRight] = s.quickQuizRight
+            p[Keys.quizTimeSeconds] = s.quizTimeSeconds
+            p[Keys.quizTimedRecord] = s.quizTimedRecord
             p[Keys.theme] = s.boardTheme.name
             p[Keys.checker] = s.checkerSide.name
             p[Keys.checkerStyle] = s.checkerStyle.name

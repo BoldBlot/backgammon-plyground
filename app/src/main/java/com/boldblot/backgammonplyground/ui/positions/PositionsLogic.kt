@@ -272,6 +272,7 @@ fun bestCube(p: StudyPosition, a: PositionAnalysis): DecisionKind? =
 
 /** The player's own answer as text ("13/7 8/7", "Double", "Take"). */
 fun answerText(p: StudyPosition, a: MyAnswer): String = when {
+    a.timedOut -> "Time's up"
     a.move != null -> MoveNotation.format(p.board, Player.HUMAN, a.move)
     a.cube != null -> a.cubeAnswer()?.label ?: cubeLabel(a.cube)
     else -> ""

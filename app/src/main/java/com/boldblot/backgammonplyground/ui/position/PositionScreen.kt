@@ -103,6 +103,7 @@ import com.boldblot.backgammonplyground.ui.board.boardColorsFor
 import com.boldblot.backgammonplyground.ui.components.AnalysisLevelPicker
 import com.boldblot.backgammonplyground.ui.components.CandidateList
 import com.boldblot.backgammonplyground.ui.components.CubeTable
+import com.boldblot.backgammonplyground.ui.learning.TempMode
 
 /**
  * Set up any position and analyze it: tap the board to place checkers, choose who is on
@@ -127,8 +128,9 @@ fun PositionScreen(vm: PositionViewModel, onBack: () -> Unit) {
     LaunchedEffect(st.board, st.onRoll, st.dice, st.matchLength, st.score, st.cube) { temp.close() }
     val tools = LearningTools(
         table = { table = true },
-        map = positionRequest(st, practice = false)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
-        practice = positionRequest(st, practice = true)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
+        map = positionRequest(st, TempMode.MAP)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
+        practice = positionRequest(st, TempMode.PRACTICE)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
+        hits = positionRequest(st, TempMode.HITS)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
     )
     if (table) {
         val away = if (st.matchLength > 0) (st.matchLength - st.score[Player.HUMAN]) to (st.matchLength - st.score[Player.CPU]) else null
@@ -686,13 +688,13 @@ private fun ScoreStepper(label: String, value: Int, length: Int, onChange: (Int)
 }
 
 /** What the Temperature map is about here: the position before its roll, and after the play entered or picked. */
-private fun positionRequest(st: PositionState, practice: Boolean): TempRequest? {
+private fun positionRequest(st: PositionState, mode: TempMode): TempRequest? {
     if (st.problem != null) return null
     val ctx = st.ctx()
     val rolled = if (st.hasDice) com.boldblot.backgammonplyground.core.Dice(st.dice[0]!!, st.dice[1]!!) else null
     val move = if (st.hasDice) st.play ?: st.checker?.candidates?.getOrNull(st.selected)?.move else null
     return TempRequest(
         beforeScene(st.board, ctx, rolled, names = false), move?.let { afterScene(st.board, ctx, it, names = false) }, "Before roll",
-        "analyze position", startAfter = practice || st.play != null, practice = practice,
+        "analyze position", startAfter = mode != TempMode.MAP || st.play != null, mode = mode,
     )
 }

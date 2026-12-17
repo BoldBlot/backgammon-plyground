@@ -50,6 +50,9 @@ import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.util.Date
 import java.util.Locale
+import com.boldblot.backgammonplyground.core.MyAnswer
+import com.boldblot.backgammonplyground.data.AppJson
+import kotlinx.serialization.decodeFromString
 
 private enum class Period(val label: String, val days: Int) { WEEK("7 days", 7), MONTH("30 days", 30), ALL("All time", 0) }
 
@@ -76,7 +79,8 @@ fun QuizStatsBody(app: PlyGroundApp, onOpenFolder: (Long) -> Unit, onOpenLabel: 
     val scope = rememberCoroutineScope()
     LaunchedEffect(period) {
         val all = app.positions.quizAnswers().map {
-            QuizAnswer(it.at, it.positionId, runCatching { QuizAnswer.Verdict.valueOf(it.verdict) }.getOrDefault(QuizAnswer.Verdict.NEUTRAL), it.error, it.cube, it.match)
+            val timedOut = it.answer?.let { a -> runCatching { AppJson.decodeFromString<MyAnswer>(a).timedOut }.getOrNull() } == true
+            QuizAnswer(it.at, it.positionId, runCatching { QuizAnswer.Verdict.valueOf(it.verdict) }.getOrDefault(QuizAnswer.Verdict.NEUTRAL), it.error, it.cube, it.match, timedOut)
         }
         empty = all.isEmpty()
         every = all
@@ -135,10 +139,12 @@ fun QuizStatsBody(app: PlyGroundApp, onOpenFolder: (Long) -> Unit, onOpenLabel: 
                     FilterChip(selected = !byError, onClick = { byError = false }, label = { Text("% good") })
                     FilterChip(selected = byError, onClick = { byError = true }, label = { Text("Average error") })
                 }
-                val rolling = (if (byError) QuizStats.rollingError(answers, window) else QuizStats.rolling(answers, window)).takeLast(200)
+                // Time-outs lost no known equity: the average error is over the other answers.
+                val rated = if (byError) answers.filterNot { it.timedOut } else answers
+                val rolling = (if (byError) QuizStats.rollingError(rated, window) else QuizStats.rolling(rated, window)).takeLast(200)
                 if (rolling.size >= 2) LineChart(
                     values = rolling.map { if (byError) it.second * 1000 else it.second * 100 },
-                    labels = rolling.map { (i, _) -> "Answer ${i + 1} · " + dayFmt.format(Date(answers[i].at)) },
+                    labels = rolling.map { (i, _) -> "Answer ${i + 1} · " + dayFmt.format(Date(rated[i].at)) },
                     valueFormat = { if (byError) fmt(it, 1) + " mEq" else fmt(it, 0) + "%" },
                     floorAt = 0.0, ceilingAt = if (byError) null else 100.0,
                 ) else Text("Needs more than $window answers in this period.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

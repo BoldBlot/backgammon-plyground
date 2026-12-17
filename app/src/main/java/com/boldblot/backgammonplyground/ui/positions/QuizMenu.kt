@@ -52,6 +52,8 @@ import com.boldblot.backgammonplyground.data.PositionsRepository.Companion.UNCAT
 import com.boldblot.backgammonplyground.data.SavedPosition
 import com.boldblot.backgammonplyground.data.Settings
 import com.boldblot.backgammonplyground.ui.components.LabelFilterButton
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
 
 /**
  * What a quiz asks: the positions of [folders] (empty = all positions; [UNCATEGORIZED] for those
@@ -64,10 +66,15 @@ data class QuizSpec(
     val order: QuizOrder = QuizOrder.RANDOM,
     /** Quiz a friend: the answers are judged and counted for the round, and nothing is written to the positions. */
     val friend: Boolean = false,
+    /** A timed quiz: the seconds each position has (0 = no clock). */
+    val seconds: Int = 0,
+    /** A timed quiz whose results are not included: nothing is written, as with [friend]. */
+    val record: Boolean = true,
 ) {
     /** For the quiz route (and the saved quick quiz). */
     fun encode(): String = listOf(
         folders.joinToString(","), filter.joinToString("\n"), limit.toString(), order.code, if (friend) "1" else "",
+        seconds.toString(), if (record) "1" else "0",
     ).joinToString(";") { Uri.encode(it) }
 
     /** The positions [all] (already those of [folders]) that the quiz asks, before [limit] and order. */
@@ -84,6 +91,8 @@ data class QuizSpec(
                 limit = p.getOrNull(2)?.toIntOrNull() ?: 0,
                 order = QuizOrder.entries.firstOrNull { it.code == p.getOrNull(3) } ?: QuizOrder.RANDOM,
                 friend = p.getOrNull(4) == "1",
+                seconds = p.getOrNull(5)?.toIntOrNull() ?: 0,
+                record = p.getOrNull(6) != "0",
             )
         }
 
@@ -94,6 +103,12 @@ data class QuizSpec(
         fun quick(s: Settings): QuizSpec = s.quickQuiz.takeIf { it.isNotBlank() }?.let(::decode) ?: QUICK_DEFAULT
     }
 }
+
+/** The times per position the quiz menu offers as chips; − and + step between [TIME_MIN] and [TIME_MAX]. */
+private val TIMES = listOf(15, 30, 60, 90)
+private const val TIME_STEP = 5
+private const val TIME_MIN = 5
+private const val TIME_MAX = 600
 
 /** The order of a quiz's questions; [code] is stored in the quiz route and the saved quick quiz. */
 enum class QuizOrder(val label: String, val code: String) {
@@ -134,6 +149,7 @@ fun QuizMenuScreen(
     var limit by rememberSaveable { mutableIntStateOf(10) }
     var order by rememberSaveable { mutableStateOf(QuizOrder.RANDOM) }
     var friend by rememberSaveable { mutableStateOf(false) }
+    var timed by rememberSaveable { mutableStateOf(false) }
     var savedNote by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     var matching by remember { mutableStateOf<Int?>(null) }
@@ -157,8 +173,12 @@ fun QuizMenuScreen(
                 actions = {
                     IconButton(onClick = onStats) { Icon(Icons.Default.BarChart, "Quiz statistics") }
                     Button(
-                        onClick = { onStart(QuizSpec(folders.toList(), filter, limit, order, friend)) },
-                        enabled = (matching ?: 0) > 0, modifier = Modifier.padding(end = 8.dp),
+                        onClick = {
+                            s?.let {
+                                onStart(QuizSpec(folders.toList(), filter, limit, order, friend, if (timed) it.quizTimeSeconds else 0, !timed || it.quizTimedRecord))
+                            }
+                        },
+                        enabled = s != null && (matching ?: 0) > 0, modifier = Modifier.padding(end = 8.dp),
                     ) { Text("Start") }
                 },
             )
@@ -215,6 +235,41 @@ fun QuizMenuScreen(
                 }
                 Switch(checked = friend, onCheckedChange = { friend = it })
             }
+            Row(Modifier.fillMaxWidth().clickable { timed = !timed }.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Timed quiz", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "A countdown on every position. Out of time, it counts as missed.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = timed, onCheckedChange = { timed = it })
+            }
+            if (timed) {
+                fun time(seconds: Int) = scope.launch { app.settings.update { it.copy(quizTimeSeconds = seconds.coerceIn(TIME_MIN, TIME_MAX)) } }
+                Text("Time per position", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    TIMES.forEach { n -> FilterChip(selected = s.quizTimeSeconds == n, onClick = { time(n) }, label = { Text("$n s") }) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { time(s.quizTimeSeconds - TIME_STEP) }, enabled = s.quizTimeSeconds > TIME_MIN) { Icon(Icons.Default.Remove, "Less time") }
+                        Text("${s.quizTimeSeconds} s", style = MaterialTheme.typography.titleMedium)
+                        IconButton(onClick = { time(s.quizTimeSeconds + TIME_STEP) }, enabled = s.quizTimeSeconds < TIME_MAX) { Icon(Icons.Default.Add, "More time") }
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().clickable(enabled = !friend) { scope.launch { app.settings.update { it.copy(quizTimedRecord = !it.quizTimedRecord) } } },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = s.quizTimedRecord && !friend, onCheckedChange = null, enabled = !friend, modifier = Modifier.padding(8.dp))
+                    Column {
+                        Text("Include the results")
+                        Text(
+                            if (friend) "Quiz a friend saves nothing." else "Right and missed counts, last answers, Learned and the quiz statistics.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
             Text("Game quiz", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             Text(
                 "The decisions of a saved match instead of My positions: its errors, its close decisions, either player's.",
@@ -228,7 +283,7 @@ fun QuizMenuScreen(
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 AssistChip(onClick = {
-                    val spec = QuizSpec(folders.toList(), filter, limit, order)
+                    val spec = QuizSpec(folders.toList(), filter, limit, order, seconds = if (timed) s.quizTimeSeconds else 0, record = !timed || s.quizTimedRecord)
                     scope.launch { app.settings.update { it.copy(quickQuiz = spec.encode()) } }
                     savedNote = "Saved as the quick quiz."
                 }, label = { Text("Save as quick quiz") })
@@ -237,6 +292,8 @@ fun QuizMenuScreen(
                     // Folders deleted since it was saved are left out.
                     val known = cats.map { it.id }.toSet() + UNCATEGORIZED
                     folders = q.folders.filter { it in known }.toSet(); filter = q.filter; limit = q.limit; order = q.order
+                    timed = q.seconds > 0
+                    if (q.seconds > 0) scope.launch { app.settings.update { it.copy(quizTimeSeconds = q.seconds, quizTimedRecord = q.record) } }
                     savedNote = if (s.quickQuiz.isBlank()) "No quick quiz saved yet: the default is loaded." else "Quick quiz loaded."
                 }, label = { Text("Load quick quiz") })
             }

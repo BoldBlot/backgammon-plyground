@@ -23,6 +23,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.boldblot.backgammonplyground.core.HitRolls
+import com.boldblot.backgammonplyground.core.Move
 
 /** A position the Temperature map is about: [ctx].onRoll is about to roll on [board]. */
 data class TempScene(
@@ -36,6 +38,9 @@ data class TempScene(
     val current: Boolean = false,
 )
 
+/** Which learning tool is open beside the board: the Temperature map, its practice, or "Mark the rolls that hit". */
+enum class TempMode { MAP, PRACTICE, HITS }
+
 /** What the map was opened on: the position before the roll, and after a move (either may be missing). */
 data class TempRequest(
     val before: TempScene?,
@@ -44,7 +49,7 @@ data class TempRequest(
     val beforeLabel: String,
     val source: String,
     val startAfter: Boolean,
-    val practice: Boolean = false,
+    val mode: TempMode = TempMode.MAP,
     /** A [TempScene.current] position's values were shown. */
     val onValuesShown: () -> Unit = {},
 )
@@ -57,6 +62,7 @@ enum class TempTab(val label: String) { MAP("Map"), LIST("List"), GRAPH("Graph")
 /**
  * The Temperature map (or its practice) on one screen: what it is about, the rolls worked out so far, the tapped
  * roll and the practice's marks. The 21 rolls are searched one at a time, so the map fills in and closing stops it.
+ * "Mark the rolls that hit" shares the scene and the marks, but goes by the rules alone ([hitPlays]).
  */
 class TempMapState(private val app: PlyGroundApp, private val scope: CoroutineScope) {
     var request by mutableStateOf<TempRequest?>(null)
@@ -72,6 +78,9 @@ class TempMapState(private val app: PlyGroundApp, private val scope: CoroutineSc
         private set
     var revealed by mutableStateOf(false)
         private set
+    /** "Mark the rolls that hit": the rolls that do, each with a play that hits. */
+    var hitPlays by mutableStateOf<Map<Dice, Move>>(emptyMap())
+        private set
     var error by mutableStateOf<String?>(null)
         private set
 
@@ -81,12 +90,13 @@ class TempMapState(private val app: PlyGroundApp, private val scope: CoroutineSc
     private val done = mutableMapOf<Pair<TempScene, Int>, Map<Dice, RollPlay>>()
 
     val isOpen: Boolean get() = request != null
-    val practice: Boolean get() = request?.practice == true
+    val practice: Boolean get() = request?.mode == TempMode.PRACTICE
+    val hits: Boolean get() = request?.mode == TempMode.HITS
     val scene: TempScene? get() = request?.let { if (after) it.after else it.before }
     val map: RollMap? get() = if (plays.size == Rolls.ALL.size) RollMap(plays) else null
 
-    /** The values may be seen: always in the map, in the practice once revealed. */
-    val showsValues: Boolean get() = !practice || revealed
+    /** The answers may be seen: always in the map, in the practice and the hits once revealed. */
+    val showsValues: Boolean get() = request?.mode == TempMode.MAP || revealed
 
     fun open(r: TempRequest, plies: Int) {
         val startAfter = if (r.startAfter) r.after != null else r.before == null
@@ -96,13 +106,16 @@ class TempMapState(private val app: PlyGroundApp, private val scope: CoroutineSc
         depth = plies
         tab = TempTab.MAP
         fresh()
-        AppLog.i("Temperature map opened (${r.source}): ${if (r.practice) "practice" else "map"}, ${side()}, $plies-ply, ${xgid(scene!!)}")
+        AppLog.i(
+            if (r.mode == TempMode.HITS) "Rolls that hit opened (${r.source}): ${side()}, ${xgid(scene!!)}"
+            else "Temperature map opened (${r.source}): ${if (r.mode == TempMode.PRACTICE) "practice" else "map"}, ${side()}, $plies-ply, ${xgid(scene!!)}",
+        )
         compute()
     }
 
     fun close() {
         if (request == null) return
-        AppLog.i("Temperature map closed: ${plays.size} of ${Rolls.ALL.size} rolls")
+        AppLog.i(if (hits) "Rolls that hit closed" else "Temperature map closed: ${plays.size} of ${Rolls.ALL.size} rolls")
         job?.cancel()
         request = null
         done.clear()
@@ -129,19 +142,30 @@ class TempMapState(private val app: PlyGroundApp, private val scope: CoroutineSc
 
     /** A tap on a roll: its play goes on the board (a second tap takes it off). */
     fun tap(d: Dice) {
-        if (!showsValues || d !in plays) return
+        if (!showsValues || (if (hits) d !in hitPlays else d !in plays)) return
         selected = if (selected == d) null else d
-        AppLog.i("Temperature map: roll $d ${if (selected == null) "off" else "on"} the board")
+        AppLog.i("${if (hits) "Rolls that hit" else "Temperature map"}: roll $d ${if (selected == null) "off" else "on"} the board")
     }
 
-    /** The practice's mark on [d]: good, then bad, then none. */
+    /** The mark on [d]: in the practice good, then bad, then none; for the hits on or off. */
     fun mark(d: Dice) {
-        if (!practice || revealed) return
+        if (showsValues) return
         marks = when (marks[d]) {
             null -> marks + (d to true)
-            true -> marks + (d to false)
+            true -> if (hits) marks - d else marks + (d to false)
             false -> marks - d
         }
+    }
+
+    fun revealHits() {
+        if (!hits || revealed) return
+        revealed = true
+        val s = HitRolls.score(marks.keys, hitPlays.keys)
+        AppLog.i(
+            "Rolls that hit: found ${s.found} of ${s.total}, wrong ${s.wrong.size} (${s.wrong.joinToString()}), " +
+                "missed ${s.missed.joinToString()}; ${HitRolls.throws(hitPlays.keys)} of 36, ${scene?.let { xgid(it) }}",
+        )
+        valuesShown()
     }
 
     fun reveal(threshold: Float, everyRoll: Boolean) {
@@ -167,9 +191,9 @@ class TempMapState(private val app: PlyGroundApp, private val scope: CoroutineSc
         val s = scene ?: return null
         val roller = s.ctx.onRoll
         val d = selected
-        val play = d?.let { plays[it] }
+        val play = d?.let { if (hits) hitPlays[it] else plays[it]?.move }
         return StudyBoard(
-            board = if (play == null) s.board else s.board.applyMove(roller, play.move),
+            board = if (play == null) s.board else s.board.applyMove(roller, play),
             dice = (if (play != null) d else s.rolled)?.let { DiceView(roller, it.highFirst) },
             cube = s.ctx.cube,
             crawford = s.ctx.crawford,
@@ -183,6 +207,7 @@ class TempMapState(private val app: PlyGroundApp, private val scope: CoroutineSc
         revealed = false
         error = null
         plays = emptyMap()
+        hitPlays = emptyMap()
     }
 
     private fun side() = if (after) "after the move" else "before the roll"
@@ -196,6 +221,12 @@ class TempMapState(private val app: PlyGroundApp, private val scope: CoroutineSc
         val s = scene ?: return
         val plies = depth
         error = null
+        if (hits) {
+            val start = SystemClock.elapsedRealtime()
+            hitPlays = HitRolls.of(s.board, s.ctx.onRoll)
+            AppLog.i("Rolls that hit: ${HitRolls.throws(hitPlays.keys)} of 36 (${hitPlays.keys.joinToString()}) in ${SystemClock.elapsedRealtime() - start} ms")
+            return
+        }
         done[s to plies]?.let { plays = it; if (showsValues) valuesShown(); return }
         plays = emptyMap()
         job = scope.launch {

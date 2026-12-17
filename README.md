@@ -71,7 +71,10 @@ Errors and the Performance Rating (PR) follow the definitions published by
   matches, clear the blunder list (with a filter on, only the blunders shown).
 - **Labels and quiz**: saved positions carry labels (Settings → My positions turns
   automatic ones off and adds your own); the Quiz menu picks folders, labels, how many
-  questions and the order.
+  questions and the order. A **timed quiz** puts a countdown on every position, with or
+  without keeping the results.
+- **Learning tools** (the book button): the match equity table, the Temperature map of
+  the next rolls, practice of good and bad rolls, and marking the rolls that hit.
 - **Export to eXtreme Gammon / GNU Backgammon**: from Review, share or save a game
   or the whole match as a `.mat` file (the Jellyfish match format both programs
   import) for cross-evaluation. For a game played after the Crawford game, export the

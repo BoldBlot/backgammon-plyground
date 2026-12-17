@@ -70,6 +70,7 @@ import com.boldblot.backgammonplyground.core.RollMap
 import com.boldblot.backgammonplyground.core.Rolls
 import com.boldblot.backgammonplyground.data.Settings
 import java.util.Locale
+import com.boldblot.backgammonplyground.core.HitRolls
 
 private val CellInk = Color(0xFF1D1E20)
 private fun full(v: Float) = "%+.3f".format(Locale.US, v)
@@ -95,7 +96,7 @@ fun TempMapPanel(state: TempMapState, settings: Settings, modifier: Modifier = M
     BackHandler { state.close() }
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
         Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp)) {
-            val title = if (state.practice) "Practice" else "Temperature map"
+            val title = if (state.hits) "Rolls that hit" else if (state.practice) "Practice" else "Temperature map"
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 IconButton(onClick = state::close, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Close, "Close") }
@@ -105,7 +106,7 @@ fun TempMapPanel(state: TempMapState, settings: Settings, modifier: Modifier = M
             FlowRow(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 FilterChip(selected = !state.after, onClick = { state.showAfter(false) }, enabled = request.before != null, label = { Text(request.beforeLabel, maxLines = 1) })
                 FilterChip(selected = state.after, onClick = { state.showAfter(true) }, enabled = request.after != null, label = { Text("After move", maxLines = 1) })
-                DepthChip(state.depth, state::changeDepth)
+                if (!state.hits) DepthChip(state.depth, state::changeDepth)
             }
             state.error?.let { e ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -113,11 +114,11 @@ fun TempMapPanel(state: TempMapState, settings: Settings, modifier: Modifier = M
                     TextButton(onClick = state::searchAgain) { Text("Try again") }
                 }
             }
-            if (state.map == null && state.error == null) {
+            if (!state.hits && state.map == null && state.error == null) {
                 Text("Working out the rolls… ${state.plays.size} of ${Rolls.ALL.size}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LinearProgressIndicator(progress = { state.plays.size / Rolls.ALL.size.toFloat() }, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp))
             }
-            if (state.practice) Practice(state, settings) else {
+            if (state.hits) Hits(state, settings) else if (state.practice) Practice(state, settings) else {
                 Tabs(state)
                 when (state.tab) {
                     TempTab.MAP -> MapTab(state, settings)
@@ -447,6 +448,82 @@ private fun Practice(state: TempMapState, settings: Settings) {
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
         )
         SelectedLine(state)
+    }
+}
+
+/** "Mark the rolls that hit": the grid to mark, then what was found (by the rules alone, so there is nothing to wait for). */
+@Composable
+private fun Hits(state: TempMapState, settings: Settings) {
+    val hits = state.hitPlays
+    val palette = HeatPalette.of(settings)
+    val score = if (state.revealed) HitRolls.score(state.marks.keys, hits.keys) else null
+    Text(
+        when {
+            score == null -> "Mark every roll that can hit, for the side rolling."
+            score.total == 0 -> "No roll hits here. ${score.wrong.size} wrong."
+            else -> "You found ${score.found} of ${score.total} rolls that hit · ${score.wrong.size} wrong"
+        },
+        style = if (score != null) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall,
+        fontWeight = if (score != null) FontWeight.Bold else FontWeight.Normal,
+        modifier = Modifier.padding(vertical = 4.dp),
+    )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val size = gridSize(maxWidth)
+        val grid: @Composable () -> Unit = {
+            RollGrid(size) { d ->
+                val marked = d in state.marks
+                val hit = d in hits
+                val name = "$d" + if (marked) ", marked" else ""
+                if (score == null) {
+                    Square(if (marked) palette.fill(1) else MaterialTheme.colorScheme.surfaceContainer, name, null, { state.mark(d) }) {
+                        if (marked) Icon(Icons.Default.Check, null, Modifier.size(size.cellH * 0.6f), tint = palette.fill(2))
+                    }
+                } else {
+                    Square(
+                        if (hit) palette.fill(2) else MaterialTheme.colorScheme.surfaceContainer, name + if (hit) ", hits" else ", does not hit",
+                        if (state.selected == d) Color(0xFF1A73E8) else if (d in score.missed) CellInk else null, { state.tap(d) },
+                    ) {
+                        if (marked) Icon(
+                            if (hit) Icons.Default.Check else Icons.Default.Close, null, Modifier.size(size.cellH * 0.6f),
+                            tint = if (hit) palette.ink(2) else palette.fill(-2),
+                        )
+                    }
+                }
+            }
+        }
+        val rest: @Composable () -> Unit = {
+            if (score == null) {
+                Text("Tap a roll to mark it, again to clear.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${HitRolls.throws(state.marks.keys)} of 36 marked", style = MaterialTheme.typography.labelLarge)
+                Button(onClick = state::revealHits, modifier = Modifier.height(40.dp)) { Text("Reveal", maxLines = 1) }
+            } else {
+                val throws = HitRolls.throws(hits.keys)
+                Text("Hits: $throws of 36 (${percent(throws)})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                if (score.missed.isNotEmpty()) Text("Missed: ${score.missed.joinToString()}", style = MaterialTheme.typography.labelLarge)
+                if (score.wrong.isNotEmpty()) Text("Wrong: ${score.wrong.joinToString()}", style = MaterialTheme.typography.labelLarge)
+                OutlinedButton(onClick = state::retry, modifier = Modifier.height(40.dp)) { Text("Try again", maxLines = 1) }
+            }
+        }
+        if (size.wide) {
+            Row {
+                grid()
+                Column(Modifier.padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { rest() }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { grid(); rest() }
+        }
+    }
+    if (score != null) {
+        val d = state.selected
+        val play = d?.let { hits[it] }
+        val scene = state.scene
+        if (play != null && scene != null) Text(
+            "$d:  ${MoveNotation.format(scene.board, scene.ctx.onRoll, play)}",
+            style = MaterialTheme.typography.titleSmall, color = Color(0xFF1A73E8), modifier = Modifier.padding(top = 6.dp),
+        ) else Text(
+            "Coloured: the roll hits. Tick: right mark. Cross: wrong mark. Thick border: missed. Tap a coloured square to see a hit.",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
+        )
     }
 }
 
