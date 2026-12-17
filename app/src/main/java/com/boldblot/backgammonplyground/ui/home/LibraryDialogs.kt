@@ -1,5 +1,6 @@
 package com.boldblot.backgammonplyground.ui.home
 
+import kotlinx.coroutines.flow.first
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -170,15 +171,20 @@ fun AddErrorsDialog(app: PlyGroundApp, errors: List<SavedBlunder>, onDismiss: ()
         onDismiss()
         app.appScope.launch {
             val jacoby: suspend (Long) -> Boolean = { m -> app.repository.match(m)?.jacoby ?: true }
-            val added = app.positions.fileErrors(errors, split, jacoby)
+            val filed = app.positions.fileErrors(errors, split, jacoby)
+            val added = filed.added
+            val max = app.settings.settings.first().positionsMax
             val text = when {
+                filed.refused.isNotEmpty() ->
+                    "Added $added. ${com.boldblot.backgammonplyground.data.PositionsRepository.fullText(max)} The other ${filed.refused.size} stay in New errors."
+
                 added == 0 -> "All of them were already there."
                 split -> "Added $added to Checker and Cube."
                 else -> "Added $added to My positions."
             }
-            app.repository.removeBlunders(errors.map { it.entity.id })
+            app.repository.removeBlunders(errors.map { it.entity.id }.filterNot { it in filed.refused })
             withContext(Dispatchers.Main) {
-                Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, text, if (filed.refused.isEmpty()) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
                 onAdded()
             }
         }

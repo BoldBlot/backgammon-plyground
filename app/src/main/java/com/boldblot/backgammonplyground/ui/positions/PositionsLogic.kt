@@ -302,6 +302,10 @@ fun contextParts(p: StudyPosition): Triple<String, List<Int>?, String> {
 fun decisionText(p: StudyPosition, move: Move?, kind: DecisionKind?): String =
     if (move != null) describeAction(DecisionKind.CHECKER, p.board, Player.HUMAN, move) else kind?.let { cubeLabel(it) } ?: ""
 
+/** Whether an analysis recorded as [name] is [kind]'s: PureTD's two nets record different names but are one engine. */
+private fun sameEngine(name: String, kind: EngineKind): Boolean =
+    name == kind.label || kind == EngineKind.PURETD && com.boldblot.backgammonplyground.core.PureTdNet.entries.any { it.engineName == name }
+
 /**
  * Whether [a] is below the standard of Settings → Analysis for [p] (the quiz then analyzes it again): searched by the
  * same engine at a shallower depth, or stopped early; an analysis of another engine of ours is left alone (it was
@@ -322,7 +326,7 @@ fun belowStandard(p: StudyPosition, a: PositionAnalysis, s: Settings): Boolean {
         engine = e.engine; code = e.plies; imported = e.imported
     }
     if (imported) return !s.quizKeepForeign
-    if (engine != null && engine != s.analysisEngine.label) return false
+    if (engine != null && !sameEngine(engine, s.analysisEngine)) return false
     val standard = (if (checker) s.quizCheckerDepth(match) else s.quizCubeDepth(match)).let { if (!match || s.analysisEngine != EngineKind.PURETD) it.plain else it }
     val have = Depth.of(code ?: return true)
     if (have.atLeast(standard)) return false

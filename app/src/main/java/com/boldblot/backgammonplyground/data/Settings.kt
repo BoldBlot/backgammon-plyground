@@ -462,6 +462,8 @@ data class Settings(
     val onBoardMoveButtons: Boolean = false,
     /** The most games kept in the Match Library; the oldest go first. 0 = no limit. */
     val libraryMax: Int = 100,
+    /** The most positions My positions takes (Learned ones do not count); past it no new ones go in. 0 = no limit. */
+    val positionsMax: Int = 1000,
     /** The Match Library's filter ([LibraryFilter.encode]; blank = everything) and order; the game quiz's match list uses them too. */
     val libraryFilter: String = "",
     val librarySort: LibrarySort = LibrarySort.NEWEST,
@@ -826,6 +828,7 @@ class SettingsStore(private val context: Context) {
         // "side_move_buttons" (0.7.11–0.7.12, side column instead of on the board) is retired: don't reuse it.
         val onBoardMoveButtons = booleanPreferencesKey("board_move_buttons")
         val libraryMax = intPreferencesKey("library_max")
+        val positionsMax = intPreferencesKey("positions_max")
         val libraryFilter = stringPreferencesKey("library_filter")
         val librarySort = stringPreferencesKey("library_sort")
         val gameQuiz = stringPreferencesKey("game_quiz")
@@ -1005,6 +1008,7 @@ class SettingsStore(private val context: Context) {
             railRight = p[Keys.railRight] ?: d.railRight,
             onBoardMoveButtons = p[Keys.onBoardMoveButtons] ?: d.onBoardMoveButtons,
             libraryMax = p[Keys.libraryMax] ?: d.libraryMax,
+            positionsMax = p[Keys.positionsMax] ?: d.positionsMax,
             libraryFilter = p[Keys.libraryFilter] ?: d.libraryFilter,
             librarySort = p.enum(Keys.librarySort, d.librarySort),
             gameQuiz = p[Keys.gameQuiz] ?: d.gameQuiz,
@@ -1184,6 +1188,7 @@ class SettingsStore(private val context: Context) {
             p[Keys.railRight] = s.railRight
             p[Keys.onBoardMoveButtons] = s.onBoardMoveButtons
             p[Keys.libraryMax] = s.libraryMax
+            p[Keys.positionsMax] = s.positionsMax
             p[Keys.libraryFilter] = s.libraryFilter
             p[Keys.librarySort] = s.librarySort.name
             p[Keys.gameQuiz] = s.gameQuiz

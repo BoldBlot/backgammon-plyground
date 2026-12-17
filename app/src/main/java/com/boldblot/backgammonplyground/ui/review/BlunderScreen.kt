@@ -1,5 +1,8 @@
 package com.boldblot.backgammonplyground.ui.review
 
+import android.widget.Toast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.boldblot.backgammonplyground.ui.components.CubeSituation
 import com.boldblot.backgammonplyground.engine.Waiting
 import androidx.compose.foundation.background
@@ -299,9 +302,8 @@ class BlunderViewModel(val app: PlyGroundApp, private val startId: Long, private
     fun keep() {
         val b = _state.value.current ?: return
         val split = _state.value.settings.errorsSort == com.boldblot.backgammonplyground.data.ErrorsSort.SPLIT
-        dropFromList(b.entity.id)
         // The app's scope: the filing may finish after the screen is closed.
-        app.appScope.launch { keepBlunder(app, b, split) }
+        app.appScope.launch { if (keepBlunder(app, b, split)) dropFromList(b.entity.id) }
     }
 
     private fun dropFromList(id: Long) = _state.update {
@@ -555,11 +557,22 @@ private fun Detail(st: BlunderState, b: SavedBlunder, vm: BlunderViewModel) {
     }
 }
 
-/** Keep: [b] goes into My positions by the automatic sorting rules (Settings → Sort into), and off the list. */
-suspend fun keepBlunder(app: PlyGroundApp, b: SavedBlunder, split: Boolean) {
+/**
+ * Keep: [b] goes into My positions by the automatic sorting rules (Settings → Sort into), and off the list.
+ * False, with a message, when My positions is full: [b] stays.
+ */
+suspend fun keepBlunder(app: PlyGroundApp, b: SavedBlunder, split: Boolean): Boolean {
     val jacoby: suspend (Long) -> Boolean = { id -> app.repository.match(id)?.jacoby ?: true }
     val sortable = AutoLabel.CHECKER.name in b.labels || AutoLabel.CUBE.name in b.labels
-    if (split && !sortable) app.positions.addBlunders(listOf(b), com.boldblot.backgammonplyground.data.PositionsRepository.UNCATEGORIZED, jacoby)
+    val filed = if (split && !sortable) app.positions.addBlunders(listOf(b), com.boldblot.backgammonplyground.data.PositionsRepository.UNCATEGORIZED, jacoby)
     else app.positions.fileErrors(listOf(b), split, jacoby)
+    if (filed.refused.isNotEmpty()) {
+        val max = app.settings.settings.first().positionsMax
+        withContext(Dispatchers.Main) {
+            Toast.makeText(app, com.boldblot.backgammonplyground.data.PositionsRepository.fullText(max), Toast.LENGTH_LONG).show()
+        }
+        return false
+    }
     app.repository.removeBlunder(b.entity.id)
+    return true
 }

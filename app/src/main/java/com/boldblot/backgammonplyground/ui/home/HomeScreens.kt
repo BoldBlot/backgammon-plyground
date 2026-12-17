@@ -1128,7 +1128,7 @@ private fun SettingsGroup.summary(s: Settings): String = when (this) {
         "errors in mEq".takeIf { s.errorUnit == ErrorUnit.MEQ },
     ).joinToString(" · ")
     SettingsGroup.QUIZ -> "Right answers, cube questions, repeating, Learned"
-    SettingsGroup.POSITIONS -> "New errors, labels (${s.labelKeys.size} in use), autofilters"
+    SettingsGroup.POSITIONS -> "Limit ${s.positionsMax}, new errors, labels (${s.labelKeys.size} in use), autofilters"
     SettingsGroup.DEEP_DIVE -> if (s.deepDiveAutoBest) "Best plays followed automatically" else "Best plays listed under the legend"
     SettingsGroup.DATA -> "Sync with desktop, your name in exported files, clearing data, error report"
 }
@@ -1422,6 +1422,15 @@ private fun PositionsSettings(app: PlyGroundApp, s: Settings, update: (f: (Setti
     val scope = rememberCoroutineScope()
     val unit = LocalErrorUnit.current
     val custom = s.trainingPlan == com.boldblot.backgammonplyground.data.TrainingPlan.CUSTOM
+    Header("Limit")
+    Chips("Positions kept", listOf(500, 1000, 2000, 5000, 10000), s.positionsMax, { it.toString() }) { v ->
+        com.boldblot.backgammonplyground.AppLog.i("Setting: My positions limit = $v")
+        update { it.copy(positionsMax = v) }
+    }
+    Note(
+        "My positions takes no new positions past this number (Learned ones do not count); errors then wait in New errors. " +
+            "Before you raise it, check the free space on your phone (Android Settings → Storage).",
+    )
     Header("New errors")
     Text("Training plan", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
     Chips("Plan", com.boldblot.backgammonplyground.data.TrainingPlan.entries, s.trainingPlan, { it.label }) { v -> update { it.withPlan(v) } }

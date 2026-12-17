@@ -97,8 +97,7 @@ class PlyGroundApp : Application() {
             for (c in positions.categories()) {
                 val filter = c.filter?.takeIf { c.autoAdd }?.let { com.boldblot.backgammonplyground.core.Labels.decode(it) } ?: continue
                 if (com.boldblot.backgammonplyground.core.Labels.matchesAll(b.labels, s.visible(filter))) {
-                    positions.addBlunders(listOf(b), c.id, jacoby)
-                    filed = true
+                    if (positions.addBlunders(listOf(b), c.id, jacoby).refused.isEmpty()) filed = true
                 }
             }
             val threshold = when (s.errorsMode) {
@@ -107,15 +106,16 @@ class PlyGroundApp : Application() {
                 else -> null
             }
             if (!b.entity.opponent && threshold != null && b.entity.error >= threshold) {
-                positions.fileErrors(listOf(b), s.errorsSort == ErrorsSort.SPLIT, jacoby)
-                filed = true
+                if (positions.fileErrors(listOf(b), s.errorsSort == ErrorsSort.SPLIT, jacoby).refused.isEmpty()) filed = true
             }
             if (filed) repository.removeBlunder(b.entity.id)
             // An error analyzed after its match ended (the background analysis) can still be among its top X.
             if (!filed && s.errorsMode == ErrorsMode.TOP_X && repository.matchOver(b.entity.matchId)) fileTopX(b.entity.matchId)
-            if (s.errorsMode != ErrorsMode.MANUAL) trimNewErrors(s.excludedKeep)
+            // With My positions full, errors wait in New errors: none is trimmed away.
+            if (s.errorsMode != ErrorsMode.MANUAL && !positions.isFull()) trimNewErrors(s.excludedKeep)
         }
         repository.libraryMax = { settings.settings.first().libraryMax }
+        positions.maxPositions = { settings.settings.first().positionsMax }
         repository.fileMarked = { settings.settings.first().fileMarked }
         repository.onMatchFinished = { id -> if (settings.settings.first().errorsMode == ErrorsMode.TOP_X) fileTopX(id) }
         // Analysis uses the engine chosen in Settings.
@@ -153,9 +153,10 @@ class PlyGroundApp : Application() {
         val already = s.topXFiledOf(id)
         val chosen = NewErrors.topX(waiting.map { it.entity.id to it.entity.error }, s.topX, s.errorMin, already).toSet()
         if (chosen.isEmpty()) return
-        positions.fileErrors(waiting.filter { it.entity.id in chosen }, s.errorsSort == ErrorsSort.SPLIT, jacoby)
-        repository.removeBlunders(chosen)
-        settings.update { it.copy(topXFiled = it.withTopXFiled(id, already + chosen.size)) }
+        val refused = positions.fileErrors(waiting.filter { it.entity.id in chosen }, s.errorsSort == ErrorsSort.SPLIT, jacoby).refused
+        val filed = chosen - refused
+        repository.removeBlunders(filed)
+        settings.update { it.copy(topXFiled = it.withTopXFiled(id, already + filed.size)) }
     }
 
     /** The automatic methods' New errors: only the [keep] newest errors left out stay. */

@@ -69,4 +69,21 @@ class BelowStandardTest {
         // Switched off, the quiz follows Settings → Analysis again.
         assertEquals(false, belowStandard(match, plain, own.copy(quizOwnDepths = false)))
     }
+
+    @Test
+    fun bothPureTdNetsAreTheSameEngine() {
+        val match = StudyPosition.parse("XGID=-b----E-C---eE---c-e----B-:0:0:1:21:0:0:0:11:10")
+        val roller = com.boldblot.backgammonplyground.core.GameSearch.T48.code
+        val own = settings.copy(
+            puretdNet = com.boldblot.backgammonplyground.core.PureTdNet.COMPACT, gamesOnErrorsOnly = false, quizOwnDepths = true,
+            quizMatchChecker = com.boldblot.backgammonplyground.core.GameSearch.T288G3.code,
+        )
+        for (engine in listOf("PureTD 4L", "PureTD")) {
+            assertTrue(belowStandard(match, analysis(roller, engine = engine), own))
+            assertEquals(false, belowStandard(match, analysis(com.boldblot.backgammonplyground.core.GameSearch.T288G3.code, engine = engine), own))
+        }
+        assertEquals(false, belowStandard(match, analysis(roller, engine = "GNU BG"), own))
+        val xg = analysis(roller, engine = "eXtreme Gammon", level = "XG Roller++")
+        assertEquals(false, belowStandard(match, xg, own))
+    }
 }

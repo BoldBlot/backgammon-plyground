@@ -4,6 +4,15 @@
 
 - A .mat file cannot record an automatic double: a game that had one exports with the cube starting at 1.
 
+## 0.10.18 — 2026-12-17 (build 140, internal test)
+
+- **My positions has a limit**, 1000 positions to start with (Learned ones do not count). At the limit no new
+  positions are added: errors stay in New errors, and saving or importing says why. My positions then shows a note
+  with a link to the setting. Settings → My positions → Limit: 500 to 10000; check the free space on your phone
+  before you raise it.
+- **The quiz analyzes again** positions below its standard also with PureTD's compact net: an analysis at T-Roller 48
+  was left alone when the standard was T-Roller 288. Analyses read from XG or GNU files are kept as before.
+
 ## 0.10.17 — 2026-12-15 (build 139)
 
 - The **cube table shows the gain as well as the loss**, as eXtreme Gammon and GNU Backgammon do: every row is set

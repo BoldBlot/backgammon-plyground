@@ -383,6 +383,10 @@ interface PositionDao {
     @Query("SELECT * FROM positions WHERE learnedAt IS NULL ORDER BY savedAt DESC")
     suspend fun all(): List<PositionEntity>
 
+    /** My positions' size, Learned ones left out. */
+    @Query("SELECT COUNT(*) FROM positions WHERE learnedAt IS NULL")
+    suspend fun activeCount(): Int
+
     @Query("SELECT p.* FROM positions p JOIN position_categories c ON c.positionId = p.id WHERE c.categoryId = :categoryId AND p.learnedAt IS NULL ORDER BY p.savedAt DESC")
     suspend fun inCategory(categoryId: Long): List<PositionEntity>
 

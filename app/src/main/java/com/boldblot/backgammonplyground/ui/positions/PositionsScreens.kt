@@ -1,5 +1,7 @@
 package com.boldblot.backgammonplyground.ui.positions
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.boldblot.backgammonplyground.ui.components.CubeSituation
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.ui.graphics.Color
@@ -294,6 +296,20 @@ fun MyPositionsScreen(
                     Text("Learned ($learned)", maxLines = 1, softWrap = false)
                 }
             }
+            if (folderSettings.positionsMax in 1..total) Surface(
+                color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            ) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(
+                        "My positions is full: $total of ${folderSettings.positionsMax}. New errors, saved positions and imports " +
+                            "are not added until you delete some or raise the limit. Before you raise it, check the free space " +
+                            "on your phone.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    TextButton(onClick = onSettings) { Text("Raise the limit") }
+                }
+            }
             // The average of the errors the saved positions were played with (those from games, whose play is known).
             val average by produceState<Float?>(null, refresh, total) { value = libraryAverageError(app) }
             average?.let {
@@ -388,8 +404,10 @@ fun MyPositionsScreen(
         ImportDialog(preview, onDismiss = { importing = null }, onAsSet = asSet) { cats, other ->
             importing = null
             scope.launch {
-                val added = app.positions.import(preview, cats, other)
-                Toast.makeText(context, "Imported $added new position${if (added == 1) "" else "s"}.", Toast.LENGTH_LONG).show()
+                val (added, refused) = app.positions.import(preview, cats, other)
+                val full = if (refused == 0) "" else
+                    " $refused left out: ${com.boldblot.backgammonplyground.data.PositionsRepository.fullText(app.settings.settings.first().positionsMax)}"
+                Toast.makeText(context, "Imported $added new position${if (added == 1) "" else "s"}.$full", Toast.LENGTH_LONG).show()
                 refresh++
             }
         }
@@ -1348,12 +1366,16 @@ fun SaveToPositionsDialog(
         onDismiss()
         app.appScope.launch {
             val id = app.positions.save(position, source, note, ids, analysis = analysis, labels = labels, played = played)
+            val saved = id != com.boldblot.backgammonplyground.data.PositionsRepository.NOT_SAVED
+            val text = if (saved) "Saved to My positions"
+            else com.boldblot.backgammonplyground.data.PositionsRepository.fullText(app.settings.settings.first().positionsMax)
+            withContext(Dispatchers.Main) { Toast.makeText(context, text, if (saved) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show() }
+            if (!saved) return@launch
             onSaved()
             if (analysis != null) return@launch
             val s = app.settings.settings.first()
             runCatching { analyzePosition(app, position, s) }.onSuccess { app.positions.setAnalysis(id, it) }
         }
-        Toast.makeText(context, "Saved to My positions", Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -1364,9 +1386,15 @@ fun SaveAllToPositionsDialog(app: PlyGroundApp, positions: List<SavedPosition>, 
     CategoriesDialog(app, initial = emptySet(), positionId = null, title = "Save ${positions.size} to My positions", onDismiss = onDismiss) { ids, _ ->
         onDismiss()
         app.appScope.launch {
-            positions.forEach { app.positions.save(it.position, source, "", ids, analysis = it.analysis, played = it.played) }
+            val refused = positions.count {
+                app.positions.save(it.position, source, "", ids, analysis = it.analysis, played = it.played) ==
+                    com.boldblot.backgammonplyground.data.PositionsRepository.NOT_SAVED
+            }
+            val text = if (refused == 0) "Saved ${positions.size} to My positions"
+            else "Saved ${positions.size - refused}. " +
+                com.boldblot.backgammonplyground.data.PositionsRepository.fullText(app.settings.settings.first().positionsMax)
+            withContext(Dispatchers.Main) { Toast.makeText(context, text, if (refused == 0) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show() }
         }
-        Toast.makeText(context, "Saved ${positions.size} to My positions", Toast.LENGTH_SHORT).show()
     }
 }
 

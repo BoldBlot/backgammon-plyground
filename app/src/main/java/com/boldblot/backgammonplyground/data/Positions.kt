@@ -63,6 +63,12 @@ data class PositionRecord(
     val played: MyAnswer? = null,
 )
 
+/** What filing errors did: how many went in, and the ids of those refused because My positions is full. */
+data class Filed(val added: Int = 0, val refused: Set<Long> = emptySet())
+
+/** What an import did: new positions, and those left out because My positions is full. */
+data class Imported(val added: Int, val refused: Int)
+
 /** What an imported file holds, before the player picks the categories to bring in. */
 data class ImportPreview(
     val positions: List<PositionRecord>,
@@ -78,6 +84,14 @@ data class ImportPreview(
 class PositionsRepository(private val db: AppDatabase) {
 
     private val dao = db.positions()
+
+    /** The most positions My positions takes (Settings → My positions); 0 or none = no limit. */
+    var maxPositions: (suspend () -> Int)? = null
+
+    suspend fun activeCount(): Int = dao.activeCount()
+
+    /** Whether a position not yet in My positions would be refused. */
+    suspend fun isFull(): Boolean = !takes(null, dao.activeCount(), maxPositions?.invoke() ?: 0)
 
     private fun decode(e: PositionEntity): SavedPosition? = runCatching {
         val p = StudyPosition.stored(e.xgid, e.doubled, e.beavers)
@@ -186,16 +200,19 @@ class PositionsRepository(private val db: AppDatabase) {
      * Files [errors] in My positions: in no folder, or ([split]) checker plays in Checker and cube
      * decisions in Cube (each folder made if missing). Returns how many were added.
      */
-    suspend fun fileErrors(errors: List<SavedBlunder>, split: Boolean, jacoby: suspend (Long) -> Boolean): Int {
+    suspend fun fileErrors(errors: List<SavedBlunder>, split: Boolean, jacoby: suspend (Long) -> Boolean): Filed {
         if (!split) return addBlunders(errors, UNCATEGORIZED, jacoby)
         var added = 0
+        val refused = mutableSetOf<Long>()
         for (kind in listOf(AutoLabel.CHECKER, AutoLabel.CUBE)) {
             val list = errors.filter { kind.name in it.labels }
             if (list.isEmpty()) continue
             val id = linkedFolder(setOf(kind.name), create = true) ?: continue
-            added += addBlunders(list, id, jacoby)
+            val filed = addBlunders(list, id, jacoby)
+            added += filed.added
+            refused += filed.refused
         }
-        return added
+        return Filed(added, refused)
     }
 
     /**
@@ -222,12 +239,13 @@ class PositionsRepository(private val db: AppDatabase) {
 
     /**
      * Adds [blunders] to folder [folderId] with their labels and the game's analysis; those already
-     * there are left as they are. Returns how many were added to the folder.
+     * there are left as they are. Returns how many were added to the folder, and which were refused (My positions full).
      */
-    suspend fun addBlunders(blunders: List<SavedBlunder>, folderId: Long, jacoby: suspend (Long) -> Boolean): Int {
+    suspend fun addBlunders(blunders: List<SavedBlunder>, folderId: Long, jacoby: suspend (Long) -> Boolean): Filed {
         // [UNCATEGORIZED]: no folder; then a position already anywhere in My positions is skipped.
         val inFolder = (if (folderId == UNCATEGORIZED) dao.all() else dao.inCategory(folderId)).map { it.xgid to it.doubled }.toHashSet()
         var added = 0
+        val refused = mutableSetOf<Long>()
         for (b in blunders) {
             val p = StudyPosition.of(b.decision, b.entity.matchLength, jacoby(b.entity.matchId)) ?: continue
             if ((p.xgid to p.doubled) in inFolder) continue
@@ -235,11 +253,14 @@ class PositionsRepository(private val db: AppDatabase) {
             val analysis = if (d.checker != null || d.cubeEval != null) {
                 PositionAnalysis(checker = d.checker, cube = d.cubeEval, label = GAME_ANALYSIS)
             } else null
-            save(p, "Blunder list", "", listOf(folderId), analysis, labels = b.labels, played = MyAnswer.played(d))
+            if (save(p, "Blunder list", "", listOf(folderId), analysis, labels = b.labels, played = MyAnswer.played(d)) == NOT_SAVED) {
+                refused += b.entity.id
+                continue
+            }
             inFolder += p.xgid to p.doubled
             added++
         }
-        return added
+        return Filed(added, refused)
     }
 
     suspend fun categories(): List<CategoryCount> = dao.categories()
@@ -289,7 +310,8 @@ class PositionsRepository(private val db: AppDatabase) {
 
     /**
      * Saves [p] in [categoryIds]; a position already saved (same XGID and decision) gets the
-     * categories added (and [note] if it had none) instead of a copy. Returns its id.
+     * categories added (and [note] if it had none) instead of a copy. Returns its id, or [NOT_SAVED] when My
+     * positions is full and it would be one more (a new one, or one back from Learned).
      */
     suspend fun save(
         p: StudyPosition, source: String, note: String, categoryIds: Collection<Long>, analysis: PositionAnalysis? = null, answer: MyAnswer? = null,
@@ -299,6 +321,10 @@ class PositionsRepository(private val db: AppDatabase) {
         played: MyAnswer? = null,
     ): Long {
         val existing = dao.find(p.xgid, p.doubled)
+        if (refuses(existing)) {
+            AppLog.i("My positions is full (${dao.activeCount()}/${maxPositions?.invoke()}), not saved: ${p.xgid} ($source)")
+            return NOT_SAVED
+        }
         val id = if (existing != null) {
             val had = storedLabels(existing.labels)
             dao.update(
@@ -325,6 +351,9 @@ class PositionsRepository(private val db: AppDatabase) {
         categoryIds.filter { it != UNCATEGORIZED }.forEach { dao.link(PositionCategoryEntity(id, it)) }
         return id
     }
+
+    private suspend fun refuses(existing: PositionEntity?): Boolean =
+        !takes(existing, dao.activeCount(), maxPositions?.invoke() ?: 0)
 
     /** Marks every analysis in My positions obsolete (not those read from other programs' files); returns how many changed. */
     suspend fun markAllObsolete(): Int {
@@ -535,25 +564,43 @@ class PositionsRepository(private val db: AppDatabase) {
     /**
      * Imports [preview]'s positions in [categories] (the file's names to bring in); positions in
      * none of the file's categories go to [otherCategory] (created if needed; null = none).
-     * Returns how many positions were new.
+     * Returns how many positions were new, and how many were left out because My positions is full.
      */
-    suspend fun import(preview: ImportPreview, categories: Set<String>, otherCategory: String?): Int {
+    suspend fun import(preview: ImportPreview, categories: Set<String>, otherCategory: String?): Imported {
         val ids = HashMap<String, Long>()
         dao.categories().forEach { ids[it.name] = it.id }
         suspend fun categoryId(name: String): Long = ids.getOrPut(name) { createCategory(name) }
         var added = 0
+        var refused = 0
         for (r in preview.positions) {
             val inFile = r.categories.filter { it in categories }
             if (r.categories.isNotEmpty() && inFile.isEmpty()) continue
             val target = if (r.categories.isEmpty()) listOfNotNull(otherCategory?.takeIf { it.isNotBlank() }) else inFile
             val p = runCatching { StudyPosition.stored(r.xgid, r.doubled, r.beavers) }.getOrNull() ?: continue
-            if (dao.find(p.xgid, p.doubled) == null) added++
+            val existing = dao.find(p.xgid, p.doubled)
+            // Checked before the folders are made, so a refused position leaves none behind.
+            if (refuses(existing)) { refused++; continue }
+            if (existing == null) added++
             save(p, r.source.ifBlank { "Imported" }, r.note, target.map { categoryId(it) }, r.analysis, r.myAnswer, r.labels.toSet().takeIf { it.isNotEmpty() }, r.played)
         }
-        return added
+        if (refused > 0) AppLog.i("Import: $refused positions left out, My positions is full (limit ${maxPositions?.invoke()})")
+        return Imported(added, refused)
     }
 
     companion object {
+        /** [save]'s answer when My positions is full. */
+        const val NOT_SAVED = -2L
+
+        /**
+         * Whether My positions with [count] positions and a limit of [max] (0 = none) takes a save of [existing]
+         * (the stored row, null = not saved yet): one already counted always, a new or Learned one only below the limit.
+         */
+        fun takes(existing: PositionEntity?, count: Int, max: Int): Boolean =
+            existing != null && existing.learnedAt == null || max <= 0 || count < max
+
+        /** What the player is told when a save is refused. */
+        fun fullText(max: Int): String = "My positions is full ($max). Raise the limit in Settings → My positions."
+
         /** Stands for "in no category" in lists and quizzes. */
         const val UNCATEGORIZED = -1L
 
