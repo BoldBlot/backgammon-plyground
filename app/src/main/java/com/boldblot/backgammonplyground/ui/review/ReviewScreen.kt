@@ -1,14 +1,13 @@
 package com.boldblot.backgammonplyground.ui.review
 
 import com.boldblot.backgammonplyground.ui.learning.LearningTools
-import com.boldblot.backgammonplyground.ui.learning.LearningToolsMenu
+import com.boldblot.backgammonplyground.ui.learning.LearningToolsButton
 import com.boldblot.backgammonplyground.ui.learning.StudyBoard
 import com.boldblot.backgammonplyground.ui.learning.TempMapPanel
 import com.boldblot.backgammonplyground.ui.learning.TempMapState
 import com.boldblot.backgammonplyground.ui.learning.TempRequest
 import com.boldblot.backgammonplyground.ui.learning.afterScene
 import com.boldblot.backgammonplyground.ui.learning.beforeScene
-import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.runtime.rememberCoroutineScope
 import com.boldblot.backgammonplyground.ui.learning.decisionContext
 import androidx.compose.material3.AlertDialog
@@ -692,8 +691,9 @@ private fun Header(
             title(st.match), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f),
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
+        LearningToolsButton(tools)
         ShareMenu(st, vm, capture)
-        MoreMenu(st, vm, onQuiz, tools, onAnalyze = { ask = true })
+        MoreMenu(st, vm, onQuiz, onAnalyze = { ask = true })
     }
     st.progress?.let { (done, total) ->
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -813,10 +813,9 @@ private fun ReviewStopsDialog(s: Settings, onChange: (ReviewStopLevel, ReviewSto
 
 /** The ⋮ menu: Analyze again, and for a match from an .xg file, Restore original analysis (once analyzed again). */
 @Composable
-private fun MoreMenu(st: ReviewState, vm: ReviewViewModel, onQuiz: ((Long) -> Unit)? = null, tools: LearningTools, onAnalyze: () -> Unit) {
+private fun MoreMenu(st: ReviewState, vm: ReviewViewModel, onQuiz: ((Long) -> Unit)? = null, onAnalyze: () -> Unit) {
     var one by remember { mutableStateOf(false) }
     var stops by remember { mutableStateOf(false) }
-    var learning by remember { mutableStateOf(false) }
     if (one) {
         ReanalyzeDialog(
             st.settings, gameNumber = null, onDismiss = { one = false }, match = (st.match?.length ?: 0) > 0,
@@ -833,7 +832,6 @@ private fun MoreMenu(st: ReviewState, vm: ReviewViewModel, onQuiz: ((Long) -> Un
         }
     }
     Box {
-        LearningToolsMenu(learning, { learning = false }, tools)
         IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "More") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
@@ -850,11 +848,6 @@ private fun MoreMenu(st: ReviewState, vm: ReviewViewModel, onQuiz: ((Long) -> Un
                 text = { Text("Previous/Next stop at…") },
                 leadingIcon = { Icon(Icons.Default.SkipNext, null) },
                 onClick = { open = false; stops = true },
-            )
-            DropdownMenuItem(
-                text = { Text("Learning tools…") },
-                leadingIcon = { Icon(Icons.AutoMirrored.Filled.MenuBook, null) },
-                onClick = { open = false; learning = true },
             )
             val matchId = st.match?.id
             if (onQuiz != null && matchId != null) DropdownMenuItem(

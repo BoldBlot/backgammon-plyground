@@ -1077,6 +1077,16 @@ private fun LearningSettings(s: Settings, update: (f: (Settings) -> Settings) ->
     Chips("Temperature map depth", listOf(1, 2, 3), s.tempDepth, { "$it-ply" }) { v -> update { it.copy(tempDepth = v) } }
     Chips("Joker: an equity swing of more than", listOf(0.2f, 0.3f, 0.4f), s.tempJoker, { "%.3f".format(java.util.Locale.US, it) }) { v -> update { it.copy(tempJoker = v) } }
     Note("A roll this far above the average is a joker, this far below it an anti-joker (eXtreme Gammon's default: 0.300).")
+    Text("Temperature map colours", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+    com.boldblot.backgammonplyground.ui.learning.HeatLegend(s, Modifier.padding(vertical = 4.dp))
+    Chips("Shades each way", listOf(1, 2, 3), s.tempSteps, { "$it" }) { v -> update { it.copy(tempSteps = v) } }
+    Note("1: only jokers are coloured. 2: also a pale shade for a little better or worse. 3: also a dark shade for the biggest swings. Jokers are always the solid colour or darker.")
+    val three = { v: Float -> "%.2f".format(java.util.Locale.US, v) }
+    if (s.tempSteps >= 2) Chips("Pale from", listOf(0.05f, 0.1f, 0.15f), s.tempPale, three) { v -> update { it.copy(tempPale = v) } }
+    if (s.tempSteps >= 3) Chips("Dark from", listOf(0.5f, 0.6f, 0.8f), s.tempDark, three) { v -> update { it.copy(tempDark = v) } }
+    Chips(
+        "Colours", com.boldblot.backgammonplyground.ui.learning.HeatPalette.entries.toList(), com.boldblot.backgammonplyground.ui.learning.HeatPalette.of(s), { it.label },
+    ) { v -> update { it.copy(tempPalette = v.ordinal) } }
     Toggle("Numbers on the Temperature map", s.tempNumbers) { v -> update { it.copy(tempNumbers = v) } }
     Chips("Practice: what you mark", listOf(false, true), s.practiceAllRolls, { if (it) "Every roll" else "Jokers and anti-jokers" }) { v -> update { it.copy(practiceAllRolls = v) } }
     Note("\"Every roll\": each roll is good or bad by the average.")

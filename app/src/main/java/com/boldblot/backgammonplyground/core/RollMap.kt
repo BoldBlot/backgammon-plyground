@@ -65,3 +65,37 @@ class RollMap(val plays: Map<Dice, RollPlay>) {
         return PracticeScore(targets.size - missed.size, targets.size, missed.filter { marks[it] == null }, wrong)
     }
 }
+
+/**
+ * The colours of the map: a roll's shade by how far its equity is from the average. Up to three shades each way:
+ * 1 pale (more than [pale] away), 2 solid (a joker or anti-joker: more than [joker]), 3 dark (more than [dark]).
+ * [steps] is how many of them are used: 1 colours the jokers only, 2 adds the pale shade, 3 the dark one.
+ */
+data class HeatScale(val steps: Int, val pale: Float, val joker: Float, val dark: Float) {
+    /** -3..3; 0 = close to the average. */
+    fun shade(diff: Float): Int {
+        val a = kotlin.math.abs(diff)
+        val shade = when {
+            steps >= 3 && a > dark -> 3
+            a > joker -> 2
+            steps >= 2 && a > pale -> 1
+            else -> 0
+        }
+        return if (diff < 0) -shade else shade
+    }
+
+    /** The shades in use, worst first. */
+    val shades: List<Int> get() = when (steps) {
+        1 -> listOf(-2, 0, 2)
+        2 -> listOf(-2, -1, 0, 1, 2)
+        else -> listOf(-3, -2, -1, 0, 1, 2, 3)
+    }
+
+    /** Where [shade] starts, as a distance from the average (0 for the middle). */
+    fun from(shade: Int): Float = when (kotlin.math.abs(shade)) {
+        1 -> pale
+        2 -> joker
+        3 -> dark
+        else -> 0f
+    }
+}

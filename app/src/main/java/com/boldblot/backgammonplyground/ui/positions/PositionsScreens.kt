@@ -1,5 +1,12 @@
 package com.boldblot.backgammonplyground.ui.positions
 
+import com.boldblot.backgammonplyground.ui.learning.LearningTools
+import com.boldblot.backgammonplyground.ui.learning.LearningToolsButton
+import com.boldblot.backgammonplyground.ui.learning.TempMapPanel
+import com.boldblot.backgammonplyground.ui.learning.TempMapState
+import com.boldblot.backgammonplyground.ui.learning.TempRequest
+import com.boldblot.backgammonplyground.ui.learning.afterScene
+import com.boldblot.backgammonplyground.ui.learning.beforeScene
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.boldblot.backgammonplyground.ui.components.CubeSituation
@@ -794,6 +801,19 @@ internal fun PositionRow(
 
 // ---- one position --------------------------------------------------------------------------------
 
+/**
+ * What the Temperature map is about on a position's own screen: before its roll, and after the play selected in
+ * the analysis (else the one played in the game). [p] is turned so that the player who decides is at the bottom.
+ */
+private fun detailRequest(p: SavedPosition, selected: Int?, source: String, practice: Boolean): TempRequest {
+    val sp = p.position
+    val move = sp.dice?.let { p.analysis?.checker?.candidates?.getOrNull(selected ?: -1)?.move ?: p.played?.move }
+    return TempRequest(
+        beforeScene(sp.board, sp.ctx(), sp.dice, names = false), move?.let { afterScene(sp.board, sp.ctx(), it, names = false) },
+        "Before roll", source, startAfter = true, practice = practice,
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PositionDetailScreen(
@@ -864,6 +884,22 @@ fun PositionDetailScreen(
         }
     }
     var view by remember { mutableStateOf(ReviewView.ARROWS) }
+    // Learning tools: the Match equity table's dialog and the Temperature map beside the board.
+    var table by remember { mutableStateOf(false) }
+    val temp = remember { TempMapState(app, scope) }
+    LaunchedEffect(id) { temp.close() }
+    val source = if (setId != null) "set card $id" else "my positions, position $id"
+    val tools = LearningTools(
+        table = { table = true },
+        map = p?.let { cur -> { temp.open(detailRequest(cur, selected, source, practice = false), settings.tempDepth) } },
+        practice = p?.let { cur -> { temp.open(detailRequest(cur, selected, source, practice = true), settings.tempDepth) } },
+    )
+    if (table) p?.position?.setup?.let { s ->
+        val away = if (s.matchLength > 0) (s.matchLength - s.score[Player.HUMAN]) to (s.matchLength - s.score[Player.CPU]) else null
+        com.boldblot.backgammonplyground.ui.components.MetDialog(
+            away, postCrawford = away != null && !s.crawford && minOf(away.first, away.second) == 1,
+        ) { table = false }
+    }
     // A position saved without analysis (an import) is analyzed when opened.
     LaunchedEffect(p?.id, p?.analysis == null) { if (p != null && p?.analysis == null && !analyzing) analyze() }
     // The top row, as in New errors: back, the position's name, Share and ⋯ (part of the content, not an app bar).
@@ -875,6 +911,8 @@ fun PositionDetailScreen(
                 style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+                    // The learning tools, on the screen itself as in a game.
+                    LearningToolsButton(tools)
                     // Share: the XGID, the board, or the board with the top 5 / the cube actions.
                     Box {
                         IconButton(onClick = { sharing = true }, enabled = p != null) { Icon(Icons.Default.Share, "Share") }
@@ -962,7 +1000,16 @@ fun PositionDetailScreen(
             val selMove = a?.checker?.candidates?.getOrNull(selected ?: -1)?.move
             val after = view.after && selMove != null
             val shown = if (after) sp.board.applyMove(Player.HUMAN, selMove!!) else sp.board
-            val board: @Composable (Modifier) -> Unit = { m ->
+            val board: @Composable (Modifier) -> Unit = board@{ m ->
+                // The Temperature map's position, or a roll's play, in place of the saved one.
+                temp.board()?.let { study ->
+                    BoardView(
+                        board = study.board, modifier = m.then(capture.modifier), colors = colors, mirrored = settings.mirrorBoard,
+                        dice = listOfNotNull(study.dice), cube = study.cube, crawford = study.crawford, crawfordSign = settings.crawfordSign,
+                        dmp = study.dmp, pips = listOf(study.board.pipCount(Player.HUMAN), study.board.pipCount(Player.CPU)),
+                    )
+                    return@board
+                }
                 BoardView(
                     board = shown, modifier = m.then(capture.modifier), colors = colors, mirrored = settings.mirrorBoard,
                     dice = listOfNotNull(sp.dice?.takeIf { !after }?.let { DiceView(Player.HUMAN, it.highFirst) }),
@@ -1115,9 +1162,11 @@ fun PositionDetailScreen(
                 val sideWidth = minOf(440.dp, maxWidth * 0.48f)
                 Row(Modifier.fillMaxSize().padding(6.dp)) {
                     Column(Modifier.width(sideWidth).fillMaxHeight()) {
-                        topRow()
-                        viewChips()
-                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { playedBest(); details() }
+                        if (temp.isOpen) TempMapPanel(temp, settings, Modifier.fillMaxSize()) else {
+                            topRow()
+                            viewChips()
+                            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { playedBest(); details() }
+                        }
                     }
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1130,7 +1179,8 @@ fun PositionDetailScreen(
                 Column(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
                     topRow()
                     board(Modifier.fillMaxWidth().aspectRatio(1.38f))
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    if (temp.isOpen) TempMapPanel(temp, settings, Modifier.weight(1f).fillMaxWidth())
+                    else Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                         playedBest(); navRow(); viewChips(); details()
                     }
                 }

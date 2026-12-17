@@ -56,4 +56,21 @@ class RollMapTest {
         assertEquals(false, map.target(Dice(2, 1), 0.3f, everyRoll = true))
         assertEquals(21, map.score(emptyMap(), 0.3f, everyRoll = true).total)
     }
+
+    @Test
+    fun `the colour scale has up to three shades each way, jokers from the solid one`() {
+        val s = HeatScale(steps = 3, pale = 0.1f, joker = 0.3f, dark = 0.6f)
+        assertEquals(listOf(0, 1, 2, 3), listOf(0.05f, 0.2f, 0.4f, 0.7f).map { s.shade(it) })
+        assertEquals(listOf(0, -1, -2, -3), listOf(-0.05f, -0.2f, -0.4f, -0.7f).map { s.shade(it) })
+        assertEquals(listOf(-3, -2, -1, 0, 1, 2, 3), s.shades)
+        // Two shades have no dark one; one shade colours the jokers only.
+        assertEquals(2, s.copy(steps = 2).shade(0.7f))
+        assertEquals(0, s.copy(steps = 1).shade(0.2f))
+        assertEquals(2, s.copy(steps = 1).shade(0.7f))
+        // Whatever the number of shades, solid or darker is exactly a joker.
+        for (steps in 1..3) for (d in Rolls.ALL) {
+            val scale = s.copy(steps = steps)
+            assertEquals(map.swing(d, 0.3f) != 0, kotlin.math.abs(scale.shade(map.equity(d) - map.average)) >= 2)
+        }
+    }
 }

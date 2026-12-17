@@ -477,6 +477,11 @@ data class Settings(
     val tempDepth: Int = 2,
     val tempJoker: Float = 0.3f,
     /** The Temperature map's squares show their equity. */
+    /** Its colours: shades each way (1-3), where the pale and the dark shade start, and the pair of colours. */
+    val tempSteps: Int = 3,
+    val tempPale: Float = 0.1f,
+    val tempDark: Float = 0.6f,
+    val tempPalette: Int = 0,
     val tempNumbers: Boolean = true,
     /** Its practice asks for every roll (above or below the average), not only jokers and anti-jokers. */
     val practiceAllRolls: Boolean = false,
@@ -845,6 +850,10 @@ class SettingsStore(private val context: Context) {
         val tempDepth = intPreferencesKey("temp_depth")
         val tempJoker = floatPreferencesKey("temp_joker")
         val tempNumbers = booleanPreferencesKey("temp_numbers")
+        val tempSteps = intPreferencesKey("temp_steps")
+        val tempPale = floatPreferencesKey("temp_pale")
+        val tempDark = floatPreferencesKey("temp_dark")
+        val tempPalette = intPreferencesKey("temp_palette")
         val practiceAllRolls = booleanPreferencesKey("practice_all_rolls")
         val learningButton = booleanPreferencesKey("learning_button")
         val pastPositions = booleanPreferencesKey("past_positions")
@@ -1030,6 +1039,10 @@ class SettingsStore(private val context: Context) {
             tempDepth = (p[Keys.tempDepth] ?: d.tempDepth).coerceIn(1, 3),
             tempJoker = p[Keys.tempJoker] ?: d.tempJoker,
             tempNumbers = p[Keys.tempNumbers] ?: d.tempNumbers,
+            tempSteps = (p[Keys.tempSteps] ?: d.tempSteps).coerceIn(1, 3),
+            tempPale = p[Keys.tempPale] ?: d.tempPale,
+            tempDark = p[Keys.tempDark] ?: d.tempDark,
+            tempPalette = (p[Keys.tempPalette] ?: d.tempPalette).coerceIn(0, 1),
             practiceAllRolls = p[Keys.practiceAllRolls] ?: d.practiceAllRolls,
             learningButton = p[Keys.learningButton] ?: d.learningButton,
             pastPositions = p[Keys.pastPositions] ?: d.pastPositions,
@@ -1215,6 +1228,10 @@ class SettingsStore(private val context: Context) {
             p[Keys.tempDepth] = s.tempDepth
             p[Keys.tempJoker] = s.tempJoker
             p[Keys.tempNumbers] = s.tempNumbers
+            p[Keys.tempSteps] = s.tempSteps
+            p[Keys.tempPale] = s.tempPale
+            p[Keys.tempDark] = s.tempDark
+            p[Keys.tempPalette] = s.tempPalette
             p[Keys.practiceAllRolls] = s.practiceAllRolls
             p[Keys.learningButton] = s.learningButton
             p[Keys.pastPositions] = s.pastPositions

@@ -50,7 +50,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -73,18 +72,6 @@ import com.boldblot.backgammonplyground.data.Settings
 import java.util.Locale
 
 private val CellInk = Color(0xFF1D1E20)
-private val Mid = Color(0xFFF7D65A)
-private val Low = Color(0xFFE03E34)
-private val High = Color(0xFF3CA54B)
-private val GoodMark = Color(0xFFCFEBD0)
-private val BadMark = Color(0xFFF7D0CD)
-
-/** Red below the average, yellow at it, green above (0.4 away is the full colour). */
-private fun heat(v: Float, average: Float): Color {
-    val t = ((v - average) / 0.4f).coerceIn(-1f, 1f)
-    return lerp(Mid, if (t > 0) High else Low, kotlin.math.abs(t))
-}
-
 private fun full(v: Float) = "%+.3f".format(Locale.US, v)
 private fun short(v: Float) = "%+.2f".format(Locale.US, v).replace("+0.", "+.").replace("-0.", "-.")
 private fun percent(throws: Int) = "%.1f%%".format(Locale.US, throws / 0.36)
@@ -134,8 +121,8 @@ fun TempMapPanel(state: TempMapState, settings: Settings, modifier: Modifier = M
                 Tabs(state)
                 when (state.tab) {
                     TempTab.MAP -> MapTab(state, settings)
-                    TempTab.LIST -> ListTab(state)
-                    TempTab.GRAPH -> GraphTab(state)
+                    TempTab.LIST -> ListTab(state, settings)
+                    TempTab.GRAPH -> GraphTab(state, settings)
                 }
                 SelectedLine(state)
             }
@@ -213,10 +200,10 @@ private fun Square(fill: Color, description: String, border: Color?, onClick: ()
 
 /** A number in a square, sized to the square whatever the font size setting. */
 @Composable
-private fun CellText(text: String, cellW: Dp, bold: Boolean = false) {
+private fun CellText(text: String, cellW: Dp, bold: Boolean = false, ink: Color = CellInk) {
     val size = with(LocalDensity.current) { (cellW * 0.3f).coerceAtMost(12.dp).toSp() }
     Text(
-        text, fontSize = size, lineHeight = size, color = CellInk, maxLines = 1, softWrap = false,
+        text, fontSize = size, lineHeight = size, color = ink, maxLines = 1, softWrap = false,
         fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.Medium,
         textDecoration = if (bold) TextDecoration.Underline else null,
     )
@@ -225,6 +212,8 @@ private fun CellText(text: String, cellW: Dp, bold: Boolean = false) {
 @Composable
 private fun MapTab(state: TempMapState, settings: Settings) {
     val map = state.map
+    val scale = settings.heatScale
+    val palette = HeatPalette.of(settings)
     val average = map?.average ?: state.plays.values.map { it.equity }.average().toFloat()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val size = gridSize(maxWidth)
@@ -233,12 +222,14 @@ private fun MapTab(state: TempMapState, settings: Settings) {
                 val p = state.plays[d]
                 val rolled = state.scene?.rolled?.let { Rolls.of(it.d1, it.d2) } == d
                 Square(
-                    if (p == null) MaterialTheme.colorScheme.surfaceContainer else heat(p.equity, average),
+                    if (p == null) Color.Transparent else palette.fill(scale.shade(p.equity - average)),
                     "$d ${p?.let { full(it.equity) }.orEmpty()}",
                     if (state.selected == d) Color(0xFF1A73E8) else null,
                     { state.tap(d) },
                 ) {
-                    if (p != null && (settings.tempNumbers || rolled)) CellText(if (settings.tempNumbers) short(p.equity) else d.toString(), size.cellW, bold = rolled)
+                    if (p != null && (settings.tempNumbers || rolled)) CellText(
+                        if (settings.tempNumbers) short(p.equity) else d.toString(), size.cellW, bold = rolled, ink = palette.ink(scale.shade(p.equity - average)),
+                    )
                 }
             }
         }
@@ -266,6 +257,7 @@ private fun MapTab(state: TempMapState, settings: Settings) {
             }
         }
     }
+    HeatLegend(settings, Modifier.padding(top = 6.dp), map?.average)
 }
 
 @Composable
@@ -290,15 +282,17 @@ private fun SelectedLine(state: TempMapState) {
         Text("$d:  ${state.playText(d)}    ${full(p.equity)}", style = MaterialTheme.typography.titleSmall, color = Color(0xFF1A73E8), modifier = Modifier.padding(top = 6.dp))
     } else if (state.plays.isNotEmpty()) {
         Text(
-            "Tap a roll to see the play on the board. Green: good for the side rolling.",
+            "Tap a roll to see the play on the board. Colours are for the side rolling, against the average.",
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
         )
     }
 }
 
 @Composable
-private fun ListTab(state: TempMapState) {
+private fun ListTab(state: TempMapState, settings: Settings) {
     val map = state.map ?: return
+    val scale = settings.heatScale
+    val palette = HeatPalette.of(settings)
     val span = (map.highest - map.lowest).coerceAtLeast(0.001f)
     // The tapped roll's line stands above the list: the list is longer than the panel.
     SelectedLine(state)
@@ -314,15 +308,17 @@ private fun ListTab(state: TempMapState) {
             Text(state.playText(d), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text(full(v), style = MaterialTheme.typography.bodyMedium, maxLines = 1, modifier = Modifier.padding(horizontal = 6.dp))
             Canvas(Modifier.width(56.dp).height(10.dp)) {
-                drawRect(heat(v, map.average), size = Size(size.width * (0.04f + 0.96f * (v - map.lowest) / span), size.height))
+                drawRect(palette.bar(scale.shade(v - map.average)), size = Size(size.width * (0.04f + 0.96f * (v - map.lowest) / span), size.height))
             }
         }
     }
 }
 
 @Composable
-private fun GraphTab(state: TempMapState) {
+private fun GraphTab(state: TempMapState, settings: Settings) {
     val map = state.map ?: return
+    val scale = settings.heatScale
+    val palette = HeatPalette.of(settings)
     val order = map.ranked()
     val measurer = rememberTextMeasurer()
     val ink = MaterialTheme.colorScheme.onSurface
@@ -357,7 +353,7 @@ private fun GraphTab(state: TempMapState) {
             val v = map.equity(d)
             val a = minOf(y(v), y(0f))
             val b = maxOf(y(v), y(0f))
-            drawRect(heat(v, map.average), Offset(x0 + i * w + 1.dp.toPx(), a), Size(w - 2.dp.toPx(), (b - a).coerceAtLeast(1f)))
+            drawRect(palette.bar(scale.shade(v - map.average)), Offset(x0 + i * w + 1.dp.toPx(), a), Size(w - 2.dp.toPx(), (b - a).coerceAtLeast(1f)))
             if (state.selected == d) drawRect(ink, Offset(x0 + i * w, 6.dp.toPx() + h), Size(w, 2.dp.toPx()))
             val label = measurer.measure("$d", small)
             drawText(label, topLeft = Offset(x0 + i * w + (w - label.size.width) / 2, 6.dp.toPx() + h + (if (i % 2 == 0) 3.dp else 13.dp).toPx()))
@@ -375,13 +371,15 @@ private fun Practice(state: TempMapState, settings: Settings) {
     val map = state.map
     val every = settings.practiceAllRolls
     val threshold = settings.tempJoker
+    val scale = settings.heatScale
+    val palette = HeatPalette.of(settings)
     val score = if (state.revealed) map?.score(state.marks, threshold, every) else null
     Text(
         when {
             score != null && score.total == 0 -> "No roll here swings by %.3f or more. %d wrong.".format(Locale.US, threshold, score.wrong.size)
-            score != null -> "You found ${score.found} of ${score.total} ${if (every) "rolls" else "swing rolls"} · ${score.wrong.size} wrong"
-            every -> "Mark every roll good or bad for the side rolling."
-            else -> "Mark the very good and very bad rolls for the side rolling."
+            score != null -> "You found ${score.found} of ${score.total} ${if (every) "rolls" else "jokers and anti-jokers"} · ${score.wrong.size} wrong"
+            every -> "Mark every roll good or bad for the side rolling, by the average of all rolls."
+            else -> "Mark only the jokers (more than %.2f better than the average roll) and the anti-jokers (more than %.2f worse). Leave the rest.".format(Locale.US, threshold, threshold)
         },
         style = if (score != null) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall,
         fontWeight = if (score != null) FontWeight.Bold else FontWeight.Normal,
@@ -394,18 +392,19 @@ private fun Practice(state: TempMapState, settings: Settings) {
                 val mark = state.marks[d]
                 val name = "$d" + (mark?.let { if (it) ", marked good" else ", marked bad" }.orEmpty())
                 if (score == null || map == null) {
-                    Square(if (mark == null) MaterialTheme.colorScheme.surfaceContainer else if (mark) GoodMark else BadMark, name, null, { state.mark(d) }) {
-                        if (mark != null) Icon(if (mark) Icons.Default.Check else Icons.Default.Close, null, Modifier.size(size.cellH * 0.6f), tint = if (mark) Color(0xFF2E7D32) else Color(0xFFD0302C))
+                    Square(if (mark == null) MaterialTheme.colorScheme.surfaceContainer else palette.fill(if (mark) 1 else -1), name, null, { state.mark(d) }) {
+                        if (mark != null) Icon(if (mark) Icons.Default.Check else Icons.Default.Close, null, Modifier.size(size.cellH * 0.6f), tint = palette.fill(if (mark) 2 else -2))
                     }
                 } else {
                     val right = mark != null && mark == map.target(d, threshold, every)
+                    val shade = scale.shade(map.equity(d) - map.average)
                     Square(
-                        heat(map.equity(d), map.average), "$name, ${full(map.equity(d))}",
+                        palette.fill(shade), "$name, ${full(map.equity(d))}",
                         if (state.selected == d) Color(0xFF1A73E8) else if (d in score.missed) CellInk else null, { state.tap(d) },
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            if (mark != null) Icon(if (right) Icons.Default.Check else Icons.Default.Close, null, Modifier.size(size.cellH * 0.38f), tint = CellInk)
-                            CellText(short(map.equity(d)), size.cellW)
+                            if (mark != null) Icon(if (right) Icons.Default.Check else Icons.Default.Close, null, Modifier.size(size.cellH * 0.38f), tint = palette.ink(shade))
+                            CellText(short(map.equity(d)), size.cellW, ink = palette.ink(shade))
                         }
                     }
                 }
@@ -432,7 +431,13 @@ private fun Practice(state: TempMapState, settings: Settings) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { grid(); rest() }
         }
     }
-    if (score != null) {
+    if (score != null && map != null) {
+        HeatLegend(settings, Modifier.padding(top = 6.dp), map.average)
+        Text(
+            "Average of all rolls ${full(map.average)}: a joker is above ${full(map.average + threshold)}, an anti-joker below ${full(map.average - threshold)}" +
+                when (scale.steps) { 1 -> " (the coloured squares)."; else -> " (the solid and darker squares; pale ones are only a little better or worse)." },
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
+        )
         Text(
             "Tick: right mark. Cross: wrong mark. Thick border: missed.",
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),

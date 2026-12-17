@@ -4,6 +4,18 @@
 
 - A .mat file cannot record an automatic double: a game that had one exports with the cube starting at 1.
 
+## 0.10.20 — 2026-12-17 (build 142, internal test)
+
+- The **book button** is also at the top of the review (in place of ⋮ → Learning tools) and of a saved position
+  in My positions.
+- **Temperature map colours** are steps instead of a gradual blend: grey close to the average, and up to three
+  shades each way (pale, solid, dark). Jokers and anti-jokers are the solid colour or darker. A scale under the
+  map shows where each shade starts.
+- Settings → Learning tools → **Temperature map colours**: one, two or three shades each way, where the pale and
+  dark shades start, and green and red or blue and orange.
+- **Practice** says what to mark (jokers and anti-jokers, with their threshold), and after Reveal shows the
+  average and the equity a joker or anti-joker starts at.
+
 ## 0.10.19 — 2026-12-17 (build 141, internal test)
 
 - **Learning tools**: an open-book button beside Share on the game screen. The same tools are under ⋮ → Learning
