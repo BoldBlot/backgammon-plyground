@@ -473,6 +473,15 @@ data class Settings(
     val scoreAway: Boolean = false,
     /** The game screen has arrows to look at (and mark) the positions of earlier turns. */
     val pastPositions: Boolean = true,
+    /** Learning tools: the Temperature map's depth (XG plies 1-3) and the equity swing that makes a joker. */
+    val tempDepth: Int = 2,
+    val tempJoker: Float = 0.3f,
+    /** The Temperature map's squares show their equity. */
+    val tempNumbers: Boolean = true,
+    /** Its practice asks for every roll (above or below the average), not only jokers and anti-jokers. */
+    val practiceAllRolls: Boolean = false,
+    /** The game screen has the book button for the learning tools (off: they stay in the ⋮ menu). */
+    val learningButton: Boolean = true,
     /** Automatic labels turned off in Settings → My positions ([com.boldblot.backgammonplyground.core.AutoLabel] names): hidden everywhere. */
     val labelsOff: Set<String> = emptySet(),
     /** The player's own labels, in their order. */
@@ -833,6 +842,11 @@ class SettingsStore(private val context: Context) {
         val librarySort = stringPreferencesKey("library_sort")
         val gameQuiz = stringPreferencesKey("game_quiz")
         val scoreAway = booleanPreferencesKey("score_away")
+        val tempDepth = intPreferencesKey("temp_depth")
+        val tempJoker = floatPreferencesKey("temp_joker")
+        val tempNumbers = booleanPreferencesKey("temp_numbers")
+        val practiceAllRolls = booleanPreferencesKey("practice_all_rolls")
+        val learningButton = booleanPreferencesKey("learning_button")
         val pastPositions = booleanPreferencesKey("past_positions")
         val labelsOff = stringPreferencesKey("labels_off")
         val myLabels = stringPreferencesKey("my_labels")
@@ -1013,6 +1027,11 @@ class SettingsStore(private val context: Context) {
             librarySort = p.enum(Keys.librarySort, d.librarySort),
             gameQuiz = p[Keys.gameQuiz] ?: d.gameQuiz,
             scoreAway = p[Keys.scoreAway] ?: d.scoreAway,
+            tempDepth = (p[Keys.tempDepth] ?: d.tempDepth).coerceIn(1, 3),
+            tempJoker = p[Keys.tempJoker] ?: d.tempJoker,
+            tempNumbers = p[Keys.tempNumbers] ?: d.tempNumbers,
+            practiceAllRolls = p[Keys.practiceAllRolls] ?: d.practiceAllRolls,
+            learningButton = p[Keys.learningButton] ?: d.learningButton,
             pastPositions = p[Keys.pastPositions] ?: d.pastPositions,
             labelsOff = lines(p[Keys.labelsOff]).toSet(),
             myLabels = lines(p[Keys.myLabels]),
@@ -1193,6 +1212,11 @@ class SettingsStore(private val context: Context) {
             p[Keys.librarySort] = s.librarySort.name
             p[Keys.gameQuiz] = s.gameQuiz
             p[Keys.scoreAway] = s.scoreAway
+            p[Keys.tempDepth] = s.tempDepth
+            p[Keys.tempJoker] = s.tempJoker
+            p[Keys.tempNumbers] = s.tempNumbers
+            p[Keys.practiceAllRolls] = s.practiceAllRolls
+            p[Keys.learningButton] = s.learningButton
             p[Keys.pastPositions] = s.pastPositions
             p[Keys.labelsOff] = s.labelsOff.joinToString("\n")
             p[Keys.myLabels] = s.myLabels.joinToString("\n")

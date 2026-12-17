@@ -1,5 +1,14 @@
 package com.boldblot.backgammonplyground.ui.position
 
+import com.boldblot.backgammonplyground.ui.learning.LearningTools
+import com.boldblot.backgammonplyground.ui.learning.LearningToolsMenu
+import com.boldblot.backgammonplyground.ui.learning.StudyBoard
+import com.boldblot.backgammonplyground.ui.learning.TempMapPanel
+import com.boldblot.backgammonplyground.ui.learning.TempMapState
+import com.boldblot.backgammonplyground.ui.learning.TempRequest
+import com.boldblot.backgammonplyground.ui.learning.afterScene
+import com.boldblot.backgammonplyground.ui.learning.beforeScene
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import com.boldblot.backgammonplyground.ui.components.CubeSituation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -111,21 +120,37 @@ fun PositionScreen(vm: PositionViewModel, onBack: () -> Unit) {
         vm.dismissMessage()
     }
     val colors = boardColorsFor(st.settings)
+    // Learning tools: the Match equity table's dialog and the Temperature map beside the board.
+    var table by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val temp = remember { TempMapState(vm.app, scope) }
+    LaunchedEffect(st.board, st.onRoll, st.dice, st.matchLength, st.score, st.cube) { temp.close() }
+    val tools = LearningTools(
+        table = { table = true },
+        map = positionRequest(st, practice = false)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
+        practice = positionRequest(st, practice = true)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
+    )
+    if (table) {
+        val away = if (st.matchLength > 0) (st.matchLength - st.score[Player.HUMAN]) to (st.matchLength - st.score[Player.CPU]) else null
+        com.boldblot.backgammonplyground.ui.components.MetDialog(away, postCrawford = st.crawfordPossible && !st.isCrawford) { table = false }
+    }
     Box(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             if (maxWidth > maxHeight) {
                 val side = minOf(400.dp, maxWidth * 0.42f)
                 Row(Modifier.fillMaxSize().padding(6.dp)) {
                     Column(Modifier.width(side).fillMaxHeight()) {
-                        TopRow(vm, st, capture, onBack)
-                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Controls(st, vm, colors) }
+                        if (temp.isOpen) TempMapPanel(temp, st.settings, Modifier.fillMaxSize()) else {
+                            TopRow(vm, st, capture, onBack, tools)
+                            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Controls(st, vm, colors) }
+                        }
                     }
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            EditorBoard(st, vm, colors, capture, Modifier.aspectRatio(1.38f))
+                            EditorBoard(st, vm, colors, capture, Modifier.aspectRatio(1.38f), temp.board())
                         }
-                        BrushRow(st, vm, colors)
+                        if (!temp.isOpen) BrushRow(st, vm, colors)
                     }
                 }
             } else {
@@ -136,10 +161,12 @@ fun PositionScreen(vm: PositionViewModel, onBack: () -> Unit) {
                     if (st.checker != null || st.cubeEval != null) scroll.animateScrollTo(resultsTop)
                 }
                 Column(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
-                    TopRow(vm, st, capture, onBack)
-                    EditorBoard(st, vm, colors, capture, Modifier.fillMaxWidth().aspectRatio(1.38f))
-                    BrushRow(st, vm, colors)
-                    Column(Modifier.weight(1f).verticalScroll(scroll)) { Controls(st, vm, colors) { resultsTop = it } }
+                    TopRow(vm, st, capture, onBack, tools)
+                    EditorBoard(st, vm, colors, capture, Modifier.fillMaxWidth().aspectRatio(1.38f), temp.board())
+                    if (temp.isOpen) TempMapPanel(temp, st.settings, Modifier.weight(1f).fillMaxWidth()) else {
+                        BrushRow(st, vm, colors)
+                        Column(Modifier.weight(1f).verticalScroll(scroll)) { Controls(st, vm, colors) { resultsTop = it } }
+                    }
                 }
             }
         }
@@ -148,12 +175,12 @@ fun PositionScreen(vm: PositionViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun TopRow(vm: PositionViewModel, st: PositionState, capture: com.boldblot.backgammonplyground.ui.review.BoardCapture, onBack: () -> Unit) {
+private fun TopRow(vm: PositionViewModel, st: PositionState, capture: com.boldblot.backgammonplyground.ui.review.BoardCapture, onBack: () -> Unit, tools: LearningTools) {
     val canUndo = st.canUndo
     var menu by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
-    var table by remember { mutableStateOf(false) }
+    var learning by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf<StudyPosition?>(null) }
     val clipboard = LocalClipboardManager.current
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -197,10 +224,11 @@ private fun TopRow(vm: PositionViewModel, st: PositionState, capture: com.boldbl
             }
         }
         Box {
+            LearningToolsMenu(learning, { learning = false }, tools)
             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
             DropdownMenu(menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Deep dive…") }, onClick = { menu = false; vm.deepDive() })
-                DropdownMenuItem(text = { Text("Match equity table") }, onClick = { menu = false; table = true })
+                DropdownMenuItem(text = { Text("Learning tools…") }, onClick = { menu = false; learning = true })
                 DropdownMenuItem(text = { Text("Import XGID…") }, onClick = { menu = false; importing = true })
                 DropdownMenuItem(text = { Text("Starting position") }, onClick = { menu = false; vm.startPosition() })
                 DropdownMenuItem(text = { Text("Clear board") }, onClick = { menu = false; vm.clear() })
@@ -216,10 +244,6 @@ private fun TopRow(vm: PositionViewModel, st: PositionState, capture: com.boldbl
     }
     saving?.let { SaveToPositionsDialog(vm.app, it, "Analyze Position") { saving = null } }
     if (importing) PositionIdImportDialog(onDismiss = { importing = false }, read = vm::import)
-    if (table) vm.state.value.let { p ->
-        val away = if (p.matchLength > 0) (p.matchLength - p.score[Player.HUMAN]) to (p.matchLength - p.score[Player.CPU]) else null
-        com.boldblot.backgammonplyground.ui.components.MetDialog(away, postCrawford = p.crawfordPossible && !p.isCrawford) { table = false }
-    }
 }
 
 /**
@@ -265,7 +289,15 @@ fun PositionIdImportDialog(onDismiss: () -> Unit, read: (String) -> String?) {
 }
 
 @Composable
-private fun EditorBoard(st: PositionState, vm: PositionViewModel, colors: BoardColors, capture: com.boldblot.backgammonplyground.ui.review.BoardCapture, modifier: Modifier) {
+private fun EditorBoard(st: PositionState, vm: PositionViewModel, colors: BoardColors, capture: com.boldblot.backgammonplyground.ui.review.BoardCapture, modifier: Modifier, study: StudyBoard? = null) {
+    if (study != null) {
+        BoardView(
+            board = study.board, modifier = modifier.then(capture.modifier), colors = colors, mirrored = st.settings.mirrorBoard,
+            dice = listOfNotNull(study.dice), cube = study.cube, crawford = study.crawford, crawfordSign = st.settings.crawfordSign,
+            dmp = study.dmp, pips = listOf(study.board.pipCount(Player.HUMAN), study.board.pipCount(Player.CPU)),
+        )
+        return
+    }
     val a = st.checker
     val play = st.play?.takeIf { !it.isEmpty }
     val arrows = if (a != null && a.candidates.isNotEmpty()) {
@@ -651,4 +683,16 @@ private fun ScoreStepper(label: String, value: Int, length: Int, onChange: (Int)
         IconButton(onClick = { onChange(value + 1) }, enabled = value < length - 1) { Icon(Icons.Default.Add, "More") }
         Text("(${length - value} away)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+/** What the Temperature map is about here: the position before its roll, and after the play entered or picked. */
+private fun positionRequest(st: PositionState, practice: Boolean): TempRequest? {
+    if (st.problem != null) return null
+    val ctx = st.ctx()
+    val rolled = if (st.hasDice) com.boldblot.backgammonplyground.core.Dice(st.dice[0]!!, st.dice[1]!!) else null
+    val move = if (st.hasDice) st.play ?: st.checker?.candidates?.getOrNull(st.selected)?.move else null
+    return TempRequest(
+        beforeScene(st.board, ctx, rolled, names = false), move?.let { afterScene(st.board, ctx, it, names = false) }, "Before roll",
+        "analyze position", startAfter = practice || st.play != null, practice = practice,
+    )
 }

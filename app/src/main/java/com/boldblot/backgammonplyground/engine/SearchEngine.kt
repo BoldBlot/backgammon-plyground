@@ -1,5 +1,6 @@
 package com.boldblot.backgammonplyground.engine
 
+import com.boldblot.backgammonplyground.core.RollPlay
 import com.boldblot.backgammonplyground.core.AnalysisEngine
 import com.boldblot.backgammonplyground.core.Board
 import com.boldblot.backgammonplyground.core.Candidate
@@ -477,6 +478,21 @@ abstract class SearchEngine : AnalysisEngine {
             e.noDouble + noise * rng.nextGaussian(), e.doubleTake + noise * rng.nextGaussian(), e.doublePass.toDouble(),
             e.cubeAvailable, e.probs,
         )
+    }
+
+    // ---- the Temperature map --------------------------------------------------------------------
+
+    /**
+     * The best play of roll (d1, d2) for [ctx].onRoll at [plies] plies (1-3, the fast move filter) and its equity, one
+     * roll of the Temperature map. Without a legal move, the equity of the position left as it is. Leaves the ranking
+     * cache alone (a hint or the move's analysis keeps its own). Null when the search was stopped early.
+     */
+    fun rollPlay(board: Board, ctx: CubeContext, d1: Int, d2: Int, plies: Int): RollPlay? {
+        if (monitor?.stop != true) clearStop()
+        val code = codeFor(board, Depth(plies, MoveFilter.FAST).code, ctx, cube = false)
+        val best = rank(board, ctx, d1, d2, code, null).candidates.firstOrNull()
+        if (best != null) return if (best.plies >= Depth.INCOMPLETE) null else RollPlay(best.move, best.equity)
+        return RollPlay(Move.NONE, evaluate(board, ctx, listOf(board), Depth.of(code).plies).first().equity)
     }
 
     // ---- luck -----------------------------------------------------------------------------------

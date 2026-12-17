@@ -1,6 +1,20 @@
 package com.boldblot.backgammonplyground.ui.game
 
-import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import com.boldblot.backgammonplyground.ui.learning.LearningTools
+import com.boldblot.backgammonplyground.ui.learning.LearningToolsButton
+import com.boldblot.backgammonplyground.ui.learning.LearningToolsMenu
+import com.boldblot.backgammonplyground.ui.learning.StudyBoard
+import com.boldblot.backgammonplyground.ui.learning.TempMapPanel
+import com.boldblot.backgammonplyground.ui.learning.TempMapState
+import com.boldblot.backgammonplyground.ui.learning.TempRequest
+import com.boldblot.backgammonplyground.ui.learning.TempScene
+import com.boldblot.backgammonplyground.ui.learning.afterScene
+import com.boldblot.backgammonplyground.ui.learning.beforeScene
+import com.boldblot.backgammonplyground.ui.learning.decisionContext
+import com.boldblot.backgammonplyground.core.DecisionRecord
+import com.boldblot.backgammonplyground.core.Move
+import androidx.compose.runtime.rememberCoroutineScope
 import com.boldblot.backgammonplyground.ui.components.CubeSituation
 import androidx.compose.ui.platform.LocalContext
 import android.widget.Toast
@@ -407,16 +421,10 @@ private fun GameShareButton(st: GameUiState, m: MatchState, capture: BoardCaptur
 }
 
 @Composable
-private fun GameMenu(st: GameUiState, m: MatchState, vm: GameViewModel, onAbandon: () -> Unit, onResign: () -> Unit, onSettings: () -> Unit, onLeave: () -> Unit, onLastGameSummary: () -> Unit) {
+private fun GameMenu(st: GameUiState, m: MatchState, vm: GameViewModel, onAbandon: () -> Unit, onResign: () -> Unit, onSettings: () -> Unit, onLeave: () -> Unit, onLastGameSummary: () -> Unit, tools: LearningTools) {
     var open by remember { mutableStateOf(false) }
-    var table by remember { mutableStateOf(false) }
+    var learning by remember { mutableStateOf(false) }
     var confirmResignMatch by remember { mutableStateOf(false) }
-    if (table) {
-        val away = if (m.rules.isMoney) null else (m.rules.length - m.score[Player.HUMAN]) to (m.rules.length - m.score[Player.CPU])
-        com.boldblot.backgammonplyground.ui.components.MetDialog(
-            away, postCrawford = away != null && !m.game.crawford && minOf(away.first, away.second) == 1,
-        ) { table = false }
-    }
     if (confirmResignMatch) AlertDialog(
         onDismissRequest = { confirmResignMatch = false },
         title = { Text("Resign match?") },
@@ -455,9 +463,9 @@ private fun GameMenu(st: GameUiState, m: MatchState, vm: GameViewModel, onAbando
                 onClick = { open = false; onSettings() },
             )
             DropdownMenuItem(
-                text = { Text("Match equity table") },
-                leadingIcon = { Icon(Icons.Default.GridOn, null) },
-                onClick = { open = false; table = true },
+                text = { Text("Learning tools…") },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.MenuBook, null) },
+                onClick = { open = false; learning = true },
             )
             if (!m.rules.isMoney) DropdownMenuItem(
                 text = { Text("Resign match…") }, enabled = !m.isOver,
@@ -474,7 +482,41 @@ private fun GameMenu(st: GameUiState, m: MatchState, vm: GameViewModel, onAbando
                 DropdownMenuItem(text = { Text("Next roll 3-3 (debug)") }, onClick = { open = false; vm.forceDouble(3) })
             }
         }
+        LearningToolsMenu(learning, { learning = false }, tools)
     }
+}
+
+/** What the Temperature map is about on the game screen: the position before the roll, and after a move. */
+private fun gameRequest(st: GameUiState, m: MatchState, practice: Boolean, onHint: () -> Unit): TempRequest? {
+    val g = m.game
+    val viewed = st.viewing?.let { g.decisions.getOrNull(it) }
+    fun ctx(d: DecisionRecord) = decisionContext(d, m.rules.length, m.rules.jacoby)
+    fun after(d: DecisionRecord): TempScene? =
+        d.move?.takeIf { d.kind == DecisionKind.CHECKER && d.dice != null }?.let { afterScene(d.board, ctx(d), it) }
+    var before: TempScene? = null
+    val later: TempScene?
+    var startAfter = true
+    if (viewed != null) {
+        // An earlier position (the arrows).
+        before = beforeScene(viewed.board, ctx(viewed), viewed.dice)
+        later = after(viewed)
+    } else {
+        val mine = g.turn == Player.HUMAN
+        val decides = mine && g.phase != Phase.DOUBLED || g.phase == Phase.DOUBLED && g.responder == Player.HUMAN
+        if (g.phase != Phase.OVER && g.phase != Phase.OPENING) {
+            before = beforeScene(g.board, m.ctx(g.turn), g.dice.takeIf { g.phase == Phase.MOVING }, current = decides)
+        }
+        // The move on the board before Done, else the player's last one.
+        val entered = g.phase == Phase.MOVING && mine && st.moveComplete && st.steps.isNotEmpty()
+        later = if (entered) afterScene(g.board, m.ctx(Player.HUMAN), Move(st.steps), current = true)
+        else g.decisions.lastOrNull { it.player == Player.HUMAN && it.kind == DecisionKind.CHECKER }?.let(::after)
+        startAfter = practice || entered || !mine
+    }
+    if (before == null && later == null) return null
+    return TempRequest(
+        before, later, if (before?.ctx?.onRoll == Player.HUMAN) "My roll" else "Before roll",
+        "game, match ${m.id} game ${m.gameNumber}", startAfter, practice, onHint,
+    )
 }
 
 /**
@@ -518,6 +560,23 @@ private fun GameContent(
     val capture = rememberBoardCapture()
     // Double asked for (Settings → Play: confirm), from the board button or the Double chip.
     val askState = remember(m.game.phase, m.game.decisions.size) { mutableStateOf<CubeAsk?>(null) }
+    // Learning tools: the Match equity table's dialog and the Temperature map beside the board.
+    var table by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val temp = remember { TempMapState(vm.app, scope) }
+    LaunchedEffect(m.id, m.gameNumber, st.gameOver != null) { temp.close() }
+    val mapRequest = gameRequest(st, m, practice = false, onHint = vm::markHinted)
+    val tools = LearningTools(
+        table = { table = true },
+        map = mapRequest?.let { r -> { temp.open(r, st.settings.tempDepth) } },
+        practice = gameRequest(st, m, practice = true, onHint = vm::markHinted)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
+    )
+    if (table) {
+        val away = if (m.rules.isMoney) null else (m.rules.length - m.score[Player.HUMAN]) to (m.rules.length - m.score[Player.CPU])
+        com.boldblot.backgammonplyground.ui.components.MetDialog(
+            away, postCrawford = away != null && !m.game.crawford && minOf(away.first, away.second) == 1,
+        ) { table = false }
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (maxWidth > maxHeight) {
             // Landscape: side column | board. The board always has the same size and place (the
@@ -534,7 +593,9 @@ private fun GameContent(
             Row(Modifier.fillMaxSize().padding(pad)) {
                 val side: @Composable () -> Unit = {
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
-                        if (hasPanel(st)) {
+                        if (temp.isOpen) {
+                            TempMapPanel(temp, st.settings, Modifier.fillMaxSize())
+                        } else if (hasPanel(st)) {
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                                 // A hint leaves play going: the status, Undo / Done and the chips stay above it.
                                 if (!blocksPlay(st)) {
@@ -544,7 +605,7 @@ private fun GameContent(
                                 Panels(st, m, vm)
                             }
                         } else {
-                            Rail(st, m, vm, capture, onBack, onAbandon, onResign, onSettings, onLastGameSummary, askState, Modifier.widthIn(max = RAIL_MAX_WIDTH).fillMaxSize())
+                            Rail(st, m, vm, capture, onBack, onAbandon, onResign, onSettings, onLastGameSummary, tools, askState, Modifier.widthIn(max = RAIL_MAX_WIDTH).fillMaxSize())
                         }
                     }
                 }
@@ -553,7 +614,7 @@ private fun GameContent(
                     Spacer(Modifier.width(gap))
                 }
                 Box(Modifier.width(boardWidth).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                    BoardArea(st, m, vm, Modifier.fillMaxWidth().aspectRatio(BOARD_ASPECT), capture, askState, onBoardMoveButtons = st.settings.onBoardMoveButtons)
+                    BoardArea(st, m, vm, Modifier.fillMaxWidth().aspectRatio(BOARD_ASPECT), capture, askState, onBoardMoveButtons = st.settings.onBoardMoveButtons, study = temp.board())
                 }
                 if (railRight) {
                     Spacer(Modifier.width(gap))
@@ -566,18 +627,26 @@ private fun GameContent(
                     MenuButton(onBack)
                     Column(Modifier.weight(1f)) {
                         Text(title(m), style = MaterialTheme.typography.titleMedium)
-                        Text(subtitle(m, st.inStats), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        // Two lines at most: the board below never moves down.
+                        Text(
+                            subtitle(m, st.inStats), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    GameShareButton(st, m, capture)
-                    GameMenu(st, m, vm, onAbandon, onResign, onSettings, onLeave = onBack, onLastGameSummary = onLastGameSummary)
+                    TopButtons(st.settings.learningButton, tools) {
+                        GameShareButton(st, m, capture)
+                        GameMenu(st, m, vm, onAbandon, onResign, onSettings, onLeave = onBack, onLastGameSummary = onLastGameSummary, tools = tools)
+                    }
                 }
                 Column(Modifier.padding(horizontal = 6.dp)) {
                     PlayerStrip(st, m, Player.CPU)
-                    BoardArea(st, m, vm, Modifier.fillMaxWidth().aspectRatio(BOARD_ASPECT), capture, askState)
+                    BoardArea(st, m, vm, Modifier.fillMaxWidth().aspectRatio(BOARD_ASPECT), capture, askState, study = temp.board())
                     PlayerStrip(st, m, Player.HUMAN)
-                    Meter(st, vm, twoLines = false)
+                    if (!temp.isOpen) Meter(st, vm, twoLines = false)
                 }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 6.dp)) {
+                if (temp.isOpen) {
+                    TempMapPanel(temp, st.settings, Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp))
+                } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 6.dp)) {
                     StatusText(st)
                     Actions(st, m, vm, vertical = false, onResign = onResign, askState = askState)
                     Panels(st, m, vm)
@@ -587,13 +656,28 @@ private fun GameContent(
     }
 }
 
-/** Back to the main menu (a labelled button, not an arrow that looks like Undo). */
+/** Back to the main menu (a labelled button, not an arrow that looks like Undo); [iconOnly] in a very narrow column. */
 @Composable
-private fun MenuButton(onClick: () -> Unit) {
+private fun MenuButton(onClick: () -> Unit, iconOnly: Boolean = false) {
     TextButton(onClick = onClick, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)) {
-        Icon(Icons.Default.Home, null)
-        Spacer(Modifier.width(4.dp))
-        Text("Menu")
+        Icon(Icons.Default.Home, "Menu".takeIf { iconOnly })
+        if (!iconOnly) {
+            Spacer(Modifier.width(4.dp))
+            Text("Menu")
+        }
+    }
+}
+
+/** The book (unless turned off), Share and ⋮: a little closer together with the book, so all fit where two did. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun TopButtons(book: Boolean, tools: LearningTools, others: @Composable () -> Unit) {
+    val size = if (book) 40.dp else androidx.compose.material3.LocalMinimumInteractiveComponentSize.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides size) {
+            if (book) LearningToolsButton(tools)
+            others()
+        }
     }
 }
 
@@ -605,14 +689,20 @@ private val RAIL_MAX_WIDTH = 240.dp
 @Composable
 private fun Rail(
     st: GameUiState, m: MatchState, vm: GameViewModel, capture: BoardCapture, onBack: () -> Unit, onAbandon: () -> Unit, onResign: () -> Unit,
-    onSettings: () -> Unit, onLastGameSummary: () -> Unit, askState: MutableState<CubeAsk?>, modifier: Modifier,
+    onSettings: () -> Unit, onLastGameSummary: () -> Unit, tools: LearningTools, askState: MutableState<CubeAsk?>, modifier: Modifier,
 ) {
     Column(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            MenuButton(onBack)
-            Spacer(Modifier.weight(1f))
-            GameShareButton(st, m, capture)
-            GameMenu(st, m, vm, onAbandon, onResign, onSettings, onLeave = onBack, onLastGameSummary = onLastGameSummary)
+        BoxWithConstraints {
+            // A 172 dp column (16:9 phones) has no room for the word beside three buttons.
+            val narrow = st.settings.learningButton && maxWidth < 206.dp
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MenuButton(onBack, iconOnly = narrow)
+                Spacer(Modifier.weight(1f))
+                TopButtons(st.settings.learningButton, tools) {
+                    GameShareButton(st, m, capture)
+                    GameMenu(st, m, vm, onAbandon, onResign, onSettings, onLeave = onBack, onLastGameSummary = onLastGameSummary, tools = tools)
+                }
+            }
         }
         PlayerCard(st, m, Player.CPU)
         Spacer(Modifier.height(6.dp))
@@ -690,13 +780,15 @@ private fun BoardArea(
     st: GameUiState, m: MatchState, vm: GameViewModel, modifier: Modifier, capture: BoardCapture, askState: MutableState<CubeAsk?>,
     /** Landscape: Undo on the board in the half without dice, and Done next to the dice. */
     onBoardMoveButtons: Boolean = false,
+    /** The Temperature map's position (or a roll's play), shown in place of the game: nothing to play. */
+    study: StudyBoard? = null,
 ) {
     val g = m.game
     // Looking at an earlier decision (the arrows): its board, dice and cube, nothing to play.
-    val viewed = st.viewing?.let { g.decisions.getOrNull(it) }
-    val showBoard = viewed?.board ?: st.preview ?: st.board
-    val previewing = st.preview != null || viewed != null
-    val dice = buildList {
+    val viewed = if (study != null) null else st.viewing?.let { g.decisions.getOrNull(it) }
+    val showBoard = study?.board ?: viewed?.board ?: st.preview ?: st.board
+    val previewing = study != null || st.preview != null || viewed != null
+    val dice = if (study != null) listOfNotNull(study.dice) else buildList {
         if (viewed != null) {
             viewed.dice?.let { add(DiceView(viewed.player, it.highFirst)) }
             return@buildList
@@ -722,18 +814,18 @@ private fun BoardArea(
                 colors = boardColorsFor(st.settings),
                 mirrored = st.settings.mirrorBoard,
                 dice = dice,
-                cube = if (viewed != null) viewed.cube else offeredCube(g),
-                cubeOffered = viewed == null && g.offeredCube != null,
-                cubeAside = viewed == null && passShown(st, m),
-                crawford = viewed?.crawford ?: g.crawford,
+                cube = study?.cube ?: if (viewed != null) viewed.cube else offeredCube(g),
+                cubeOffered = study == null && viewed == null && g.offeredCube != null,
+                cubeAside = study == null && viewed == null && passShown(st, m),
+                crawford = study?.crawford ?: viewed?.crawford ?: g.crawford,
                 crawfordSign = st.settings.crawfordSign,
-                dmp = com.boldblot.backgammonplyground.core.Scoring.isDmp(m.rules.length, viewed?.score ?: m.score, viewed?.crawford ?: g.crawford),
+                dmp = study?.dmp ?: com.boldblot.backgammonplyground.core.Scoring.isDmp(m.rules.length, viewed?.score ?: m.score, viewed?.crawford ?: g.crawford),
                 movable = if (interactive) st.movable else emptySet(),
                 lastCpuSteps = if (previewing) emptyList() else st.lastCpuSteps,
                 lastCpuHits = st.lastCpuHits,
                 pips = if (st.settings.showPips) listOf(showBoard.pipCount(Player.HUMAN), showBoard.pipCount(Player.CPU)) else null,
                 // A hint play's arrows go on the live board (the dice stay, and the player can move).
-                arrows = if (previewing || st.hint != null) st.previewArrows else emptyList(),
+                arrows = if (study == null && (previewing || st.hint != null)) st.previewArrows else emptyList(),
                 onTap = if (interactive) vm::tap else null,
                 onDrag = if (interactive) vm::drag else null,
                 onDiceTap = if (interactive) vm::tapDice else null,
@@ -749,7 +841,7 @@ private fun BoardArea(
             val buttonH = buttonHeight(w, maxHeight)
             // Double or Pass waiting for the confirmation bar's answer (Settings → Play).
             var asking by askState
-            if (asking == null) {
+            if (asking == null && study == null) {
                 Box(
                     Modifier.offset(x = halfLeft).width(pointW * 6).fillMaxHeight(),
                     contentAlignment = Alignment.Center,
@@ -769,9 +861,9 @@ private fun BoardArea(
                     ) { Text("Back to game", style = buttonLabel(pointW), maxLines = 1, softWrap = false) }
                 }
             }
-            if (onBoardMoveButtons) MoveButtonsOnBoard(st, vm, w, maxHeight, mirrored, pointW, buttonH, interactive)
+            if (onBoardMoveButtons && study == null) MoveButtonsOnBoard(st, vm, w, maxHeight, mirrored, pointW, buttonH, interactive)
             // Pass to a double goes in the computer's half, next to the offered cube.
-            if (viewed == null && passShown(st, m) && asking == null) {
+            if (study == null && viewed == null && passShown(st, m) && asking == null) {
                 val geo = BoardGeometry(w.value, maxHeight.value, mirrored)
                 Box(Modifier.offset(x = geo.cubeAside().second.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
                     FilledTonalButton(
@@ -806,8 +898,10 @@ private fun BoardArea(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    CubeMistakeSign(st, m)
-                    BoardNoticeSign(st)
+                    if (study == null) {
+                        CubeMistakeSign(st, m)
+                        BoardNoticeSign(st)
+                    }
                 }
             }
             // Above everything on the board, signs included.

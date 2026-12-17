@@ -1,5 +1,16 @@
 package com.boldblot.backgammonplyground.ui.review
 
+import com.boldblot.backgammonplyground.ui.learning.LearningTools
+import com.boldblot.backgammonplyground.ui.learning.LearningToolsMenu
+import com.boldblot.backgammonplyground.ui.learning.StudyBoard
+import com.boldblot.backgammonplyground.ui.learning.TempMapPanel
+import com.boldblot.backgammonplyground.ui.learning.TempMapState
+import com.boldblot.backgammonplyground.ui.learning.TempRequest
+import com.boldblot.backgammonplyground.ui.learning.afterScene
+import com.boldblot.backgammonplyground.ui.learning.beforeScene
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.runtime.rememberCoroutineScope
+import com.boldblot.backgammonplyground.ui.learning.decisionContext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.GridOn
@@ -603,30 +614,52 @@ private fun title(m: MatchEntity?): String = when {
 private fun ReviewContent(st: ReviewState, vm: ReviewViewModel, onBack: () -> Unit, onQuiz: ((Long) -> Unit)? = null) {
     val capture = rememberBoardCapture()
     var summaryOpen by rememberSaveable { mutableStateOf(false) }
+    // Learning tools: the Match equity table's dialog and the Temperature map beside the board.
+    var table by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val temp = remember { TempMapState(vm.app, scope) }
+    LaunchedEffect(st.gameIndex, st.position) { temp.close() }
+    val tools = LearningTools(
+        table = { table = true },
+        map = reviewRequest(st, practice = false)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
+        practice = reviewRequest(st, practice = true)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
+    )
+    if (table) {
+        val length = st.match?.length ?: 0
+        val d = st.current
+        val away = if (length > 0 && d != null) (length - d.score[Player.HUMAN]) to (length - d.score[Player.CPU]) else null
+        com.boldblot.backgammonplyground.ui.components.MetDialog(
+            away, postCrawford = away != null && d != null && !d.crawford && minOf(away.first, away.second) == 1,
+        ) { table = false }
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Wide enough for the view chips in one row (Board, After, Save, Deep dive); the board and the played/best boxes give way.
         val sideWidth = minOf(440.dp, maxWidth * 0.48f)
         if (maxWidth > maxHeight) {
             Row(Modifier.fillMaxSize().padding(6.dp)) {
                 Column(Modifier.width(sideWidth).fillMaxHeight()) {
-                    Header(st, vm, onBack, capture, onQuiz, onOpenSummary = { summaryOpen = true })
-                    ReviewTools(st, vm, Modifier.fillMaxWidth().padding(bottom = 4.dp))
-                    DecisionList(st, vm, Modifier.weight(1f))
+                    if (temp.isOpen) TempMapPanel(temp, st.settings, Modifier.fillMaxSize()) else {
+                        Header(st, vm, onBack, capture, onQuiz, tools, onOpenSummary = { summaryOpen = true })
+                        ReviewTools(st, vm, Modifier.fillMaxWidth().padding(bottom = 4.dp))
+                        DecisionList(st, vm, Modifier.weight(1f))
+                    }
                 }
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        ReviewBoard(st, Modifier.aspectRatio(1.38f).then(capture.modifier))
+                        ReviewBoard(st, Modifier.aspectRatio(1.38f).then(capture.modifier), temp.board())
                     }
                     BottomBar(st, vm, landscape = true)
                 }
             }
         } else {
             Column(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
-                Header(st, vm, onBack, capture, onQuiz, onOpenSummary = { summaryOpen = true })
-                ReviewBoard(st, Modifier.fillMaxWidth().aspectRatio(1.38f).then(capture.modifier))
-                BottomBar(st, vm, landscape = false)
-                DecisionList(st, vm, Modifier.weight(1f))
+                Header(st, vm, onBack, capture, onQuiz, tools, onOpenSummary = { summaryOpen = true })
+                ReviewBoard(st, Modifier.fillMaxWidth().aspectRatio(1.38f).then(capture.modifier), temp.board())
+                if (temp.isOpen) TempMapPanel(temp, st.settings, Modifier.weight(1f).fillMaxWidth()) else {
+                    BottomBar(st, vm, landscape = false)
+                    DecisionList(st, vm, Modifier.weight(1f))
+                }
             }
         }
     }
@@ -649,6 +682,7 @@ private fun Header(
     onBack: () -> Unit,
     capture: BoardCapture,
     onQuiz: ((Long) -> Unit)? = null,
+    tools: LearningTools,
     onOpenSummary: () -> Unit,
 ) {
     var ask by remember { mutableStateOf(false) }
@@ -659,7 +693,7 @@ private fun Header(
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         ShareMenu(st, vm, capture)
-        MoreMenu(st, vm, onQuiz, onAnalyze = { ask = true })
+        MoreMenu(st, vm, onQuiz, tools, onAnalyze = { ask = true })
     }
     st.progress?.let { (done, total) ->
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -779,10 +813,10 @@ private fun ReviewStopsDialog(s: Settings, onChange: (ReviewStopLevel, ReviewSto
 
 /** The ⋮ menu: Analyze again, and for a match from an .xg file, Restore original analysis (once analyzed again). */
 @Composable
-private fun MoreMenu(st: ReviewState, vm: ReviewViewModel, onQuiz: ((Long) -> Unit)? = null, onAnalyze: () -> Unit) {
+private fun MoreMenu(st: ReviewState, vm: ReviewViewModel, onQuiz: ((Long) -> Unit)? = null, tools: LearningTools, onAnalyze: () -> Unit) {
     var one by remember { mutableStateOf(false) }
     var stops by remember { mutableStateOf(false) }
-    var table by remember { mutableStateOf(false) }
+    var learning by remember { mutableStateOf(false) }
     if (one) {
         ReanalyzeDialog(
             st.settings, gameNumber = null, onDismiss = { one = false }, match = (st.match?.length ?: 0) > 0,
@@ -790,14 +824,6 @@ private fun MoreMenu(st: ReviewState, vm: ReviewViewModel, onQuiz: ((Long) -> Un
         )
     }
     if (stops) ReviewStopsDialog(st.settings, onChange = vm::setStops, onDismiss = { stops = false })
-    if (table) {
-        val length = st.match?.length ?: 0
-        val d = st.current
-        val away = if (length > 0 && d != null) (length - d.score[Player.HUMAN]) to (length - d.score[Player.CPU]) else null
-        com.boldblot.backgammonplyground.ui.components.MetDialog(
-            away, postCrawford = away != null && d != null && !d.crawford && minOf(away.first, away.second) == 1,
-        ) { table = false }
-    }
     var open by remember { mutableStateOf(false) }
     val fromXg = st.games.any { (e, _) -> e.originalRecord != null }
     // The file's own analysis is kept: it can be put back once some game was analyzed again.
@@ -807,6 +833,7 @@ private fun MoreMenu(st: ReviewState, vm: ReviewViewModel, onQuiz: ((Long) -> Un
         }
     }
     Box {
+        LearningToolsMenu(learning, { learning = false }, tools)
         IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "More") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
@@ -825,9 +852,9 @@ private fun MoreMenu(st: ReviewState, vm: ReviewViewModel, onQuiz: ((Long) -> Un
                 onClick = { open = false; stops = true },
             )
             DropdownMenuItem(
-                text = { Text("Match equity table") },
-                leadingIcon = { Icon(Icons.Default.GridOn, null) },
-                onClick = { open = false; table = true },
+                text = { Text("Learning tools…") },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.MenuBook, null) },
+                onClick = { open = false; learning = true },
             )
             val matchId = st.match?.id
             if (onQuiz != null && matchId != null) DropdownMenuItem(
@@ -918,7 +945,15 @@ internal fun decisionArrows(d: DecisionRecord, selected: Int?, factor: Float): L
 }
 
 @Composable
-private fun ReviewBoard(st: ReviewState, modifier: Modifier) {
+private fun ReviewBoard(st: ReviewState, modifier: Modifier, study: StudyBoard? = null) {
+    if (study != null) {
+        BoardView(
+            board = study.board, modifier = modifier, colors = boardColorsFor(st.settings), mirrored = st.settings.mirrorBoard,
+            dice = listOfNotNull(study.dice), cube = study.cube, crawford = study.crawford, crawfordSign = st.settings.crawfordSign,
+            dmp = study.dmp, pips = listOf(study.board.pipCount(Player.HUMAN), study.board.pipCount(Player.CPU)),
+        )
+        return
+    }
     val d = st.current
     val (board, after) = d?.let { reviewBoard(it, st.view, st.candidate) } ?: ((st.game?.board ?: Board.INITIAL) to false)
     val dice = d?.dice?.takeIf { !after }?.let { DiceView(d.player, it.highFirst) }
@@ -1202,5 +1237,19 @@ private fun PerfRows(who: String, p: PerformanceTotals) {
     Labelled(
         "$who errors / blunders",
         "${p.checkerErrors + p.doubleErrors + p.takeErrors} / ${p.checkerBlunders + p.doubleBlunders + p.takeBlunders}",
+    )
+}
+
+/** What the Temperature map is about in the review: the decision shown, before its roll and after the move picked or made. */
+private fun reviewRequest(st: ReviewState, practice: Boolean): TempRequest? {
+    val match = st.match ?: return null
+    val d = st.current ?: return null
+    val names = st.watched == null
+    val ctx = decisionContext(d, match.length, match.jacoby)
+    val move = st.candidate?.let { d.checker?.candidates?.getOrNull(it)?.move } ?: d.reviewMove
+    val after = if (d.dice != null && move != null) afterScene(d.board, ctx, move, names = names) else null
+    return TempRequest(
+        beforeScene(d.board, ctx, d.dice, names = names), after, if (names && ctx.onRoll == Player.HUMAN) "My roll" else "Before roll",
+        "review, match ${match.id}", startAfter = true, practice = practice,
     )
 }

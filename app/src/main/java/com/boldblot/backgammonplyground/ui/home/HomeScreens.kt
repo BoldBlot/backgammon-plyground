@@ -1070,6 +1070,21 @@ private fun HistoryRow(
 
 /** Settings → Deep dive. */
 @Composable
+private fun LearningSettings(s: Settings, update: (f: (Settings) -> Settings) -> Unit) {
+    var table by remember { mutableStateOf(false) }
+    Toggle("Book button on the game screen", s.learningButton) { v -> update { it.copy(learningButton = v) } }
+    Note("The open book beside Share opens the learning tools. Off: they are under ⋮ → Learning tools.")
+    Chips("Temperature map depth", listOf(1, 2, 3), s.tempDepth, { "$it-ply" }) { v -> update { it.copy(tempDepth = v) } }
+    Chips("Joker: an equity swing of more than", listOf(0.2f, 0.3f, 0.4f), s.tempJoker, { "%.3f".format(java.util.Locale.US, it) }) { v -> update { it.copy(tempJoker = v) } }
+    Note("A roll this far above the average is a joker, this far below it an anti-joker (eXtreme Gammon's default: 0.300).")
+    Toggle("Numbers on the Temperature map", s.tempNumbers) { v -> update { it.copy(tempNumbers = v) } }
+    Chips("Practice: what you mark", listOf(false, true), s.practiceAllRolls, { if (it) "Every roll" else "Jokers and anti-jokers" }) { v -> update { it.copy(practiceAllRolls = v) } }
+    Note("\"Every roll\": each roll is good or bad by the average.")
+    TextButton(onClick = { table = true }) { Text("Match equity table") }
+    if (table) com.boldblot.backgammonplyground.ui.components.MetDialog(null) { table = false }
+}
+
+@Composable
 private fun DeepDiveSettings(s: Settings, update: (f: (Settings) -> Settings) -> Unit) {
     Toggle("Follow the best plays automatically", s.deepDiveAutoBest) { v -> update { it.copy(deepDiveAutoBest = v) } }
     Note(
@@ -1098,7 +1113,7 @@ private fun DeepDiveSettings(s: Settings, update: (f: (Settings) -> Settings) ->
 /** The pages of Settings, each opened from the Settings list. */
 enum class SettingsGroup(val title: String) {
     TRAINING("Training"), ANALYSIS("Analysis"), ENGINE("Advanced engine settings"), PLAY("Play"), DISPLAY("Display"),
-    QUIZ("Quiz"), POSITIONS("My positions"), DEEP_DIVE("Deep dive"), DATA("Data and help"),
+    QUIZ("Quiz"), POSITIONS("My positions"), DEEP_DIVE("Deep dive"), LEARNING("Learning tools"), DATA("Data and help"),
 }
 
 /** One line under a group's name in the Settings list: its main values. */
@@ -1130,6 +1145,7 @@ private fun SettingsGroup.summary(s: Settings): String = when (this) {
     SettingsGroup.QUIZ -> "Right answers, cube questions, repeating, Learned"
     SettingsGroup.POSITIONS -> "Limit ${s.positionsMax}, new errors, labels (${s.labelKeys.size} in use), autofilters"
     SettingsGroup.DEEP_DIVE -> if (s.deepDiveAutoBest) "Best plays followed automatically" else "Best plays listed under the legend"
+    SettingsGroup.LEARNING -> "Match equity table, Temperature map ${s.tempDepth}-ply, jokers from %.3f".format(java.util.Locale.US, s.tempJoker)
     SettingsGroup.DATA -> "Sync with desktop, your name in exported files, clearing data, error report"
 }
 
@@ -1170,6 +1186,7 @@ fun SettingsScreen(
                 SettingsGroup.QUIZ -> QuizSettings(app, s, ::update)
                 SettingsGroup.POSITIONS -> PositionsSettings(app, s, ::update) { clear = it }
                 SettingsGroup.DEEP_DIVE -> DeepDiveSettings(s, ::update)
+                SettingsGroup.LEARNING -> LearningSettings(s, ::update)
                 SettingsGroup.DATA -> DataSettings(app, s, ::update) { clear = it }
             }
         }

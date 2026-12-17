@@ -4,6 +4,20 @@
 
 - A .mat file cannot record an automatic double: a game that had one exports with the cube starting at 1.
 
+## 0.10.19 — 2026-12-17 (build 141, internal test)
+
+- **Learning tools**: an open-book button beside Share on the game screen. The same tools are under ⋮ → Learning
+  tools in the game, the review and Analyze Position. It holds the match equity table (moved there from ⋮) and two
+  new tools:
+- **Temperature map**: what each of the next rolls is worth, with its best play, as eXtreme Gammon's Dice
+  Distribution: a coloured map, a list and a graph, the average, and the share of jokers and anti-jokers. Before the
+  roll or after a move, at 1-, 2- or 3-ply. It sits beside the board; tap a roll to see its play there.
+- **Practice good / bad rolls**: mark the rolls you think are very good or very bad after a move, then Reveal to see
+  the map and what you found, missed and got wrong.
+- Settings → **Learning tools**: the map's depth, what counts as a joker, numbers on the map, what you mark in
+  practice, and whether the book button is shown.
+- Looking at the Temperature map of a decision you have not finished counts as a hint.
+
 ## 0.10.18 — 2026-12-17 (build 140, internal test)
 
 - **My positions has a limit**, 1000 positions to start with (Learned ones do not count). At the limit no new

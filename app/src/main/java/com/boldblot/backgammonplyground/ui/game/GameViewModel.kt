@@ -1305,6 +1305,13 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
         }
     }
 
+    /** The learning tools showed the values of the decision the player is on: a hint, as far as the record goes. */
+    fun markHinted() {
+        if (_state.value.hinted) return
+        AppLog.i("Decision marked as hinted: the Temperature map showed its position")
+        _state.update { it.copy(hinted = true) }
+    }
+
     /** The cube when "Keep rolling" was switched on: it switches off when the cube changes hands. */
     private var keepRollingCube: CubeState? = null
 
