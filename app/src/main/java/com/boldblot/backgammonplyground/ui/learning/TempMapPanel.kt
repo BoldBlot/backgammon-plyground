@@ -263,14 +263,18 @@ private fun MapTab(state: TempMapState, settings: Settings) {
 @Composable
 private fun Figures(map: RollMap, settings: Settings) {
     Figure("Average", full(map.average))
-    Figure("Jokers", percent(map.throws(1, settings.tempJoker)))
-    Figure("Anti-jokers", percent(map.throws(-1, settings.tempJoker)))
+    val jokers = map.throws(1, settings.tempJoker)
+    val antiJokers = map.throws(-1, settings.tempJoker)
+    // Under each percentage, the rolls out of 36 it stands for.
+    Figure("Jokers", percent(jokers), "($jokers)")
+    Figure("Anti-jokers", percent(antiJokers), "($antiJokers)")
 }
 
 @Composable
-private fun Figure(name: String, value: String) = Column {
+private fun Figure(name: String, value: String, under: String? = null) = Column {
     Text(name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+    if (under != null) Text(under, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
 }
 
 /** The tapped roll, or what a tap does. */

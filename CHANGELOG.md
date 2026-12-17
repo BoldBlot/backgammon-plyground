@@ -4,6 +4,11 @@
 
 - A .mat file cannot record an automatic double: a game that had one exports with the cube starting at 1.
 
+## 0.10.21 — 2026-12-17 (build 143, internal test)
+
+- The **Temperature map** shows under the Jokers and Anti-jokers percentages how many rolls out of 36 each is, in
+  brackets.
+
 ## 0.10.20 — 2026-12-17 (build 142, internal test)
 
 - The **book button** is also at the top of the review (in place of ⋮ → Learning tools) and of a saved position
