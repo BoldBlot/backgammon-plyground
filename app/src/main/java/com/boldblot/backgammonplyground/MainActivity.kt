@@ -246,8 +246,22 @@ class MainActivity : ComponentActivity() {
             composable("home") {
                 // GPU games switched on but stopped by a check that no longer applies (the GPU code, net, Android or phone changed).
                 val gpuOff by androidx.compose.runtime.remember { app.settings.settings.map { s -> s.gpuOffReason()?.takeIf { s.gpuCheck.isNotEmpty() && !it.startsWith("the last check found") } } }.collectAsState(initial = null)
+                // FSRS on with a daily cap of new positions: the Quick quiz button turns red while some of today's quota is still open.
+                val quickBehind by androidx.compose.runtime.produceState(false) {
+                    var last: Boolean? = null
+                    app.settings.settings.collect { s ->
+                        value = if (!s.srsEnabled || s.srsNewPerDay <= 0) false else {
+                            val q = com.boldblot.backgammonplyground.ui.positions.dueQueue(app, com.boldblot.backgammonplyground.ui.positions.quizPositions(app, emptyList()), s)
+                            val behind = q.fresh.isNotEmpty()
+                            if (behind != last) com.boldblot.backgammonplyground.AppLog.i("Home: Quick quiz ${if (behind) "red" else "normal"}: ${q.fresh.size} new left to ask today, ${q.capLeft} left of ${s.srsNewPerDay}, ${q.newAvailable} never answered")
+                            last = behind
+                            behind
+                        }
+                    }
+                }
                 HomeScreen(
                     hasMatch = hasMatch,
+                    quickQuizBehind = quickBehind,
                     onContinue = { nav.navigate("game") },
                     onNewMatch = { nav.navigate("new") },
                     onPosition = { nav.navigate("position") },

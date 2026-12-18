@@ -188,6 +188,8 @@ fun HomeScreen(
     /** The small Quick quiz button beside My positions, on its right ([quickQuizRight]) or left. */
     onQuickQuiz: () -> Unit = {},
     quickQuizRight: Boolean = true,
+    /** FSRS on and today's quota of new positions not met: the Quick quiz button is red. */
+    quickQuizBehind: Boolean = false,
     onStats: () -> Unit,
     onHistory: () -> Unit,
     onSettings: () -> Unit,
@@ -248,9 +250,10 @@ fun HomeScreen(
                         Button(
                             onClick = onQuickQuiz, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
                             colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                                containerColor = if (quickQuizBehind) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.inverseSurface,
+                                contentColor = if (quickQuizBehind) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.inverseOnSurface,
                             ),
-                        ) { Icon(Icons.Default.Bolt, "Quick quiz") }
+                        ) { Icon(Icons.Default.Bolt, if (quickQuizBehind) "Quick quiz: new positions left today" else "Quick quiz") }
                     }
                     if (!quickQuizRight) quick()
                     OutlinedButton(onClick = onMyPositions, modifier = Modifier.weight(1f)) { Text("My positions") }

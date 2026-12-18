@@ -1887,6 +1887,15 @@ private fun QuizResultCard(
                         androidx.compose.material3.FilterChip(
                             selected = on, onClick = { vm.grade(if (on) null else rating) },
                             label = { Text(label, style = MaterialTheme.typography.labelMedium) }, modifier = Modifier.height(30.dp),
+                            // A clear outline, and filled (in negative, as Undo/Done and Quick quiz) once picked.
+                            border = androidx.compose.material3.FilterChipDefaults.filterChipBorder(
+                                enabled = true, selected = on,
+                                borderColor = MaterialTheme.colorScheme.onSurfaceVariant, selectedBorderColor = MaterialTheme.colorScheme.inverseSurface,
+                                borderWidth = 1.5.dp, selectedBorderWidth = 1.5.dp,
+                            ),
+                            colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.inverseSurface, selectedLabelColor = MaterialTheme.colorScheme.inverseOnSurface,
+                            ),
                         )
                     }
                 }

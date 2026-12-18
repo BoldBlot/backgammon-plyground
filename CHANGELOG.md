@@ -6,6 +6,14 @@
 - An answer judged again by "Analyze again" keeps the grade it had. A desktop that is not updated ignores the
   grades you change and the answer times.
 
+## 0.11.3 — 2026-12-18 (build 148, internal test)
+
+- **The Quick quiz button turns red** while spaced repetition (FSRS) is on, a daily cap of new positions is set
+  (Settings → FSRS Quiz) and you have not yet met today's quota: there are still new positions to ask today. It goes
+  back to its usual colour once the quota is met, when no new positions are left, or with "No limit".
+- **The I guessed / Felt hard / Easy buttons stand out more**: a clearer border, and filled when picked.
+- Opening My positions on a big library no longer works out the quiz grades twice when two screens ask at once.
+
 ## 0.11.2 — 2026-12-18 (build 147, internal test)
 
 - **Quiz grade and FSRS state labels.** Every position now carries the grade of its last quiz answer (**Again**,

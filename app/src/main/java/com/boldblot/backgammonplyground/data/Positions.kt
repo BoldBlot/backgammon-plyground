@@ -92,9 +92,16 @@ class PositionsRepository(private val db: AppDatabase) {
     var srsRules: (suspend () -> Labels.SrsRules?)? = null
 
     // The grade and state of every answered position, replayed once and kept until a quiz answer is written (by us, or by a
-    // sync: Room tells us of every write to the table). A rebuild started before a write must not be kept: [memoryGen].
-    @Volatile private var memory: Map<Long, com.boldblot.backgammonplyground.core.Fsrs.Memory>? = null
-    @Volatile private var memoryGen = 0
+    // sync: Room tells us of every write to the table). One build at a time, and a build that a write overtook is not kept: [GenCache].
+    private val memoryCache = com.boldblot.backgammonplyground.core.GenCache {
+        val t0 = System.nanoTime()
+        val rows = dao.srsAnswers()
+        val built = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            rows.groupBy { it.positionId }.mapNotNull { (id, l) -> com.boldblot.backgammonplyground.core.Fsrs.memory(l.map { it.srsReview() })?.let { id to it } }.toMap()
+        }
+        com.boldblot.backgammonplyground.AppLog.i("Quiz grades and FSRS states: ${rows.size} answers, ${built.size} positions, ${(System.nanoTime() - t0) / 1_000_000} ms")
+        built
+    }
 
     init {
         db.invalidationTracker.addObserver(object : androidx.room.InvalidationTracker.Observer("quiz_answers") {
@@ -102,20 +109,9 @@ class PositionsRepository(private val db: AppDatabase) {
         })
     }
 
-    private fun forgetMemory() { memoryGen++; memory = null }
+    private fun forgetMemory() = memoryCache.forget()
 
-    private suspend fun srsMemory(): Map<Long, com.boldblot.backgammonplyground.core.Fsrs.Memory> {
-        memory?.let { return it }
-        val gen = memoryGen
-        val t0 = System.nanoTime()
-        val rows = dao.srsAnswers()
-        val built = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            rows.groupBy { it.positionId }.mapNotNull { (id, l) -> com.boldblot.backgammonplyground.core.Fsrs.memory(l.map { it.srsReview() })?.let { id to it } }.toMap()
-        }
-        com.boldblot.backgammonplyground.AppLog.i("Quiz grades and FSRS states: ${rows.size} answers, ${built.size} positions, ${(System.nanoTime() - t0) / 1_000_000} ms")
-        if (gen == memoryGen) memory = built
-        return built
-    }
+    private suspend fun srsMemory(): Map<Long, com.boldblot.backgammonplyground.core.Fsrs.Memory> = memoryCache.get()
 
     /** [list] with the grade and FSRS state labels its positions have now (never stored: see [Labels.isQuizDerived]). */
     private suspend fun withSrs(list: List<SavedPosition>): List<SavedPosition> {
