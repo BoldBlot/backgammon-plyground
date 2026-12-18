@@ -35,7 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.boldblot.backgammonplyground.PlyGroundApp
 import com.boldblot.backgammonplyground.core.SrsStats
-import com.boldblot.backgammonplyground.data.srsReview
 import com.boldblot.backgammonplyground.core.QuizAnswer
 import com.boldblot.backgammonplyground.core.QuizStats
 import com.boldblot.backgammonplyground.core.QuizStatsReport
@@ -81,11 +80,11 @@ fun QuizStatsBody(app: PlyGroundApp, onOpenFolder: (Long) -> Unit, onOpenLabel: 
     val scope = rememberCoroutineScope()
     // Spaced repetition: worked out from all the answers, whatever the period above.
     var srs by remember { mutableStateOf<SrsStats.Report?>(null) }
-    LaunchedEffect(settings?.srsRetentionPct, settings?.srsEnabled) {
+    LaunchedEffect(settings?.srsRetentionPct, settings?.srsEnabled, settings?.srsLeechLapses) {
         val s = settings?.takeIf { it.srsEnabled } ?: run { srs = null; return@LaunchedEffect }
-        val byPosition = app.positions.quizAnswers().filter { it.positionId > 0 }.groupBy { it.positionId }.mapValues { (_, l) -> l.map { it.srsReview() } }
-        val active = app.positions.positions(null).map { it.id }.toSet()
-        srs = SrsStats.report(byPosition, active, s.srsRetention, System.currentTimeMillis(), java.time.ZoneId.systemDefault())
+        val byPosition = app.positions.srsReviews()
+        val active = app.positions.activeIds()
+        srs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SrsStats.report(byPosition, active, s.srsRetention, System.currentTimeMillis(), java.time.ZoneId.systemDefault(), s.srsLeechLapses) }
     }
     LaunchedEffect(period) {
         val all = app.positions.quizAnswers().map {
@@ -185,6 +184,7 @@ fun QuizStatsBody(app: PlyGroundApp, onOpenFolder: (Long) -> Unit, onOpenLabel: 
             srs?.takeIf { it.scheduled > 0 || it.reviews > 0 }?.let { q ->
                 Text("Spaced repetition", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 10.dp))
                 Row2("Due now", "${q.dueNow} of ${q.scheduled} positions")
+                if (q.leeches > 0) Row2("Recurring trouble", "${q.leeches} position${if (q.leeches == 1) "" else "s"}")
                 Row2("New positions answered today", settings?.srsNewPerDay?.takeIf { it > 0 }?.let { "${q.newToday} of $it" } ?: "${q.newToday}")
                 Row2(
                     "Remembered, last ${SrsStats.WINDOW_DAYS} days",

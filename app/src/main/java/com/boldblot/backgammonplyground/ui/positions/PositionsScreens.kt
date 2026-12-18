@@ -1662,7 +1662,7 @@ private fun QuizContent(st: QuizState, vm: QuizViewModel, header: (@Composable (
         val shown = if (top) com.boldblot.backgammonplyground.core.Board.fromSides(IntArray(25) { decider.count(Player.CPU, it) }, IntArray(25) { decider.count(Player.HUMAN, it) }) else decider
         val cube = p.setup.cube.let { c -> if (top && c.owner != -1) c.copy(owner = Player.other(c.owner)) else c }
         BoardView(
-            board = shown, modifier = m.then(capture.modifier), colors = colors, mirrored = st.settings.mirrorBoard,
+            board = shown, modifier = m.then(capture.modifier), colors = colors, mirrored = st.settings.mirrorBoard != (past?.flipped ?: st.flipped),
             dice = listOfNotNull(p.dice?.takeIf { afterMove == null }?.let { DiceView(side, diceOrder, if (r != null) diceOrder.map { 0f } else st.diceDim, error = st.diceError) }),
             cube = cube, cubeOffered = p.doubled,
             crawford = p.setup.crawford, crawfordSign = st.settings.crawfordSign,
@@ -1889,6 +1889,40 @@ private fun QuizResultCard(
                         )
                     }
                 }
+                // Mastered: its memory should last for months. With "Move to Learned" off the answer offers it (on, it moved already).
+                if (line.mastered && r.verdict == QuizVerdict.RIGHT && !readOnly && !st.detached && !r.deleted && r.removed == null && !r.favourite) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Mastered: you will remember it for months.", style = MaterialTheme.typography.labelMedium,
+                            color = ArrowColors.best, modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { vm.toggleLearned() }) { Text("Move to Learned") }
+                    }
+                }
+                // Recurring trouble: forgotten again and again. A note, or a closer look in Deep dive, may break the pattern.
+                if (line.leech && !(line.mastered && r.verdict == QuizVerdict.RIGHT)) {
+                    var noting by remember(sp.id) { mutableStateOf(false) }
+                    Text(
+                        "Recurring trouble: forgotten ${line.lapses} times.", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    if (!readOnly) FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                        if (!st.detached) androidx.compose.material3.AssistChip(
+                            onClick = { noting = true }, modifier = Modifier.height(30.dp),
+                            label = { Text(if (sp.entity.note.isBlank()) "Add a note" else "Edit the note", style = MaterialTheme.typography.labelMedium) },
+                        )
+                        androidx.compose.material3.AssistChip(
+                            onClick = {
+                                com.boldblot.backgammonplyground.ui.deepdive.DeepDiveRequest.preset(p, r.analysis, sp.played, sp.lastAnswer)?.let { vm.app.pendingDeepDive.value = it }
+                            },
+                            label = { Text("Tweak it", style = MaterialTheme.typography.labelMedium) }, modifier = Modifier.height(30.dp),
+                        )
+                    }
+                    if (noting) NoteDialog(sp.entity.note) { text ->
+                        noting = false
+                        if (text != null) vm.saveNote(sp.id, text)
+                    }
+                }
             }
             // Every answer given to it before, with how often; a tap shows that play on the board and in the list.
             val earlier by produceState<List<Pair<com.boldblot.backgammonplyground.data.QuizAnswerEntity, MyAnswer?>>>(emptyList(), sp.id, r) {
@@ -1914,7 +1948,10 @@ private fun QuizResultCard(
                 Text("Moved to Learned.", style = MaterialTheme.typography.bodyMedium, color = ArrowColors.best)
             } else if (r.deleted) {
                 Text(
-                    if (st.settings.quizLearned) "Learned: its balance reached the threshold, so it moved to Learned (My positions → Learned; Settings → Quiz)."
+                    if (st.settings.srsEnabled) {
+                        if (st.settings.quizLearned) "Mastered: you will remember it for months, so it moved to Learned (My positions → Learned; Settings → FSRS Quiz)."
+                        else "Mastered: you will remember it for months, so it was deleted from My positions (Settings → FSRS Quiz)."
+                    } else if (st.settings.quizLearned) "Learned: its balance reached the threshold, so it moved to Learned (My positions → Learned; Settings → Quiz)."
                     else "Learned: its balance reached the threshold, so it was deleted from My positions (Settings → Quiz).",
                     style = MaterialTheme.typography.bodyMedium, color = ArrowColors.best,
                 )

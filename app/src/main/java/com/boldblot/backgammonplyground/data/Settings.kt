@@ -448,6 +448,12 @@ data class Settings(
     val srsEasyUnderSec: Int = 10,
     val srsHardOverSec: Int = 60,
     val srsNeutralGrade: com.boldblot.backgammonplyground.core.Fsrs.Rating = com.boldblot.backgammonplyground.core.Fsrs.Rating.HARD,
+    /** Mastered (0.11.1): its memory lasts this many days (stability) with no lapse for 180 days; with spaced repetition on this decides Learned instead of the balance. */
+    val srsMasteredDays: Int = 90,
+    /** Recurring trouble: forgotten this many times; 0 = no badge. */
+    val srsLeechLapses: Int = 4,
+    /** Mirror the board at random on each Due card. */
+    val srsFlip: Boolean = false,
     /** Positions answered for the first time each day by the Due quiz; 0 = no limit. */
     val srsNewPerDay: Int = 10,
     val boardTheme: BoardTheme = BoardTheme.GRAY,
@@ -861,6 +867,9 @@ class SettingsStore(private val context: Context) {
         val srsEasyUnderSec = intPreferencesKey("srs_easy_under_sec")
         val srsHardOverSec = intPreferencesKey("srs_hard_over_sec")
         val srsNeutralGrade = stringPreferencesKey("srs_neutral_grade")
+        val srsMasteredDays = intPreferencesKey("srs_mastered_days")
+        val srsLeechLapses = intPreferencesKey("srs_leech_lapses")
+        val srsFlip = booleanPreferencesKey("srs_flip")
         val srsNewPerDay = intPreferencesKey("srs_new_per_day")
         val theme = stringPreferencesKey("board_theme")
         val checker = stringPreferencesKey("checker_color")
@@ -1057,6 +1066,9 @@ class SettingsStore(private val context: Context) {
             srsEasyUnderSec = (p[Keys.srsEasyUnderSec] ?: d.srsEasyUnderSec).coerceIn(SRS_EASY_MIN, SRS_EASY_MAX),
             srsHardOverSec = (p[Keys.srsHardOverSec] ?: d.srsHardOverSec).coerceIn(SRS_HARD_MIN, SRS_HARD_MAX),
             srsNeutralGrade = p.enum(Keys.srsNeutralGrade, d.srsNeutralGrade),
+            srsMasteredDays = p[Keys.srsMasteredDays] ?: d.srsMasteredDays,
+            srsLeechLapses = p[Keys.srsLeechLapses] ?: d.srsLeechLapses,
+            srsFlip = p[Keys.srsFlip] ?: d.srsFlip,
             srsNewPerDay = p[Keys.srsNewPerDay] ?: d.srsNewPerDay,
             boardTheme = p.enum(Keys.theme, d.boardTheme),
             // build 31 and earlier stored the grey board's colour, YELLOW (first) or RED (second)
@@ -1258,6 +1270,9 @@ class SettingsStore(private val context: Context) {
             p[Keys.srsEasyUnderSec] = s.srsEasyUnderSec
             p[Keys.srsHardOverSec] = s.srsHardOverSec
             p[Keys.srsNeutralGrade] = s.srsNeutralGrade.name
+            p[Keys.srsMasteredDays] = s.srsMasteredDays
+            p[Keys.srsLeechLapses] = s.srsLeechLapses
+            p[Keys.srsFlip] = s.srsFlip
             p[Keys.srsNewPerDay] = s.srsNewPerDay
             p[Keys.theme] = s.boardTheme.name
             p[Keys.checker] = s.checkerSide.name

@@ -417,17 +417,29 @@ class PositionsRepository(private val db: AppDatabase) {
      * The spaced repetition state of every position with quiz answers, replayed from the answers (0.11.0): nothing is
      * stored but the answers, so the phone and the desktop agree, and a position put back from Learned goes on where it was.
      */
-    suspend fun srsStates(): Map<Long, com.boldblot.backgammonplyground.core.Fsrs.CardState> =
-        dao.quizAnswers().filter { it.positionId > 0 }.groupBy { it.positionId }
-            .mapNotNull { (id, l) -> com.boldblot.backgammonplyground.core.Fsrs.replay(l.map { it.srsReview() })?.let { id to it } }.toMap()
-
-    /** The state of position [id] after its answers, and the grade of the last one. */
-    suspend fun srsOf(id: Long): Pair<com.boldblot.backgammonplyground.core.Fsrs.CardState, com.boldblot.backgammonplyground.core.Fsrs.Rating>? {
-        val reviews = dao.quizAnswersOf(id).map { it.srsReview() }
-        val state = com.boldblot.backgammonplyground.core.Fsrs.replay(reviews) ?: return null
-        return state to com.boldblot.backgammonplyground.core.Fsrs.rate(reviews.last())
+    suspend fun srsStates(): Map<Long, com.boldblot.backgammonplyground.core.Fsrs.CardState> {
+        val reviews = srsReviews()
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            reviews.mapNotNull { (id, l) -> com.boldblot.backgammonplyground.core.Fsrs.replay(l)?.let { id to it } }.toMap()
+        }
     }
 
+    /** Every position's quiz answers as the scheduler sees them (not the answers themselves), for the states and the statistics. */
+    suspend fun srsReviews(): Map<Long, List<com.boldblot.backgammonplyground.core.Fsrs.Review>> {
+        val rows = dao.srsAnswers()
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { rows.groupBy({ it.positionId }) { it.srsReview() } }
+    }
+
+    /** The ids of the positions in My positions (not Learned). */
+    suspend fun activeIds(): Set<Long> = dao.activePositionIds().toSet()
+
+    /** The state of position [id] after its answers, and the grade of answer [answerId] (the last one when it is not found). */
+    suspend fun srsOf(id: Long, answerId: Long? = null): Pair<com.boldblot.backgammonplyground.core.Fsrs.CardState, com.boldblot.backgammonplyground.core.Fsrs.Rating>? {
+        val rows = dao.quizAnswersOf(id)
+        val state = com.boldblot.backgammonplyground.core.Fsrs.replay(rows.map { it.srsReview() }) ?: return null
+        val row = rows.firstOrNull { it.id == answerId } ?: rows.last()
+        return state to com.boldblot.backgammonplyground.core.Fsrs.rate(row.srsReview())
+    }
 
     suspend fun folderLinks(): List<FolderLink> = dao.folderLinks()
 
@@ -664,6 +676,11 @@ internal fun PositionEntity.withQuizCount(verdict: QuizVerdict, by: Int): Positi
 
 /** A quiz answer as the spaced repetition scheduler sees it (0.11.0). */
 fun QuizAnswerEntity.srsReview() =
+    com.boldblot.backgammonplyground.core.Fsrs.Review(
+        at, verdict, com.boldblot.backgammonplyground.core.Fsrs.Rating.of(rating), com.boldblot.backgammonplyground.core.Fsrs.Rating.of(autoRating),
+    )
+
+fun SrsAnswer.srsReview() =
     com.boldblot.backgammonplyground.core.Fsrs.Review(
         at, verdict, com.boldblot.backgammonplyground.core.Fsrs.Rating.of(rating), com.boldblot.backgammonplyground.core.Fsrs.Rating.of(autoRating),
     )

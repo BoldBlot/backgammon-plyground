@@ -2,6 +2,7 @@ package com.boldblot.backgammonplyground.ui.positions
 
 import com.boldblot.backgammonplyground.engine.Waiting
 import com.boldblot.backgammonplyground.core.Fsrs
+import com.boldblot.backgammonplyground.core.Relearn
 import kotlinx.coroutines.sync.withLock
 import com.boldblot.backgammonplyground.core.StudyPosition
 import com.boldblot.backgammonplyground.data.QuizTheirCube
@@ -102,7 +103,7 @@ data class QuizResult(
 data class SavedAnswerNote(val text: String, val error: Float)
 
 /** A card answered this round, for the arrows back through the quiz and the list at its end. */
-data class QuizCard(val position: SavedPosition, val result: QuizResult)
+data class QuizCard(val position: SavedPosition, val result: QuizResult, val flipped: Boolean = false)
 
 data class QuizState(
     val loading: Boolean = true,
@@ -160,6 +161,8 @@ data class QuizState(
     val theirView: TheirView = TheirView.COLOUR,
     /** A timed quiz: each position's time (0 = no clock), what is left of the current one's, and the cards that ran out. */
     val timeLimitMs: Long = 0,
+    /** The board of the card shown is mirrored left to right (Settings → FSRS Quiz, Flip), on top of the mirror setting. */
+    val flipped: Boolean = false,
     val timeLeftMs: Long = 0,
     val timedOut: Int = 0,
     /** A timed quiz whose results are not included: nothing is saved. */
@@ -172,7 +175,13 @@ data class QuizState(
 }
 
 /** "Next review in 6 days (Good)": [answerId] is the quiz answer whose grade the player can change; [overridden] = they did. */
-data class SrsLine(val answerId: Long, val days: Int, val rating: Fsrs.Rating, val overridden: Boolean = false)
+data class SrsLine(
+    val answerId: Long, val days: Int, val rating: Fsrs.Rating, val overridden: Boolean = false,
+    /** Recurring trouble: forgotten [lapses] times, at or over the limit in Settings → FSRS Quiz. */
+    val lapses: Int = 0, val leech: Boolean = false,
+    /** Its memory lasts (stability) and it has not been forgotten for months: ready for Learned. */
+    val mastered: Boolean = false,
+)
 
 /**
  * The My positions quiz: the positions [spec] picks (folders, labels, how many, order), answered on the board.
@@ -468,7 +477,7 @@ class QuizViewModel(
         _state.update {
             it.copy(
                 finished = true, stoppedEarly = true, queue = emptyList(), result = null, viewing = null,
-                history = if (cur != null && r != null) it.history + QuizCard(cur, r) else it.history,
+                history = if (cur != null && r != null) it.history + QuizCard(cur, r, it.flipped) else it.history,
             )
         }
     }
@@ -489,8 +498,12 @@ class QuizViewModel(
         _state.value.current?.let { AppLog.i("Quiz: card ${it.id} shown, ${p.xgid}") }
         _state.value.current?.let { promote(it); refreshAnalysis(it, _state.value.settings) }
         lookAhead()
+        // Due cards can be mirrored at random (Settings → FSRS Quiz): read the structure, not the screen layout.
+        val flip = !detached && spec.order == QuizOrder.DUE && _state.value.settings.let { it.srsEnabled && it.srsFlip } && kotlin.random.Random.nextBoolean()
+        if (flip) _state.value.current?.let { AppLog.i("Quiz: card ${it.id} shown mirrored") }
         _state.update {
             it.copy(
+                flipped = flip,
                 board = p.board, steps = emptyList(), movable = opts?.movableFrom(emptyList()) ?: emptySet(),
                 diceOrder = d?.highFirst ?: emptyList(), diceDim = d?.highFirst?.map { 0f } ?: emptyList(),
                 moveComplete = opts != null && !opts.canMove, result = null, message = null,
@@ -689,7 +702,7 @@ class QuizViewModel(
                 }
                 counted?.let { latest[sp.id] = it }
                 var answerId: Long? = null
-                if (counted != null) answerId = app.positions.recordAnswer(sp.id, result.verdict, result.error / factor, cube = p.dice == null, match = p.setup.matchLength > 0, answer = given, thinkMs = thinkMs, autoRating = Fsrs.autoGrade(result.verdict.name, thinkMs, s.srsRules))
+                if (counted != null) answerId = app.positions.recordAnswer(sp.id, result.verdict, result.error / factor, cube = p.dice == null, match = p.setup.matchLength > 0, answer = given, thinkMs = thinkMs, autoRating = Fsrs.autoGrade(result.verdict.name, thinkMs, s.srsRules).let { g -> if (sp.id in answeredIds) Fsrs.capForRepeat(g) else g })
                 // A game quiz's answers count in the statistics like any quiz's (its positions are not in My positions, so
                 // they carry no counts, folders or labels), unless it is a quiz for a friend.
                 else if (game != null && !game.friend) app.positions.recordAnswer(sp.id, result.verdict, result.error / factor, cube = p.dice == null, match = p.setup.matchLength > 0, answer = given)
@@ -701,16 +714,22 @@ class QuizViewModel(
                         analysis = a, lastAnswer = given,
                     )
                 }
+                if (counted != null) answeredIds += sp.id
                 val favourite = !detached && app.positions.isFavourite(sp.id)
-                // A neutral answer leaves the balance alone, so it never moves a position to Learned.
-                val deleted = counted != null && !result.neutral && s.quizAutoDelete && counted.quizBalance >= s.quizDeleteAt && !favourite
+                // Spaced repetition on: the schedule after this answer, and Learned goes by it (mastered), not by the balance.
+                val srsNow = if (answerId != null && s.srsEnabled) app.positions.srsOf(sp.id, answerId) else null
+                val mastered = srsNow != null && Fsrs.isMastered(srsNow.first, s.srsMasteredDays, System.currentTimeMillis())
+                // A neutral answer leaves the balance alone, so it never moves a position to Learned; with spaced repetition a missed one does not either.
+                val reached = if (s.srsEnabled && counted != null) mastered && result.right else counted != null && counted.quizBalance >= s.quizDeleteAt
+                val deleted = counted != null && !result.neutral && s.quizAutoDelete && reached && !favourite
                 if (deleted) {
                     if (s.quizLearned) app.positions.learn(sp.id, s.learnedKeep) else app.positions.remove(sp.id)
                     gone += sp.id
+                    if (s.srsEnabled) AppLog.i("Quiz: position ${sp.id} is mastered (stability ${"%.0f".format(java.util.Locale.US, srsNow?.first?.s ?: 0.0)} days), moved to ${if (s.quizLearned) "Learned" else "deleted"}")
                 }
                 val played = sp.played?.let { answerWithError(p, a, it, s.errorUnit) }
                 // When it comes back: from all its answers, this one included. A position that went to Learned is not scheduled.
-                val srs = if (answerId != null && s.srsEnabled && !deleted) srsLine(sp.id, answerId, s, thinkMs) else null
+                val srs = if (answerId != null && srsNow != null && !deleted) srsLineOf(sp.id, answerId, srsNow.first, srsNow.second, s, thinkMs) else null
                 _state.update {
                     it.copy(
                         busy = false, result = result.copy(played = played, counts = counted?.let(::quizCountText), deleted = deleted, favourite = favourite, srs = srs), answered = it.answered + 1, right = it.right + if (result.right) 1 else 0, neutral = it.neutral + if (result.neutral) 1 else 0,
@@ -733,16 +752,18 @@ class QuizViewModel(
         }
     }
 
-    /** The line "Next review in N days (Good)" for position [id], whose latest answer is [answerId]. */
-    private suspend fun srsLine(id: Long, answerId: Long, s: Settings, thinkMs: Long? = null, overridden: Boolean = false): SrsLine? {
-        val (st, rating) = app.positions.srsOf(id) ?: return null
+    /** The line "Next review in N days (Good)" for position [id], whose latest answer is [answerId], from its state [st] and the grade [rating] of that answer. */
+    private fun srsLineOf(id: Long, answerId: Long, st: Fsrs.CardState, rating: Fsrs.Rating, s: Settings, thinkMs: Long? = null, overridden: Boolean = false): SrsLine {
         val days = Fsrs.intervalDays(st.s, s.srsRetention)
+        val leech = Fsrs.isLeech(st, s.srsLeechLapses)
+        val mastered = Fsrs.isMastered(st, s.srsMasteredDays, System.currentTimeMillis())
         AppLog.i(
             "Quiz: spaced repetition, position $id ${rating.label}${if (overridden) " (by you)" else ""}" +
                 (thinkMs?.let { ", answered in ${"%.1f".format(java.util.Locale.US, it / 1000.0)} s" } ?: "") +
-                ", stability ${"%.2f".format(java.util.Locale.US, st.s)}, difficulty ${"%.2f".format(java.util.Locale.US, st.d)}, next review in $days days",
+                ", stability ${"%.2f".format(java.util.Locale.US, st.s)}, difficulty ${"%.2f".format(java.util.Locale.US, st.d)}, next review in $days days" +
+                (if (leech) ", recurring trouble (${st.lapses} lapses)" else "") + (if (mastered) ", mastered" else ""),
         )
-        return SrsLine(answerId, days, rating, overridden)
+        return SrsLine(answerId, days, rating, overridden, st.lapses, leech, mastered)
     }
 
     /** The player's grade for the answer just given ("I guessed", "Felt hard", "Easy"); null goes back to the automatic one. */
@@ -755,14 +776,37 @@ class QuizViewModel(
             gradeLock.withLock {
                 app.positions.setRating(line.answerId, rating)
                 AppLog.i("Quiz: spaced repetition, position ${sp.id} graded ${rating?.label ?: "automatic"} by you")
-                val now = srsLine(sp.id, line.answerId, st.settings, overridden = rating != null)
+                val now = app.positions.srsOf(sp.id, line.answerId)?.let { (state, graded) -> srsLineOf(sp.id, line.answerId, state, graded, st.settings, overridden = rating != null) }
                 // The card may have moved on meanwhile: then only the database changes.
                 _state.update { s -> if (s.result?.srs?.answerId == line.answerId) s.copy(result = s.result?.copy(srs = now)) else s }
             }
         }
     }
 
+    /** Positions answered since the quiz opened: a later answer to one is a repeat, graded at most Good. */
+    private val answeredIds = mutableSetOf<Long>()
+
+    /** How many times each missed position was brought back in this quiz ([QuizSpec.relearn]). */
+    private val relearnTries = mutableMapOf<Long, Int>()
+
     private val gradeLock = kotlinx.coroutines.sync.Mutex()
+    private var nextWaiting = false
+
+    /** A note written on the answer (recurring trouble): saved here, and kept on the cards of this round, so a card that comes back shows it. */
+    fun saveNote(id: Long, note: String) {
+        val text = note.trim()
+        viewModelScope.launch {
+            app.positions.setNote(id, text)
+            AppLog.i("Quiz: note on position $id saved")
+            fun SavedPosition.withNote() = if (this.id == id) copy(entity = entity.copy(note = text)) else this
+            _state.update { s ->
+                s.copy(
+                    queue = s.queue.map { it.withNote() },
+                    history = s.history.map { it.copy(position = it.position.withNote()) },
+                )
+            }
+        }
+    }
     private var dueJob: kotlinx.coroutines.Job? = null
 
     /** The answer or "Analyze again" running now (Stop cancels it). */
@@ -1039,14 +1083,32 @@ class QuizViewModel(
 
     /** The next position; a missed one comes back at the end with "Repeat until all are right". */
     fun next() {
+        // A grade tapped just before is still being saved (it may decide whether the card comes back): wait for it, once.
+        if (gradeLock.isLocked) {
+            if (nextWaiting) return
+            nextWaiting = true
+            viewModelScope.launch { gradeLock.withLock { }; nextWaiting = false; next() }
+            return
+        }
         val st = _state.value
         val r = st.result ?: return
         val cur = st.current ?: return
-        val again = r.verdict == QuizVerdict.WRONG && st.settings.quizRepeat && !r.deleted && r.removed == null
-        val rest = st.queue.drop(1) + if (again) listOf(cur) else emptyList()
+        // A missed position (or one you graded "I guessed") comes back a few cards later, up to three times, when the quiz asks for it;
+        // otherwise the old setting puts it at the end of the round.
+        val missed = r.verdict == QuizVerdict.WRONG || r.srs?.rating == Fsrs.Rating.AGAIN
+        val tries = relearnTries[cur.id] ?: 0
+        // A saved quick quiz can carry the switch after spaced repetition was turned off: then it does nothing.
+        val useRelearn = spec.relearn && st.settings.srsEnabled
+        val back = useRelearn && !detached && !friend && missed && tries < Relearn.MAX_TRIES && !r.deleted && r.removed == null
+        val again = !useRelearn && r.verdict == QuizVerdict.WRONG && st.settings.quizRepeat && !r.deleted && r.removed == null
+        val rest = if (back) Relearn.reinsert(st.queue.drop(1), cur) else st.queue.drop(1) + if (again) listOf(cur) else emptyList()
+        if (back) {
+            relearnTries[cur.id] = tries + 1
+            AppLog.i("Quiz: position ${cur.id} comes back after ${minOf(Relearn.GAP, st.queue.size - 1)} cards (try ${tries + 1} of ${Relearn.MAX_TRIES})")
+        }
         AppLog.i("Quiz: next after position ${cur.id}" + if (st.reanalyzing) " (analyze again still running)" else "")
         cardToken++
-        _state.update { it.copy(queue = rest, result = null, finished = rest.isEmpty(), history = it.history + QuizCard(cur, r), viewing = null, reanalyzing = false, slow = false) }
+        _state.update { it.copy(queue = rest, total = if (back) it.total + 1 else it.total, result = null, finished = rest.isEmpty(), history = it.history + QuizCard(cur, r, st.flipped), viewing = null, reanalyzing = false, slow = false) }
         if (rest.isNotEmpty()) show()
     }
 

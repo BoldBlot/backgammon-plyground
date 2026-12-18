@@ -18,10 +18,12 @@ object SrsStats {
     data class Report(
         val retention: Double?, val reviews: Int, val target: Double,
         val forecast: List<Pair<LocalDate, Int>>, val dueNow: Int, val newToday: Int, val scheduled: Int,
+        /** Positions in My positions forgotten [Settings.srsLeechLapses] times or more (0 when the badge is off). */
+        val leeches: Int = 0,
     )
 
     /** [byPosition]: the answers of each position; [active]: the positions in My positions (Learned ones are not scheduled). */
-    fun report(byPosition: Map<Long, List<Fsrs.Review>>, active: Set<Long>, target: Double, now: Long, zone: ZoneId): Report {
+    fun report(byPosition: Map<Long, List<Fsrs.Review>>, active: Set<Long>, target: Double, now: Long, zone: ZoneId, leechLapses: Int = 0): Report {
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         val since = now - WINDOW_DAYS * 86_400_000L
         var tested = 0
@@ -30,6 +32,7 @@ object SrsStats {
         var dueNow = 0
         var newToday = 0
         var scheduled = 0
+        var leeches = 0
         for ((id, list) in byPosition) {
             val sorted = list.sortedBy { it.at }
             // True retention: the answers a day or more after the one before, in the window.
@@ -44,13 +47,14 @@ object SrsStats {
             if (Fsrs.isNewToday(st, now, zone)) newToday++
             if (id !in active) continue
             scheduled++
+            if (Fsrs.isLeech(st, leechLapses)) leeches++
             val ahead = ChronoUnit.DAYS.between(today, Fsrs.dueDay(st, target, zone)).toInt()
             if (ahead <= 0) dueNow++
             if (ahead < FORECAST_DAYS) days[maxOf(ahead, 0)]++
         }
         return Report(
             if (tested == 0) null else kept.toDouble() / tested, tested, target,
-            days.mapIndexed { i, n -> today.plusDays(i.toLong()) to n }, dueNow, newToday, scheduled,
+            days.mapIndexed { i, n -> today.plusDays(i.toLong()) to n }, dueNow, newToday, scheduled, leeches,
         )
     }
 }

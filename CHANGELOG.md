@@ -3,10 +3,26 @@
 ## Known issues
 
 - A .mat file cannot record an automatic double: a game that had one exports with the cube starting at 1.
-- Spaced repetition covers My positions only: set quizzes and game quizzes have no Due order. A missed position
-  does not come back in the same session unless "Repeat missed positions until all are right" is on. An answer
-  judged again by "Analyze again" keeps the grade it had. A desktop that is not updated ignores the grades you
-  change and the answer times.
+- An answer judged again by "Analyze again" keeps the grade it had. A desktop that is not updated ignores the
+  grades you change and the answer times.
+
+## 0.11.1 — 2026-12-18 (build 146, internal test)
+
+- **Mastered replaces the balance rule for Learned** when spaced repetition is on. A position is mastered when your
+  memory of it is set to last 90 days or more (60, 90, 120 or 180 in Settings → FSRS Quiz) and you have not
+  forgotten it for 180 days. With Move to Learned on, a mastered position moves to Learned after a right answer; with
+  it off, the answer offers **Move to Learned**. The right and missed counts are still kept, and Settings → Quiz
+  greys out "When the balance reaches" while spaced repetition is on.
+- **Bring missed positions back**, a switch in the Quiz menu (spaced repetition on): a position you miss, or grade
+  **I guessed**, returns after 3 cards, up to 3 times, so the round asks more cards than the number you picked. It
+  replaces "Repeat missed positions until all are right" for that round. A repeat is never graded Easy, and a miss
+  seconds after another counts for mastery but is not counted as a lapse.
+- **Recurring trouble**: a position you have forgotten 4 times (3, 4, 5, 6 or off) after you had learned it is marked
+  on its answer, with **Add a note** and **Tweak it** (Deep dive). Quiz statistics counts them.
+- **Flip the board at random** (Settings → FSRS Quiz, off by default): in the Due order each card is shown mirrored
+  left to right half of the time, so you read the structure and not the screen layout. Moves, arrows and the answer
+  follow the flip.
+- The statistics and the Due counts read less from the database and work off the main thread.
 
 ## 0.11.0 — 2026-12-18 (build 145, internal test)
 

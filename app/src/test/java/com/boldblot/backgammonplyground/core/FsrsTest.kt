@@ -189,4 +189,68 @@ class FsrsTest {
         assertEquals(1, q.forecast[3].second)
         assertNull(SrsStats.report(emptyMap(), emptySet(), 0.88, now, utc).retention)
     }
+
+    private val day = 24 * hour
+
+    @Test
+    fun aSameDayAgainIsNotALapseButOneALaterDayIs() {
+        // First seen, then missed again 20 minutes later (a repeat in the same round): no lapse.
+        val same = Fsrs.replay(listOf(Review(t0, "RIGHT"), Review(t0 + 20 * 60_000, "WRONG")), utc)!!
+        assertEquals(0, same.lapses)
+        // ...but the miss is remembered: a position missed today is not mastered, however long its memory was set to last.
+        assertEquals(t0 + 20 * 60_000, same.lastLapse)
+        // Known, then forgotten four days later: one lapse, stamped.
+        val later = Fsrs.replay(listOf(Review(t0, "RIGHT"), Review(t0 + 4 * day, "WRONG")), utc)!!
+        assertEquals(1, later.lapses)
+        assertEquals(t0 + 4 * day, later.lastLapse)
+        // The very first answer is never a lapse, even when missed.
+        assertEquals(0, Fsrs.replay(listOf(Review(t0, "WRONG")), utc)!!.lapses)
+    }
+
+    @Test
+    fun masteredNeedsStabilityAndQuietMonths() {
+        val st = CardState(s = 95.0, d = 5.0, first = t0, last = t0, reps = 6, lapses = 1, lastLapse = t0 - 100 * day)
+        assertFalse(Fsrs.isMastered(st.copy(s = 80.0, lastLapse = null), 90, t0, utc))
+        assertTrue(Fsrs.isMastered(st.copy(lastLapse = null), 90, t0, utc))
+        assertFalse("a lapse 100 days ago is too recent", Fsrs.isMastered(st, 90, t0, utc))
+        assertTrue(Fsrs.isMastered(st.copy(lastLapse = t0 - 181 * day), 90, t0, utc))
+        assertFalse(Fsrs.isMastered(st.copy(lastLapse = null), 0, t0, utc))
+    }
+
+    @Test
+    fun aPositionMissedTodayIsNotMasteredEvenWithALongMemory() {
+        // Known well (answered right at 90 and 45 days ago), then answered right in the morning and missed in the afternoon.
+        val rv = listOf(Review(t0 - 90 * day, "RIGHT"), Review(t0 - 45 * day, "RIGHT"), Review(t0, "RIGHT"), Review(t0 + 4 * hour, "WRONG"))
+        val st = Fsrs.replay(rv, utc)!!
+        assertTrue("the memory is still long", st.s >= 90 || Fsrs.replay(rv.take(3), utc)!!.s >= 90)
+        assertFalse(Fsrs.isMastered(st, 90, t0 + 5 * hour, utc))
+        assertEquals(0, st.lapses)
+    }
+
+    @Test
+    fun recurringTroubleFromTheLapseLimit() {
+        val st = CardState(s = 3.0, d = 8.0, first = t0, last = t0, reps = 9, lapses = 4)
+        assertTrue(Fsrs.isLeech(st, 4))
+        assertFalse(Fsrs.isLeech(st, 5))
+        assertFalse("0 = off", Fsrs.isLeech(st, 0))
+    }
+
+    @Test
+    fun aRepeatInTheSameSessionIsNeverEasy() {
+        assertEquals(Rating.GOOD, Fsrs.capForRepeat(Rating.EASY))
+        assertEquals(Rating.GOOD, Fsrs.capForRepeat(Rating.GOOD))
+        assertEquals(Rating.AGAIN, Fsrs.capForRepeat(Rating.AGAIN))
+    }
+
+    @Test
+    fun theStatisticsCountRecurringTrouble() {
+        // Position 1: right, then missed on three later days and recalled once: three lapses.
+        val a = listOf(Review(t0, "RIGHT"), Review(t0 + 3 * day, "WRONG"), Review(t0 + 6 * day, "WRONG"), Review(t0 + 9 * day, "WRONG"))
+        val b = listOf(Review(t0, "RIGHT"), Review(t0 + 3 * day, "RIGHT"))
+        val q = SrsStats.report(mapOf(1L to a, 2L to b), setOf(1L, 2L), 0.88, t0 + 10 * day, utc, leechLapses = 3)
+        assertEquals(1, q.leeches)
+        assertEquals(0, SrsStats.report(mapOf(1L to a, 2L to b), setOf(1L, 2L), 0.88, t0 + 10 * day, utc, leechLapses = 0).leeches)
+        // A Learned position (not active) is not counted.
+        assertEquals(0, SrsStats.report(mapOf(1L to a), emptySet(), 0.88, t0 + 10 * day, utc, leechLapses = 3).leeches)
+    }
 }

@@ -176,6 +176,9 @@ data class QuizAnswerEntity(
     val autoRating: String? = null,
 )
 
+/** What spaced repetition needs of a quiz answer, without the answer itself (a JSON blob): a lighter read of a long history. */
+data class SrsAnswer(val id: Long, val at: Long, val positionId: Long, val verdict: String, val rating: String?, val autoRating: String?)
+
 /** A position and a folder it is in, for the quiz statistics. */
 data class FolderLink(val positionId: Long, val name: String, val categoryId: Long = 0)
 
@@ -383,7 +386,13 @@ interface PositionDao {
     @Query("SELECT * FROM quiz_answers ORDER BY at")
     suspend fun quizAnswers(): List<QuizAnswerEntity>
 
-    @Query("SELECT * FROM quiz_answers WHERE positionId = :id ORDER BY at")
+    @Query("SELECT id, at, positionId, verdict, rating, autoRating FROM quiz_answers WHERE positionId > 0 ORDER BY at, id")
+    suspend fun srsAnswers(): List<SrsAnswer>
+
+    @Query("SELECT id FROM positions WHERE learnedAt IS NULL")
+    suspend fun activePositionIds(): List<Long>
+
+    @Query("SELECT * FROM quiz_answers WHERE positionId = :id ORDER BY at, id")
     suspend fun quizAnswersOf(id: Long): List<QuizAnswerEntity>
 
     @Query("SELECT pc.positionId AS positionId, c.name AS name, pc.categoryId AS categoryId FROM position_categories pc JOIN categories c ON c.id = pc.categoryId")

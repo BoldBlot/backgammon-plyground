@@ -73,7 +73,13 @@ object Fsrs {
     data class Review(val at: Long, val verdict: String, val override: Rating? = null, val auto: Rating? = null)
 
     /** What the scheduler keeps of a position: stability (days to fall to 90 % recall), difficulty (1 to 10) and the dates. */
-    data class CardState(val s: Double, val d: Double, val first: Long, val last: Long, val reps: Int, val lapses: Int)
+    data class CardState(
+        val s: Double, val d: Double, val first: Long, val last: Long, val reps: Int,
+        /** Times forgotten after it was known: an Again given a calendar day or more after the answer before (a repeat in the same session is not one). */
+        val lapses: Int,
+        /** When it was last answered Again after the first answer (a repeat in the same session included); null = never. Mastered needs it long ago. */
+        val lastLapse: Long? = null,
+    )
 
     /** The grade of an answer: the player's override, else the grade it got when given. An answer from before 0.11.0 has none: the default rules without a time. */
     fun rate(r: Review): Rating = r.override ?: r.auto ?: autoGrade(r.verdict, null)
@@ -128,9 +134,11 @@ object Fsrs {
         }
         val days = daysBetween(state.last, r.at, zone)
         val s = if (days < 1) shortTermS(state.s, rating) else nextS(state.d, state.s, retrievability(state.s, days), rating)
+        val lapse = rating == Rating.AGAIN && days >= 1
         return state.copy(
             s = s, d = nextD(state.d, rating), last = r.at, reps = state.reps + 1,
-            lapses = state.lapses + if (rating == Rating.AGAIN) 1 else 0,
+            // Any Again is remembered for mastery (even one given the same day, in a repeat), but only one a day or more later counts as a lapse.
+            lapses = state.lapses + if (lapse) 1 else 0, lastLapse = if (rating == Rating.AGAIN) r.at else state.lastLapse,
         )
     }
 
@@ -148,6 +156,19 @@ object Fsrs {
 
     fun isDue(st: CardState, retention: Double, now: Long, zone: ZoneId): Boolean =
         !dueDay(st, retention, zone).isAfter(dayOf(now, zone))
+
+    /** No lapse for this many days, besides the stability, for a position to count as mastered. */
+    const val MASTERED_QUIET_DAYS = 180
+
+    /** Mastered: its memory lasts [masteredDays] days or more (stability), and it has not been forgotten for [MASTERED_QUIET_DAYS] days. */
+    fun isMastered(st: CardState, masteredDays: Int, now: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean =
+        masteredDays > 0 && st.s >= masteredDays && (st.lastLapse == null || daysBetween(st.lastLapse, now, zone) >= MASTERED_QUIET_DAYS)
+
+    /** Recurring trouble: forgotten [lapseLimit] times or more ([lapseLimit] 0 = the badge is off). */
+    fun isLeech(st: CardState, lapseLimit: Int): Boolean = lapseLimit > 0 && st.lapses >= lapseLimit
+
+    /** An answer to a position already answered in this quiz session was recalled seconds after seeing the answer: never Easy. */
+    fun capForRepeat(r: Rating): Rating = if (r == Rating.EASY) Rating.GOOD else r
 
     /** The chance of recall now (whole calendar days since the last review). */
     fun retrievabilityNow(st: CardState, now: Long, zone: ZoneId): Double = retrievability(st.s, daysBetween(st.last, now, zone))
