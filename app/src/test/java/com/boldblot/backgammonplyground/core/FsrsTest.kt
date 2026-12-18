@@ -82,8 +82,8 @@ class FsrsTest {
         assertEquals(Rating.GOOD, g("RIGHT")) // no time
         assertEquals(Rating.EASY, g("RIGHT", 9_999))
         assertEquals(Rating.GOOD, g("RIGHT", 10_000))
-        assertEquals(Rating.GOOD, g("RIGHT", 60_000))
-        assertEquals(Rating.HARD, g("RIGHT", 60_001))
+        assertEquals(Rating.GOOD, g("RIGHT", 30_000))
+        assertEquals(Rating.HARD, g("RIGHT", 30_001))
         // Other rules.
         val quick = Fsrs.GradeRules(easyUnderMs = 5_000, hardOverMs = 20_000)
         assertEquals(Rating.GOOD, g("RIGHT", 9_000, quick))

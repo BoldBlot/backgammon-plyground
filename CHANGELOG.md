@@ -6,6 +6,16 @@
 - An answer judged again by "Analyze again" keeps the grade it had. A desktop that is not updated ignores the
   grades you change and the answer times.
 
+## 0.11.4 — 2026-12-18 (build 149, internal test)
+
+- **Settings → FSRS Quiz: one Easy | Good | Hard bar.** The two + and − steppers for the Easy and Hard times are now
+  two thumbs on one bar, with the three bands (Easy, Good, Hard) drawn under it and the values written above it. A right
+  answer before the first thumb is Easy, after the second Hard, in between Good. Hard could not be set below 31 s before;
+  now the thumbs can be a second apart anywhere on the bar. A "Bar goes up to" setting (30 to 600 s, 60 s at first) sets
+  how long the bar is; lowering it pulls the thumbs in with it.
+- **The Hard border starts at 30 s** (it was 60 s) on a fresh install and after "Reset to the defaults"; a value you
+  saved is kept.
+
 ## 0.11.3 — 2026-12-18 (build 148, internal test)
 
 - **The Quick quiz button turns red** while spaced repetition (FSRS) is on, a daily cap of new positions is set

@@ -50,7 +50,7 @@ object Fsrs {
      * A neutral answer is [neutral].
      */
     data class GradeRules(
-        val useTime: Boolean = true, val easyUnderMs: Long = 10_000, val hardOverMs: Long = 60_000, val neutral: Rating = Rating.HARD,
+        val useTime: Boolean = true, val easyUnderMs: Long = 10_000, val hardOverMs: Long = 30_000, val neutral: Rating = Rating.HARD,
     )
 
     /** The automatic grade of an answer with [verdict] (a [com.boldblot.backgammonplyground.data.QuizVerdict] name) that took [thinkMs]. */
