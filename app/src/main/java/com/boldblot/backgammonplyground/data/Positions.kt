@@ -396,19 +396,38 @@ class PositionsRepository(private val db: AppDatabase) {
         return updated
     }
 
-    /** Keeps a quiz answer for the quiz statistics. */
+    /** Keeps a quiz answer for the quiz statistics; returns its row, which an override of the grade names. */
     suspend fun recordAnswer(
         id: Long, verdict: QuizVerdict, error: Float, cube: Boolean, match: Boolean, at: Long = System.currentTimeMillis(),
-        answer: com.boldblot.backgammonplyground.core.MyAnswer? = null,
-    ) {
-        dao.insertAnswer(QuizAnswerEntity(at = at, positionId = id, verdict = verdict.name, error = error, cube = cube, match = match, answer = answer?.let { AppJson.encodeToString(it) }))
-    }
+        answer: com.boldblot.backgammonplyground.core.MyAnswer? = null, thinkMs: Long? = null,
+        autoRating: com.boldblot.backgammonplyground.core.Fsrs.Rating? = null,
+    ): Long =
+        dao.insertAnswer(QuizAnswerEntity(at = at, positionId = id, verdict = verdict.name, error = error, cube = cube, match = match, answer = answer?.let { AppJson.encodeToString(it) }, thinkMs = thinkMs, autoRating = autoRating?.name))
+
+    /** The player's grade for answer [answerId] (null = back to the automatic one). */
+    suspend fun setRating(answerId: Long, rating: com.boldblot.backgammonplyground.core.Fsrs.Rating?) = dao.setAnswerRating(answerId, rating?.name)
 
     /** The quiz answers kept for position [id], oldest first, each with the answer when it was recorded (0.9.27 on). */
     suspend fun answersOf(id: Long): List<Pair<QuizAnswerEntity, com.boldblot.backgammonplyground.core.MyAnswer?>> =
         dao.quizAnswersOf(id).map { e -> e to e.answer?.let { runCatching { AppJson.decodeFromString<com.boldblot.backgammonplyground.core.MyAnswer>(it) }.getOrNull() } }
 
     suspend fun quizAnswers(): List<QuizAnswerEntity> = dao.quizAnswers()
+
+    /**
+     * The spaced repetition state of every position with quiz answers, replayed from the answers (0.11.0): nothing is
+     * stored but the answers, so the phone and the desktop agree, and a position put back from Learned goes on where it was.
+     */
+    suspend fun srsStates(): Map<Long, com.boldblot.backgammonplyground.core.Fsrs.CardState> =
+        dao.quizAnswers().filter { it.positionId > 0 }.groupBy { it.positionId }
+            .mapNotNull { (id, l) -> com.boldblot.backgammonplyground.core.Fsrs.replay(l.map { it.srsReview() })?.let { id to it } }.toMap()
+
+    /** The state of position [id] after its answers, and the grade of the last one. */
+    suspend fun srsOf(id: Long): Pair<com.boldblot.backgammonplyground.core.Fsrs.CardState, com.boldblot.backgammonplyground.core.Fsrs.Rating>? {
+        val reviews = dao.quizAnswersOf(id).map { it.srsReview() }
+        val state = com.boldblot.backgammonplyground.core.Fsrs.replay(reviews) ?: return null
+        return state to com.boldblot.backgammonplyground.core.Fsrs.rate(reviews.last())
+    }
+
 
     suspend fun folderLinks(): List<FolderLink> = dao.folderLinks()
 
@@ -642,3 +661,9 @@ internal fun PositionEntity.withQuizCount(verdict: QuizVerdict, by: Int): Positi
     QuizVerdict.NEUTRAL -> copy(quizNeutral = (quizNeutral + by).coerceAtLeast(0))
     QuizVerdict.WRONG -> copy(quizWrong = (quizWrong + by).coerceAtLeast(0))
 }
+
+/** A quiz answer as the spaced repetition scheduler sees it (0.11.0). */
+fun QuizAnswerEntity.srsReview() =
+    com.boldblot.backgammonplyground.core.Fsrs.Review(
+        at, verdict, com.boldblot.backgammonplyground.core.Fsrs.Rating.of(rating), com.boldblot.backgammonplyground.core.Fsrs.Rating.of(autoRating),
+    )

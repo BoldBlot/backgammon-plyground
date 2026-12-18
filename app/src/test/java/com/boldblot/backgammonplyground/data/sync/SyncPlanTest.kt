@@ -26,6 +26,17 @@ class SyncPlanTest {
     }
 
     @Test
+    fun aNewerGradeOfAnAnswerIsFetched() {
+        // The player changed the grade of a quiz answer (0.11.0) on the other device after it had been sent.
+        val p = plan(
+            mine = listOf(row(Kind.ANSWER, "q")),
+            theirs = listOf(row(Kind.ANSWER, "q", Field.BODY to 50_000)),
+        )
+        assertEquals(listOf(Ref(Kind.ANSWER, "q")), p.fetch)
+        assertTrue(plan(listOf(row(Kind.ANSWER, "q", Field.BODY to 90_000)), listOf(row(Kind.ANSWER, "q", Field.BODY to 50_000))).fetch.isEmpty())
+    }
+
+    @Test
     fun aClockThatRunsAheadIsAllowedFor() {
         // Their 50 000 is our 20 000: older than ours.
         val p = plan(listOf(row(Kind.POSITION, "a", Field.NOTE to 30_000)), listOf(row(Kind.POSITION, "a", Field.NOTE to 50_000)), offset = 30_000)

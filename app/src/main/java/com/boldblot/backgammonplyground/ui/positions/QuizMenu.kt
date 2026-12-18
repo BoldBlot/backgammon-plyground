@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import java.time.ZoneId
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -45,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.boldblot.backgammonplyground.PlyGroundApp
+import com.boldblot.backgammonplyground.core.Fsrs
 import com.boldblot.backgammonplyground.core.Labels
 import com.boldblot.backgammonplyground.core.QuizFilter
 import com.boldblot.backgammonplyground.data.CategoryCount
@@ -112,11 +114,13 @@ private const val TIME_MAX = 600
 
 /** The order of a quiz's questions; [code] is stored in the quiz route and the saved quick quiz. */
 enum class QuizOrder(val label: String, val code: String) {
-    RANDOM("Random", "random"), NEWEST("Newest first", "new"), WORST("Worst blunders", "worst");
+    RANDOM("Random", "random"), NEWEST("Newest first", "new"), WORST("Worst blunders", "worst"),
+    /** Spaced repetition (0.11.0): the positions that are due, then new ones; see [dueQueue]. */
+    DUE("Due", "due");
 
-    /** [ps] in this order. Worst blunders: the biggest error in the game first; positions without one last, in random order. */
+    /** [ps] in this order. Worst blunders: the biggest error in the game first; positions without one last, in random order. Due is made by [dueQueue]; here it is random. */
     fun sort(ps: List<SavedPosition>): List<SavedPosition> = when (this) {
-        RANDOM -> ps.shuffled()
+        RANDOM, DUE -> ps.shuffled()
         NEWEST -> ps.sortedByDescending { it.entity.savedAt }
         WORST -> {
             val err = ps.associate { sp -> sp.id to sp.played?.let { answerError(sp.position, sp.analysis, it) }?.takeIf { it > 0f } }
@@ -124,6 +128,21 @@ enum class QuizOrder(val label: String, val code: String) {
             known.sortedByDescending { err[it.id] } + unknown.shuffled()
         }
     }
+}
+
+/**
+ * The Due order: the positions of [positions] that are due, the ones about to be forgotten first, then new ones (never
+ * answered), the worst blunders first, up to what is left of today's cap ([Settings.srsNewPerDay]).
+ */
+suspend fun dueQueue(app: PlyGroundApp, positions: List<SavedPosition>, s: Settings, now: Long = System.currentTimeMillis()): Fsrs.Queue {
+    val states = app.positions.srsStates()
+    return Fsrs.queue(QuizOrder.WORST.sort(positions).map { it.id }, states, s.srsRetention, s.srsNewPerDay, now, ZoneId.systemDefault())
+}
+
+/** "3 due · 5 new today · 12 new waiting", for the quiz menu. */
+fun dueText(q: Fsrs.Queue): String = buildString {
+    append("${q.due.size} due · ${q.fresh.size} new")
+    if (q.newAvailable > q.fresh.size) append(" today · ${q.newAvailable - q.fresh.size} more new tomorrow")
 }
 
 /** The positions of [folders] (empty = all of them). */
@@ -162,8 +181,14 @@ fun QuizMenuScreen(
     }
     val s = settings
     LaunchedEffect(folders) { pool = quizPositions(app, folders.toList()) }
-    LaunchedEffect(pool, filter, s) {
+    // The Due order: what is due and new for the ticked folders and labels.
+    var due by remember { mutableStateOf<Fsrs.Queue?>(null) }
+    LaunchedEffect(pool, filter, s, order) {
+        due = null
+        // A saved quick quiz can carry the Due order after spaced repetition was turned off: it falls back to random.
+        if (s != null && !s.srsEnabled && order == QuizOrder.DUE) order = QuizOrder.RANDOM
         if (s != null) matching = QuizSpec(folders.toList(), filter).pick(pool, s).size
+        due = if (s != null && s.srsEnabled && order == QuizOrder.DUE) dueQueue(app, QuizSpec(folders.toList(), filter).pick(pool, s), s) else null
     }
     Scaffold(
         topBar = {
@@ -178,7 +203,7 @@ fun QuizMenuScreen(
                                 onStart(QuizSpec(folders.toList(), filter, limit, order, friend, if (timed) it.quizTimeSeconds else 0, !timed || it.quizTimedRecord))
                             }
                         },
-                        enabled = s != null && (matching ?: 0) > 0, modifier = Modifier.padding(end = 8.dp),
+                        enabled = s != null && (matching ?: 0) > 0 && (order != QuizOrder.DUE || !s.srsEnabled || (due?.ids?.size ?: 0) > 0), modifier = Modifier.padding(end = 8.dp),
                     ) { Text("Start") }
                 },
             )
@@ -221,9 +246,15 @@ fun QuizMenuScreen(
             }
             Text("Order", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                QuizOrder.entries.forEach { o ->
+                QuizOrder.entries.filter { it != QuizOrder.DUE || s.srsEnabled }.forEach { o ->
                     FilterChip(selected = order == o, onClick = { order = o }, label = { Text(o.label) })
                 }
+            }
+            if (order == QuizOrder.DUE && s.srsEnabled) {
+                Text(
+                    due?.let { q -> if (q.ids.isEmpty()) "Nothing is due" + (if (q.newAvailable > 0) " and today's new positions are done" else "") + "." else dueText(q) } ?: "…",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             Row(Modifier.fillMaxWidth().clickable { friend = !friend }.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

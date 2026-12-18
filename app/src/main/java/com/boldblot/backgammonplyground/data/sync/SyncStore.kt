@@ -299,7 +299,16 @@ class SyncStore(private val dao: SyncDao) {
             }
             Kind.ANSWER -> {
                 val t = row.answer ?: return
-                if (id != null) return
+                if (id != null) {
+                    // The row is here; only the player's grade can differ (0.11.0).
+                    val a = dao.answer(id)
+                    if (a != null && newer(Field.BODY)) {
+                        if (a.rating != t.rating) { dao.setAnswerRating(id, t.rating); updated(Field.BODY) }
+                        // Same grade on both sides (changed and changed back, say): take the time too, or it is fetched at every sync.
+                        else row.times[Field.BODY]?.let { dao.putTime(SyncTimeEntity(kind, row.uid, Field.BODY, it)) }
+                    }
+                    return
+                }
                 val positionId = when {
                     row.parent.isEmpty() -> t.positionId
                     row.parentIsSetPosition -> -(dao.localId(Kind.SET_POSITION, row.parent) ?: return)

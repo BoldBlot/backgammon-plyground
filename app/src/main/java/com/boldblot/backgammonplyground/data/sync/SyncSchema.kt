@@ -96,7 +96,8 @@ object SyncSql {
         ),
         Table("position_sets", Kind.SET, mapOf(Field.BODY to listOf("name", "bottomName", "topName", "matchLength"))),
         Table("set_positions", Kind.SET_POSITION, mapOf(Field.BODY to listOf("analysis", "lastRight", "lastNeutral", "lastAnswer", "played"))),
-        Table("quiz_answers", Kind.ANSWER),
+        // The player's grade of an answer (0.11.0) can change after the row was sent.
+        Table("quiz_answers", Kind.ANSWER, mapOf(Field.BODY to listOf("rating"))),
     )
 
     private fun uidOf(kind: String, id: String) = "(SELECT uid FROM sync_rows WHERE kind = '$kind' AND localId = $id)"

@@ -1,6 +1,8 @@
 package com.boldblot.backgammonplyground.ui.positions
 
 import com.boldblot.backgammonplyground.engine.Waiting
+import com.boldblot.backgammonplyground.core.Fsrs
+import kotlinx.coroutines.sync.withLock
 import com.boldblot.backgammonplyground.core.StudyPosition
 import com.boldblot.backgammonplyground.data.QuizTheirCube
 import com.boldblot.backgammonplyground.data.QuizMyCube
@@ -90,6 +92,8 @@ data class QuizResult(
     val savedNote: SavedAnswerNote? = null,
     /** A timed quiz ran out: missed, with no answer to value ([error] is 0 and left out of the averages). */
     val timedOut: Boolean = false,
+    /** When this position comes back (spaced repetition); null = not a recorded My positions answer, or the feature is off. */
+    val srs: SrsLine? = null,
 ) {
     val verdict: QuizVerdict get() = if (right) QuizVerdict.RIGHT else if (neutral) QuizVerdict.NEUTRAL else QuizVerdict.WRONG
 }
@@ -166,6 +170,9 @@ data class QuizState(
 
     val current: SavedPosition? get() = queue.firstOrNull()
 }
+
+/** "Next review in 6 days (Good)": [answerId] is the quiz answer whose grade the player can change; [overridden] = they did. */
+data class SrsLine(val answerId: Long, val days: Int, val rating: Fsrs.Rating, val overridden: Boolean = false)
 
 /**
  * The My positions quiz: the positions [spec] picks (folders, labels, how many, order), answered on the board.
@@ -261,6 +268,24 @@ class QuizViewModel(
 
     private fun begin(fresh: Boolean) {
         val left = all.filter { it.id !in gone && !(fresh && it.id in seen) }
+        val s = _state.value.settings
+        // Due (spaced repetition) is worked out from the answers so far, so it waits for the database.
+        if (!detached && spec.order == QuizOrder.DUE && s.srsEnabled) {
+            _state.update { it.copy(loading = true) }
+            dueJob?.cancel()
+            dueJob = viewModelScope.launch {
+                val q = gradeLock.withLock { dueQueue(app, left, s) }
+                AppLog.i(
+                    "Quiz: Due round, ${q.due.size} due, ${q.fresh.size} new (${if (q.capLeft < 0) "no limit" else "${q.capLeft} left of ${s.srsNewPerDay} today"}, " +
+                        "${q.newAvailable} never answered), aiming at ${s.srsRetentionPct}% remembered",
+                )
+                val byId = left.associateBy { it.id }
+                val ordered = q.ids.mapNotNull { byId[it] }
+                round = if (spec.limit > 0) ordered.take(spec.limit) else ordered
+                ask(round)
+            }
+            return
+        }
         // A game quiz's cards come picked and in order.
         val ordered = if (detached) left else spec.order.sort(left)
         round = if (spec.limit > 0 && !detached) ordered.take(spec.limit) else ordered
@@ -449,8 +474,15 @@ class QuizViewModel(
     }
 
     /** Sets up the board for the current position. */
+    /** Milliseconds the card has been in front of the player with the app in front ([think]): the answer's time, for spaced repetition. */
+    private var activeMs = 0L
+
+    /** Time passing while the card waits for an answer (an untimed quiz; a timed one counts by its clock). Not with the app in the background. */
+    fun think(ms: Long) { activeMs += ms }
+
     private fun show() {
         val p = _state.value.current?.position ?: return
+        activeMs = 0L
         val d = p.dice
         options = d?.let { MoveOptions(p.board, Player.HUMAN, it.d1, it.d2) }
         val opts = options
@@ -617,6 +649,8 @@ class QuizViewModel(
         val s = _state.value.settings
         val limit = _state.value.timeLimitMs
         val timedOut = limit > 0 && _state.value.timeLeftMs <= 0
+        // The time to answer, for spaced repetition: a timed quiz's clock stops in the background, the rest is the time since it was shown.
+        val thinkMs = if (limit > 0) (limit - _state.value.timeLeftMs).coerceIn(0L, limit) else activeMs
         // Out of time (an answer tried after Stop, say): it is no answer.
         if (timedOut && (move != null || cube != null)) return answer(move = null, cube = null)
         if (limit > 0 && !timedOut) AppLog.i("Quiz: position ${sp.id} answered in ${"%.1f".format(java.util.Locale.US, (limit - _state.value.timeLeftMs) / 1000.0)} s of ${limit / 1000}")
@@ -654,7 +688,8 @@ class QuizViewModel(
                     )
                 }
                 counted?.let { latest[sp.id] = it }
-                if (counted != null) app.positions.recordAnswer(sp.id, result.verdict, result.error / factor, cube = p.dice == null, match = p.setup.matchLength > 0, answer = given)
+                var answerId: Long? = null
+                if (counted != null) answerId = app.positions.recordAnswer(sp.id, result.verdict, result.error / factor, cube = p.dice == null, match = p.setup.matchLength > 0, answer = given, thinkMs = thinkMs, autoRating = Fsrs.autoGrade(result.verdict.name, thinkMs, s.srsRules))
                 // A game quiz's answers count in the statistics like any quiz's (its positions are not in My positions, so
                 // they carry no counts, folders or labels), unless it is a quiz for a friend.
                 else if (game != null && !game.friend) app.positions.recordAnswer(sp.id, result.verdict, result.error / factor, cube = p.dice == null, match = p.setup.matchLength > 0, answer = given)
@@ -674,9 +709,11 @@ class QuizViewModel(
                     gone += sp.id
                 }
                 val played = sp.played?.let { answerWithError(p, a, it, s.errorUnit) }
+                // When it comes back: from all its answers, this one included. A position that went to Learned is not scheduled.
+                val srs = if (answerId != null && s.srsEnabled && !deleted) srsLine(sp.id, answerId, s, thinkMs) else null
                 _state.update {
                     it.copy(
-                        busy = false, result = result.copy(played = played, counts = counted?.let(::quizCountText), deleted = deleted, favourite = favourite), answered = it.answered + 1, right = it.right + if (result.right) 1 else 0, neutral = it.neutral + if (result.neutral) 1 else 0,
+                        busy = false, result = result.copy(played = played, counts = counted?.let(::quizCountText), deleted = deleted, favourite = favourite, srs = srs), answered = it.answered + 1, right = it.right + if (result.right) 1 else 0, neutral = it.neutral + if (result.neutral) 1 else 0,
                         totalError = it.totalError + result.error / factor,
                         timedOut = it.timedOut + if (result.timedOut) 1 else 0,
                         deleted = it.deleted + if (deleted) 1 else 0, learned = it.learned + if (deleted) 1 else 0,
@@ -695,6 +732,38 @@ class QuizViewModel(
             }
         }
     }
+
+    /** The line "Next review in N days (Good)" for position [id], whose latest answer is [answerId]. */
+    private suspend fun srsLine(id: Long, answerId: Long, s: Settings, thinkMs: Long? = null, overridden: Boolean = false): SrsLine? {
+        val (st, rating) = app.positions.srsOf(id) ?: return null
+        val days = Fsrs.intervalDays(st.s, s.srsRetention)
+        AppLog.i(
+            "Quiz: spaced repetition, position $id ${rating.label}${if (overridden) " (by you)" else ""}" +
+                (thinkMs?.let { ", answered in ${"%.1f".format(java.util.Locale.US, it / 1000.0)} s" } ?: "") +
+                ", stability ${"%.2f".format(java.util.Locale.US, st.s)}, difficulty ${"%.2f".format(java.util.Locale.US, st.d)}, next review in $days days",
+        )
+        return SrsLine(answerId, days, rating, overridden)
+    }
+
+    /** The player's grade for the answer just given ("I guessed", "Felt hard", "Easy"); null goes back to the automatic one. */
+    fun grade(rating: Fsrs.Rating?) {
+        val st = _state.value
+        val sp = st.current ?: return
+        val line = st.result?.srs ?: return
+        viewModelScope.launch {
+            // One at a time, in the order tapped; the next round's Due order waits for it too.
+            gradeLock.withLock {
+                app.positions.setRating(line.answerId, rating)
+                AppLog.i("Quiz: spaced repetition, position ${sp.id} graded ${rating?.label ?: "automatic"} by you")
+                val now = srsLine(sp.id, line.answerId, st.settings, overridden = rating != null)
+                // The card may have moved on meanwhile: then only the database changes.
+                _state.update { s -> if (s.result?.srs?.answerId == line.answerId) s.copy(result = s.result?.copy(srs = now)) else s }
+            }
+        }
+    }
+
+    private val gradeLock = kotlinx.coroutines.sync.Mutex()
+    private var dueJob: kotlinx.coroutines.Job? = null
 
     /** The answer or "Analyze again" running now (Stop cancels it). */
     private var work: kotlinx.coroutines.Job? = null
@@ -872,7 +941,7 @@ class QuizViewModel(
             trend = old.trend,
             played = sp.played?.let { answerWithError(p, a, it, s.errorUnit) },
             counts = counted?.let(::quizCountText) ?: old.counts, deleted = old.deleted, removed = old.removed,
-            favourite = old.favourite, learnedByHand = old.learnedByHand, savedNote = note,
+            favourite = old.favourite, learnedByHand = old.learnedByHand, savedNote = note, srs = old.srs,
         )
         if (token != cardToken) {
             // The quiz moved on while this ran: the position keeps its new analysis and the round its new score, and the
@@ -890,7 +959,7 @@ class QuizViewModel(
         }
         _state.update {
             it.copy(
-                reanalyzing = false, result = result, candidate = null,
+                reanalyzing = false, result = result.copy(srs = it.result?.srs ?: result.srs), candidate = null,
                 queue = it.queue.mapIndexed { i, q -> if (i == 0) sp.copy(analysis = a, entity = counted?.entity ?: q.entity) else q },
                 right = it.right + (if (fresh.right) 1 else 0) - (if (old.right) 1 else 0),
                 neutral = it.neutral + (if (fresh.neutral) 1 else 0) - (if (old.neutral) 1 else 0),

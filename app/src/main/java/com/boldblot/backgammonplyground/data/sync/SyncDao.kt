@@ -209,6 +209,12 @@ interface SyncDao {
     @Update
     suspend fun update(p: SetPositionEntity)
 
+    @Query("SELECT * FROM quiz_answers WHERE id = :id")
+    suspend fun answer(id: Long): QuizAnswerEntity?
+
+    @Query("UPDATE quiz_answers SET rating = :rating WHERE id = :id")
+    suspend fun setAnswerRating(id: Long, rating: String?)
+
     @Query("UPDATE quiz_answers SET positionId = :to WHERE positionId = :from")
     suspend fun moveAnswers(from: Long, to: Long)
 

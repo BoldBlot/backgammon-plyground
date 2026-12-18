@@ -168,6 +168,12 @@ data class QuizAnswerEntity(
     val match: Boolean,
     /** The answer given ([com.boldblot.backgammonplyground.core.MyAnswer] as JSON); null before 0.9.27. */
     val answer: String? = null,
+    /** Schema 15: milliseconds from the position being ready to the answer; null = not measured (before 0.11.0). */
+    val thinkMs: Long? = null,
+    /** Schema 15: the player's grade for spaced repetition, a [com.boldblot.backgammonplyground.core.Fsrs.Rating] name; null = worked out from the verdict and the time. */
+    val rating: String? = null,
+    /** Schema 15: the grade the rules in Settings → FSRS Quiz gave the answer when it was given, kept so that changing them leaves it alone; null = from before 0.11.0. */
+    val autoRating: String? = null,
 )
 
 /** A position and a folder it is in, for the quiz statistics. */
@@ -369,7 +375,10 @@ interface PositionDao {
     suspend fun position(id: Long): PositionEntity?
 
     @Insert
-    suspend fun insertAnswer(a: QuizAnswerEntity)
+    suspend fun insertAnswer(a: QuizAnswerEntity): Long
+
+    @Query("UPDATE quiz_answers SET rating = :rating WHERE id = :id")
+    suspend fun setAnswerRating(id: Long, rating: String?)
 
     @Query("SELECT * FROM quiz_answers ORDER BY at")
     suspend fun quizAnswers(): List<QuizAnswerEntity>
@@ -573,7 +582,7 @@ interface SetDao {
         PositionSetEntity::class, SetPositionEntity::class,
         SyncRowEntity::class, SyncTimeEntity::class, SyncControlEntity::class,
     ],
-    version = 14,
+    version = 15,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4),
@@ -581,6 +590,8 @@ interface SetDao {
         AutoMigration(from = 10, to = 11), AutoMigration(from = 11, to = 12), AutoMigration(from = 12, to = 13),
         // Sync between devices: new tables only.
         AutoMigration(from = 13, to = 14),
+        // 0.11.0: spaced repetition adds the time of an answer and the player's grade to the quiz answers.
+        AutoMigration(from = 14, to = 15),
     ],
 )
 abstract class AppDatabase : RoomDatabase() {

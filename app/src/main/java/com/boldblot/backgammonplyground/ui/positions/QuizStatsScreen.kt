@@ -34,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.boldblot.backgammonplyground.PlyGroundApp
+import com.boldblot.backgammonplyground.core.SrsStats
+import com.boldblot.backgammonplyground.data.srsReview
 import com.boldblot.backgammonplyground.core.QuizAnswer
 import com.boldblot.backgammonplyground.core.QuizStats
 import com.boldblot.backgammonplyground.core.QuizStatsReport
@@ -77,6 +79,14 @@ fun QuizStatsBody(app: PlyGroundApp, onOpenFolder: (Long) -> Unit, onOpenLabel: 
     var every by remember { mutableStateOf<List<QuizAnswer>>(emptyList()) }
     val settings by app.settings.settings.collectAsState(initial = null)
     val scope = rememberCoroutineScope()
+    // Spaced repetition: worked out from all the answers, whatever the period above.
+    var srs by remember { mutableStateOf<SrsStats.Report?>(null) }
+    LaunchedEffect(settings?.srsRetentionPct, settings?.srsEnabled) {
+        val s = settings?.takeIf { it.srsEnabled } ?: run { srs = null; return@LaunchedEffect }
+        val byPosition = app.positions.quizAnswers().filter { it.positionId > 0 }.groupBy { it.positionId }.mapValues { (_, l) -> l.map { it.srsReview() } }
+        val active = app.positions.positions(null).map { it.id }.toSet()
+        srs = SrsStats.report(byPosition, active, s.srsRetention, System.currentTimeMillis(), java.time.ZoneId.systemDefault())
+    }
     LaunchedEffect(period) {
         val all = app.positions.quizAnswers().map {
             val timedOut = it.answer?.let { a -> runCatching { AppJson.decodeFromString<MyAnswer>(a).timedOut }.getOrNull() } == true
@@ -170,6 +180,25 @@ fun QuizStatsBody(app: PlyGroundApp, onOpenFolder: (Long) -> Unit, onOpenLabel: 
                     series = listOf("Answers" to shown.map { it.second.toDouble() }),
                     valueFormat = { fmt(it, 0) },
                     verticalLabels = true,
+                )
+            }
+            srs?.takeIf { it.scheduled > 0 || it.reviews > 0 }?.let { q ->
+                Text("Spaced repetition", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 10.dp))
+                Row2("Due now", "${q.dueNow} of ${q.scheduled} positions")
+                Row2("New positions answered today", settings?.srsNewPerDay?.takeIf { it > 0 }?.let { "${q.newToday} of $it" } ?: "${q.newToday}")
+                Row2(
+                    "Remembered, last ${SrsStats.WINDOW_DAYS} days",
+                    q.retention?.let { "${pct(it)} of ${q.reviews} (aim ${pct(q.target)})" } ?: "no review yet",
+                )
+                Text(
+                    "Remembered counts the answers a day or more after the one before that were not graded Again. Due in the next days:",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val dayFormat = java.time.format.DateTimeFormatter.ofPattern("EEE", Locale.getDefault())
+                GroupedBarChart(
+                    groups = q.forecast.mapIndexed { i, (d, _) -> if (i == 0) "Today" else d.format(dayFormat) },
+                    series = listOf("Due" to q.forecast.map { it.second.toDouble() }),
+                    valueFormat = { if (it % 1.0 == 0.0) fmt(it, 0) else fmt(it, 1) },
                 )
             }
             if (r.folders.isNotEmpty()) {

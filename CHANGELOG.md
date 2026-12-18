@@ -3,6 +3,31 @@
 ## Known issues
 
 - A .mat file cannot record an automatic double: a game that had one exports with the cube starting at 1.
+- Spaced repetition covers My positions only: set quizzes and game quizzes have no Due order. A missed position
+  does not come back in the same session unless "Repeat missed positions until all are right" is on. An answer
+  judged again by "Analyze again" keeps the grade it had. A desktop that is not updated ignores the grades you
+  change and the answer times.
+
+## 0.11.0 — 2026-12-18 (build 145, internal test)
+
+- **Spaced repetition**: a new quiz order, **Due**, asks the positions that are about to slip from your memory,
+  then new ones, using the FSRS scheduler (Free Spaced Repetition Scheduler, open source). The Quiz menu shows how
+  many are due and how many new ones are left for today. There are no decks and no overdue banners: pick 10, 20 or
+  30 questions and the most urgent come first.
+- It works from the quiz answers you already have, so existing libraries get dates at once. A missed answer brings
+  the position back soon, a neutral one counts as hard, a right one after longer and longer, and a quick right one
+  as easy. Learned positions are never asked.
+- The answer shows **Next review in N days (Good)**, and three quiet buttons let you say better: **I guessed**
+  (counts as missed), **Felt hard** and **Easy**. Tap the same one again to go back to the automatic grade.
+- The time you took to answer and its grade are kept with the answer (database schema 15) and sync with the desktop.
+- Settings → **FSRS Quiz** (a page of its own): spaced repetition on or off; how often positions come back (the
+  presets Light 82%, Balanced 88% and Intensive 93%, or any value from 70% to 97%); new positions per day (5, 10,
+  20 or no limit); and how an answer is graded: whether the time you take decides, right in under N seconds is Easy
+  (default 10), right in over N seconds is Hard (default 60), and what a neutral answer counts as (Hard, Good or
+  Again). Each answer keeps the grade it got when you gave it, so changing these later affects only new answers and
+  the schedule is the same on the phone and the desktop. Reset to the defaults is there too.
+- Quiz statistics has a **Spaced repetition** card: positions due now, new ones today, how much you remembered in
+  the last 30 days against your target, and a chart of what is due in the next 7 days.
 
 ## 0.10.22 — 2026-12-17 (build 144, internal test)
 

@@ -96,6 +96,11 @@ enum class ErrorUnit(val label: String) { EQ("Eq (0.026)"), MEQ("mEq (26.0)") }
 enum class QuizCorrect(val label: String) { BEST_ONLY("Best play only"), NOT_ERROR("Not an error"), FIXED("Fixed level"), ADAPTIVE("Adaptive") }
 
 /** Up to where an answer that is not right is neutral (it counts neither as right nor as missed), the strictest first. */
+/** Presets of how much the Due quiz asks: the percentage of positions you should still remember when they come back (0.11.0). */
+enum class ReviewIntensity(val label: String, val percent: Int) {
+    LIGHT("Light", 82), BALANCED("Balanced", 88), INTENSIVE("Intensive", 93)
+}
+
 enum class QuizNeutral(val label: String) { NOT_ERROR("Not an error"), NOT_BLUNDER("Not a blunder"), FIXED("Fixed level"), ADAPTIVE("Adaptive") }
 
 /** The quiz's verdict on an answer: [NEUTRAL] leaves the position's counts and balance alone. */
@@ -217,6 +222,14 @@ data class CustomBoard(
 )
 
 const val CUSTOM_SLOTS = 4
+
+/** Limits of the FSRS Quiz settings (0.11.0): easy and hard times in seconds, and the retention in percent. */
+const val SRS_RETENTION_MIN = 70
+const val SRS_RETENTION_MAX = 97
+const val SRS_EASY_MIN = 2
+const val SRS_EASY_MAX = 30
+const val SRS_HARD_MIN = 31
+const val SRS_HARD_MAX = 600
 
 data class Settings(
     val cpuLevel: CpuLevel = CpuLevel.MISTAKES,
@@ -426,6 +439,17 @@ data class Settings(
     val quizTimeSeconds: Int = 60,
     /** Whether a timed quiz's results are kept (counts, last answers, Learned, statistics), as last chosen. */
     val quizTimedRecord: Boolean = true,
+    /** Spaced repetition: the Due order in the quiz and its dates (0.11.0). */
+    val srsEnabled: Boolean = true,
+    /** The share of positions you should still remember when they come back, 70 to 97 (the presets are [ReviewIntensity]). */
+    val srsRetentionPct: Int = 88,
+    /** How an answer is graded when it is given ([com.boldblot.backgammonplyground.core.Fsrs.GradeRules]); the grade is kept with the answer. */
+    val srsUseTime: Boolean = true,
+    val srsEasyUnderSec: Int = 10,
+    val srsHardOverSec: Int = 60,
+    val srsNeutralGrade: com.boldblot.backgammonplyground.core.Fsrs.Rating = com.boldblot.backgammonplyground.core.Fsrs.Rating.HARD,
+    /** Positions answered for the first time each day by the Due quiz; 0 = no limit. */
+    val srsNewPerDay: Int = 10,
     val boardTheme: BoardTheme = BoardTheme.GRAY,
     val checkerSide: CheckerSide = CheckerSide.FIRST,
     val checkerStyle: CheckerStyle = CheckerStyle.RIMMED,
@@ -549,6 +573,13 @@ data class Settings(
             com.boldblot.backgammonplyground.core.NewErrors.MIN_ERROR, quizAdaptiveRatio, average,
         )
     }
+
+    /** The chance of recalling a position when the Due quiz brings it back, as a fraction. */
+    val srsRetention: Double get() = srsRetentionPct.coerceIn(SRS_RETENTION_MIN, SRS_RETENTION_MAX) / 100.0
+
+    /** The rules that grade an answer when it is given (Settings → FSRS Quiz). */
+    val srsRules: com.boldblot.backgammonplyground.core.Fsrs.GradeRules
+        get() = com.boldblot.backgammonplyground.core.Fsrs.GradeRules(srsUseTime, srsEasyUnderSec * 1000L, srsHardOverSec * 1000L, srsNeutralGrade)
 
     /** Up to what cost (after the 1-point factor) an answer that is not right is neutral. */
     fun quizNeutralLevel(average: Float?): Float = when (quizNeutral) {
@@ -824,6 +855,13 @@ class SettingsStore(private val context: Context) {
         val quickQuizRight = booleanPreferencesKey("quick_quiz_right")
         val quizTimeSeconds = intPreferencesKey("quiz_time_seconds")
         val quizTimedRecord = booleanPreferencesKey("quiz_timed_record")
+        val srsEnabled = booleanPreferencesKey("srs_enabled")
+        val srsRetentionPct = intPreferencesKey("srs_retention_pct")
+        val srsUseTime = booleanPreferencesKey("srs_use_time")
+        val srsEasyUnderSec = intPreferencesKey("srs_easy_under_sec")
+        val srsHardOverSec = intPreferencesKey("srs_hard_over_sec")
+        val srsNeutralGrade = stringPreferencesKey("srs_neutral_grade")
+        val srsNewPerDay = intPreferencesKey("srs_new_per_day")
         val theme = stringPreferencesKey("board_theme")
         val checker = stringPreferencesKey("checker_color")
         val checkerStyle = stringPreferencesKey("checker_style")
@@ -1013,6 +1051,13 @@ class SettingsStore(private val context: Context) {
             quickQuizRight = p[Keys.quickQuizRight] ?: d.quickQuizRight,
             quizTimeSeconds = p[Keys.quizTimeSeconds] ?: d.quizTimeSeconds,
             quizTimedRecord = p[Keys.quizTimedRecord] ?: d.quizTimedRecord,
+            srsEnabled = p[Keys.srsEnabled] ?: d.srsEnabled,
+            srsRetentionPct = (p[Keys.srsRetentionPct] ?: d.srsRetentionPct).coerceIn(SRS_RETENTION_MIN, SRS_RETENTION_MAX),
+            srsUseTime = p[Keys.srsUseTime] ?: d.srsUseTime,
+            srsEasyUnderSec = (p[Keys.srsEasyUnderSec] ?: d.srsEasyUnderSec).coerceIn(SRS_EASY_MIN, SRS_EASY_MAX),
+            srsHardOverSec = (p[Keys.srsHardOverSec] ?: d.srsHardOverSec).coerceIn(SRS_HARD_MIN, SRS_HARD_MAX),
+            srsNeutralGrade = p.enum(Keys.srsNeutralGrade, d.srsNeutralGrade),
+            srsNewPerDay = p[Keys.srsNewPerDay] ?: d.srsNewPerDay,
             boardTheme = p.enum(Keys.theme, d.boardTheme),
             // build 31 and earlier stored the grey board's colour, YELLOW (first) or RED (second)
             checkerSide = if (p[Keys.checker] in setOf("RED", "SECOND")) CheckerSide.SECOND else CheckerSide.FIRST,
@@ -1207,6 +1252,13 @@ class SettingsStore(private val context: Context) {
             p[Keys.quickQuizRight] = s.quickQuizRight
             p[Keys.quizTimeSeconds] = s.quizTimeSeconds
             p[Keys.quizTimedRecord] = s.quizTimedRecord
+            p[Keys.srsEnabled] = s.srsEnabled
+            p[Keys.srsRetentionPct] = s.srsRetentionPct
+            p[Keys.srsUseTime] = s.srsUseTime
+            p[Keys.srsEasyUnderSec] = s.srsEasyUnderSec
+            p[Keys.srsHardOverSec] = s.srsHardOverSec
+            p[Keys.srsNeutralGrade] = s.srsNeutralGrade.name
+            p[Keys.srsNewPerDay] = s.srsNewPerDay
             p[Keys.theme] = s.boardTheme.name
             p[Keys.checker] = s.checkerSide.name
             p[Keys.checkerStyle] = s.checkerStyle.name

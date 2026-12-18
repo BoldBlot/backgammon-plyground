@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.NavigateBefore
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import com.boldblot.backgammonplyground.core.Fsrs
 import com.boldblot.backgammonplyground.core.XgRules
 import com.boldblot.backgammonplyground.core.UNKNOWN_ENGINE
 import com.boldblot.backgammonplyground.ui.position.PositionIdImportDialog
@@ -1493,6 +1494,19 @@ fun QuizScreen(vm: QuizViewModel, onBack: () -> Unit, onOpen: (Long) -> Unit = {
             }
         }
     }
+    // An untimed quiz keeps the time each answer took, for spaced repetition: the same conditions, and not in the background.
+    val thinking = playing && st.timeLimitMs <= 0 && st.result == null && !st.busy && st.viewing == null && !leaving
+    LaunchedEffect(thinking, st.current?.id) {
+        if (thinking) lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            var last = android.os.SystemClock.elapsedRealtime()
+            while (true) {
+                kotlinx.coroutines.delay(200)
+                val now = android.os.SystemClock.elapsedRealtime()
+                vm.think(now - last)
+                last = now
+            }
+        }
+    }
     if (leaving) AlertDialog(
         onDismissRequest = { leaving = false },
         title = { Text("Leave the quiz?") },
@@ -1859,6 +1873,23 @@ private fun QuizResultCard(
                 )
             }
             if (r.counts != null) Text("This position: ${r.counts}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // Spaced repetition: when it comes back, and the player's say in the grade (a lucky guess, a hard one).
+            r.srs?.let { line ->
+                val whenText = if (line.days == 1) "tomorrow" else "in ${line.days} days"
+                Text(
+                    "Next review $whenText (${line.rating.label}${if (line.overridden) ", your grade" else ""})",
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!readOnly) FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    listOf("I guessed" to Fsrs.Rating.AGAIN, "Felt hard" to Fsrs.Rating.HARD, "Easy" to Fsrs.Rating.EASY).forEach { (label, rating) ->
+                        val on = line.overridden && line.rating == rating
+                        androidx.compose.material3.FilterChip(
+                            selected = on, onClick = { vm.grade(if (on) null else rating) },
+                            label = { Text(label, style = MaterialTheme.typography.labelMedium) }, modifier = Modifier.height(30.dp),
+                        )
+                    }
+                }
+            }
             // Every answer given to it before, with how often; a tap shows that play on the board and in the list.
             val earlier by produceState<List<Pair<com.boldblot.backgammonplyground.data.QuizAnswerEntity, MyAnswer?>>>(emptyList(), sp.id, r) {
                 value = if (st.detached && st.setQuiz) emptyList() else vm.app.positions.answersOf(sp.id)
