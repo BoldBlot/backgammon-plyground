@@ -35,6 +35,9 @@ fun passesFilter(p: SavedPosition, filter: Set<String>, s: Settings): Boolean {
         QuizFilter.matches(p.entity.quizRight, p.entity.quizWrong, filter, p.entity.quizNeutral)
 }
 
+/** The grade of the last quiz answer (the player's own if they changed it), null when never answered. */
+val SavedPosition.srsGrade: com.boldblot.backgammonplyground.core.Fsrs.Rating? get() = Labels.grade(labels)
+
 /** "3 right, 1 missed · balance +2". */
 fun quizCountText(p: SavedPosition): String {
     val b = p.quizBalance

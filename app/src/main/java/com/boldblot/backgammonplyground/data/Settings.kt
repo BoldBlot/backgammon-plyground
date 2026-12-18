@@ -159,14 +159,20 @@ enum class BlunderSort(val label: String, val short: String) { BIGGEST("Biggest 
  */
 enum class PositionsSort(val label: String, /** On the chip, which shares its row with Filter and Clear. */ val short: String) {
     BIGGEST("Biggest first", "Biggest"), NEWEST("Newest first", "Newest"),
-    BALANCE_LOW("Quiz balance: lowest first", "Balance \u2191"), BALANCE_HIGH("Quiz balance: highest first", "Balance \u2193");
+    BALANCE_LOW("Quiz balance: lowest first", "Balance \u2191"), BALANCE_HIGH("Quiz balance: highest first", "Balance \u2193"),
+    /** Again, Hard, Good, Easy by the grade of the last quiz answer (0.11.2); positions never answered last. */
+    GRADE_AGAIN("Quiz grade: Again first", "Again first");
 
-    /** [all] (newest first, as stored) in this order; [error]: what was played in the game cost, null when not known. */
-    fun <T> sort(all: List<T>, error: (T) -> Float?, balance: (T) -> Int, answered: (T) -> Boolean): List<T> = when (this) {
+    /**
+     * [all] (newest first, as stored) in this order; [error]: what was played in the game cost, null when not known;
+     * [grade]: the grade of the last quiz answer (1 Again to 4 Easy), null when never answered.
+     */
+    fun <T> sort(all: List<T>, error: (T) -> Float?, balance: (T) -> Int, answered: (T) -> Boolean, grade: (T) -> Int? = { null }): List<T> = when (this) {
         NEWEST -> all
         BIGGEST -> all.sortedByDescending { error(it) ?: -1f }
         BALANCE_LOW -> all.filter(answered).sortedBy(balance) + all.filterNot(answered)
         BALANCE_HIGH -> all.filter(answered).sortedByDescending(balance) + all.filterNot(answered)
+        GRADE_AGAIN -> all.filter { grade(it) != null }.sortedBy { grade(it) } + all.filter { grade(it) == null }
     }
 }
 

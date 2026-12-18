@@ -125,8 +125,8 @@ object QuizStats {
             .filter { it.missed > 0 }
             .sortedWith(compareByDescending<QuizMissed> { it.missed }.thenBy { it.answered })
             .take(MISSED_SHOWN)
-        // Quiz trend labels and one-position ID tags say nothing about what is hard.
-        fun shown(k: String) = !Labels.isTrend(k) && !Labels.isId(k)
+        // Quiz trend, grade and FSRS state labels and one-position ID tags say nothing about what is hard.
+        fun shown(k: String) = !Labels.isQuizDerived(k) && !Labels.isId(k)
         val byPosition = labels.toMap()
         val inLibrary = labels.flatMap { (_, ls) -> ls.filter(::shown) }.groupingBy { it }.eachCount()
         val labelStats = a.flatMap { ans -> byPosition[ans.positionId].orEmpty().filter(::shown).map { it to ans } }

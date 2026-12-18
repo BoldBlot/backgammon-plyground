@@ -11,6 +11,10 @@ enum class LabelGroup(val title: String, val allOf: Boolean = false) {
     THEMES("Themes (rule of thumb)", true),
     /** How the last quiz answer compares with the one before; worked out at each answer, never stored as a label. */
     TREND("Quiz trend"),
+    /** The grade of the last quiz answer (the player's own if they changed it); worked out from the answers, never stored as a label. */
+    GRADE("Quiz grade"),
+    /** Where the position stands in the spaced repetition quiz; worked out from the answers and the date, never stored as a label. */
+    MEMORY("FSRS state"),
     /** The player's own labels. */
     MINE("My labels", true),
 }
@@ -54,6 +58,14 @@ enum class AutoLabel(val title: String, val group: LabelGroup, val description: 
     SAME("Same", LabelGroup.TREND, "The last quiz answer was as good as the one before."),
     WORSE("Worse", LabelGroup.TREND, "The last quiz answer was worse than the one before."),
     WELL_DONE("Well done", LabelGroup.TREND, "The last quiz answer was right, and as good as the one before."),
+    GRADE_AGAIN("Again", LabelGroup.GRADE, "The last quiz answer was graded Again (missed or forgotten)."),
+    GRADE_HARD("Hard", LabelGroup.GRADE, "The last quiz answer was graded Hard."),
+    GRADE_GOOD("Good", LabelGroup.GRADE, "The last quiz answer was graded Good."),
+    GRADE_EASY("Easy", LabelGroup.GRADE, "The last quiz answer was graded Easy."),
+    SRS_NEW("New", LabelGroup.MEMORY, "Never answered in a quiz."),
+    SRS_DUE("Due", LabelGroup.MEMORY, "Spaced repetition: due today or overdue (Settings \u2192 FSRS Quiz)."),
+    SRS_MASTERED("Mastered", LabelGroup.MEMORY, "Spaced repetition: remembered for a long time and not forgotten lately."),
+    SRS_LEECH("Leech", LabelGroup.MEMORY, "Spaced repetition: forgotten again and again."),
 }
 
 /**
@@ -76,6 +88,43 @@ object Labels {
     fun isMine(key: String) = key.startsWith(MY)
     /** A quiz trend label ([LabelGroup.TREND]): it comes from the quiz, so it is neither ticked by hand nor stored with the others. */
     fun isTrend(key: String) = auto(key)?.group == LabelGroup.TREND
+
+    /** A label worked out from the quiz answers (trend, grade, FSRS state): not ticked by hand, not stored with the others. */
+    fun isQuizDerived(key: String) = auto(key)?.group.let { it == LabelGroup.TREND || it == LabelGroup.GRADE || it == LabelGroup.MEMORY }
+
+    /** A grade or FSRS state label: refreshed from all the answers, unlike the trend, which comes from the last answer alone. */
+    fun isSrs(key: String) = auto(key)?.group.let { it == LabelGroup.GRADE || it == LabelGroup.MEMORY }
+
+    /** The grade label of [r]. */
+    fun gradeOf(r: Fsrs.Rating): AutoLabel = when (r) {
+        Fsrs.Rating.AGAIN -> AutoLabel.GRADE_AGAIN
+        Fsrs.Rating.HARD -> AutoLabel.GRADE_HARD
+        Fsrs.Rating.GOOD -> AutoLabel.GRADE_GOOD
+        Fsrs.Rating.EASY -> AutoLabel.GRADE_EASY
+    }
+
+    /** The grade of a position's labels (its [LabelGroup.GRADE] label), or null when it has none. */
+    fun grade(keys: Collection<String>): Fsrs.Rating? =
+        Fsrs.Rating.entries.firstOrNull { gradeOf(it).name in keys }
+
+    /** How the FSRS state labels are worked out ([Settings] → FSRS Quiz). */
+    data class SrsRules(val retention: Double, val masteredDays: Int, val leechLapses: Int)
+
+    /**
+     * The grade and state labels of a position with [memory] (null = no answer kept: New, unless [counted]: the position
+     * has quiz counts from before answers were kept, so it is not new, and FSRS knows nothing of it). Without [rules]
+     * (FSRS off) only the grade is given. Due is worked out for [now], so it is never cached.
+     */
+    fun srs(memory: Fsrs.Memory?, rules: SrsRules?, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault(), counted: Boolean = false): Set<AutoLabel> {
+        if (memory == null) return if (rules == null || counted) emptySet() else setOf(AutoLabel.SRS_NEW)
+        val out = mutableSetOf(gradeOf(memory.grade))
+        if (rules != null) {
+            if (Fsrs.isDue(memory.state, rules.retention, now, zone)) out += AutoLabel.SRS_DUE
+            if (Fsrs.isMastered(memory.state, rules.masteredDays, now, zone)) out += AutoLabel.SRS_MASTERED
+            if (Fsrs.isLeech(memory.state, rules.leechLapses)) out += AutoLabel.SRS_LEECH
+        }
+        return out
+    }
 
     /**
      * The trend of a quiz answer costing [error] after one costing [before] (both after the 1-point factor):

@@ -600,6 +600,7 @@ fun CategoryPositionsScreen(
         settings.positionsSort.sort(
             l, error = { sp -> sp.played?.let { answerError(sp.position, sp.analysis, it) } }, balance = { it.quizBalance },
             answered = { it.entity.quizRight + it.entity.quizWrong + it.entity.quizNeutral > 0 },
+            grade = { it.srsGrade?.n },
         )
     }
     FolderScaffold(

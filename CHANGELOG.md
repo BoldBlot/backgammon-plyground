@@ -6,6 +6,20 @@
 - An answer judged again by "Analyze again" keeps the grade it had. A desktop that is not updated ignores the
   grades you change and the answer times.
 
+## 0.11.2 — 2026-12-18 (build 147, internal test)
+
+- **Quiz grade and FSRS state labels.** Every position now carries the grade of its last quiz answer (**Again**,
+  **Hard**, **Good**, **Easy**; the one you set yourself counts) and where it stands in spaced repetition (**New**,
+  **Due**, **Mastered**, **Leech**, by your Settings → FSRS Quiz values). They are in the Filter of My positions,
+  Learned and the Quiz menu, so you can, for example, quiz only the Again positions that are due. They are worked out
+  from your answers each time, so they are never out of date, and Settings → Labels can switch them off.
+- **A new order for My positions and Learned: Quiz grade, Again first** (Again, Hard, Good, Easy; positions never
+  answered last).
+- The quiz shows the new grade label as soon as you answer, and changes it when you tap **I guessed**, **Felt hard**
+  or **Easy**.
+- Settings → Labels no longer lets you name your own label Again, Hard, Good, Easy, New, Due, Mastered or Leech
+  (labels you already have keep working).
+
 ## 0.11.1 — 2026-12-18 (build 146, internal test)
 
 - **Mastered replaces the balance rule for Learned** when spaced repetition is on. A position is mastered when your

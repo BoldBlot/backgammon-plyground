@@ -694,7 +694,7 @@ class QuizViewModel(
                     right = asJudged.right,
                 )
                 val result = asJudged.copy(trend = trend)
-                val counted = (if (keep) app.positions.setResult(sp.id, result.verdict, given, trend) else null)?.let {
+                var counted = (if (keep) app.positions.setResult(sp.id, result.verdict, given, trend) else null)?.let {
                     sp.copy(
                         entity = it, analysis = a, lastAnswer = given,
                         labels = sp.labels.filterNotTo(HashSet()) { k -> Labels.isTrend(k) } + listOfNotNull(trend?.name),
@@ -706,6 +706,12 @@ class QuizViewModel(
                 // A game quiz's answers count in the statistics like any quiz's (its positions are not in My positions, so
                 // they carry no counts, folders or labels), unless it is a quiz for a friend.
                 else if (game != null && !game.friend) app.positions.recordAnswer(sp.id, result.verdict, result.error / factor, cube = p.dice == null, match = p.setup.matchLength > 0, answer = given)
+                // The grade and FSRS state labels follow the answer just given: on this screen and in the rest of the session.
+                val freshLabels = if (counted != null) app.positions.position(sp.id)?.labels else null
+                if (counted != null && freshLabels != null) {
+                    counted = withSrsLabels(counted, freshLabels)
+                    latest[sp.id] = counted
+                }
                 // A set keeps the last answer to each of its positions (shown in its list), never in the statistics.
                 if (set != null && !set.friend) {
                     app.sets.setLast(sp.id, result.verdict, given)
@@ -777,11 +783,24 @@ class QuizViewModel(
                 app.positions.setRating(line.answerId, rating)
                 AppLog.i("Quiz: spaced repetition, position ${sp.id} graded ${rating?.label ?: "automatic"} by you")
                 val now = app.positions.srsOf(sp.id, line.answerId)?.let { (state, graded) -> srsLineOf(sp.id, line.answerId, state, graded, st.settings, overridden = rating != null) }
+                // The grade label follows the player's grade: on this screen (when the card is still here) and in the session's copy.
+                val fresh = app.positions.position(sp.id)?.labels
                 // The card may have moved on meanwhile: then only the database changes.
-                _state.update { s -> if (s.result?.srs?.answerId == line.answerId) s.copy(result = s.result?.copy(srs = now)) else s }
+                _state.update { s ->
+                    if (s.result?.srs?.answerId != line.answerId) s
+                    else s.copy(
+                        result = s.result.copy(srs = now),
+                        queue = if (fresh != null && s.queue.firstOrNull()?.id == sp.id) listOf(withSrsLabels(s.queue.first(), fresh)) + s.queue.drop(1) else s.queue,
+                    )
+                }
+                if (fresh != null) latest[sp.id]?.let { latest[sp.id] = withSrsLabels(it, fresh) }
             }
         }
     }
+
+    /** [card] with the grade and FSRS state labels of [fresh] (a position's labels as they are now) in place of its own. */
+    private fun withSrsLabels(card: SavedPosition, fresh: Set<String>): SavedPosition =
+        card.copy(labels = card.labels.filterNotTo(HashSet()) { k -> Labels.isSrs(k) } + fresh.filter { k -> Labels.isSrs(k) })
 
     /** Positions answered since the quiz opened: a later answer to one is a repeat, graded at most Good. */
     private val answeredIds = mutableSetOf<Long>()

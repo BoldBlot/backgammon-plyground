@@ -116,6 +116,9 @@ class PlyGroundApp : Application() {
         }
         repository.libraryMax = { settings.settings.first().libraryMax }
         positions.maxPositions = { settings.settings.first().positionsMax }
+        positions.srsRules = {
+            settings.settings.first().let { if (it.srsEnabled) com.boldblot.backgammonplyground.core.Labels.SrsRules(it.srsRetention, it.srsMasteredDays, it.srsLeechLapses) else null }
+        }
         repository.fileMarked = { settings.settings.first().fileMarked }
         repository.onMatchFinished = { id -> if (settings.settings.first().errorsMode == ErrorsMode.TOP_X) fileTopX(id) }
         // Analysis uses the engine chosen in Settings.

@@ -897,7 +897,7 @@ fun NewErrorsScreen(app: PlyGroundApp, onOpen: (Long) -> Unit, onBack: () -> Uni
     val shown = errors?.filter { filter.isEmpty() || Labels.matches(it.labels, filter) }
     val scope = rememberCoroutineScope()
     val setFilter: (Set<String>) -> Unit = { f -> scope.launch { app.settings.update { s -> s.copy(blunderFilter = f) } } }
-    val filterKeys = settings?.labelKeys.orEmpty().filterNot { Labels.isMine(it) || Labels.isTrend(it) }
+    val filterKeys = settings?.labelKeys.orEmpty().filterNot { Labels.isMine(it) || Labels.isQuizDerived(it) }
     suspend fun reload() { errors = app.repository.blunders(sort, marked = marked) }
     LaunchedEffect(sort) { reload() }
     com.boldblot.backgammonplyground.ui.positions.FolderScaffold(
@@ -1831,7 +1831,7 @@ private fun NewAutofilterDialog(s: Settings, onDismiss: () -> Unit, onAdd: (name
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AutofilterLevel.entries.forEach { l -> FilterChip(selected = level == l, onClick = { level = l }, label = { Text(l.label) }) }
                 }
-                s.labelKeys.filter { Labels.group(it) != LabelGroup.SIZE && !Labels.isTrend(it) }.groupBy { Labels.group(it) }.forEach { (g, keys) ->
+                s.labelKeys.filter { Labels.group(it) != LabelGroup.SIZE && !Labels.isQuizDerived(it) }.groupBy { Labels.group(it) }.forEach { (g, keys) ->
                     Text(g.title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         keys.forEach { k ->

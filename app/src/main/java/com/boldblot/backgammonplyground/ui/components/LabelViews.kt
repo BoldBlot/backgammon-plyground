@@ -218,8 +218,8 @@ fun LabelsDialog(keys: List<String>, initial: Set<String>, onDismiss: () -> Unit
         text = {
             val scroll = rememberScrollState()
             Column(Modifier.heightIn(max = 460.dp).scrollbar(scroll).verticalScroll(scroll).padding(end = 8.dp)) {
-                // The quiz sets the trend labels: they are not ticked by hand.
-                keys.filterNot { Labels.isTrend(it) }.groupBy { Labels.group(it) }.forEach { (group, inGroup) ->
+                // The quiz sets the trend, grade and FSRS state labels: they are not ticked by hand.
+                keys.filterNot { Labels.isQuizDerived(it) }.groupBy { Labels.group(it) }.forEach { (group, inGroup) ->
                     Text(
                         group.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(top = 8.dp),

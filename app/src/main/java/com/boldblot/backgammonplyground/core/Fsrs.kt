@@ -146,6 +146,15 @@ object Fsrs {
     fun replay(reviews: List<Review>, zone: ZoneId = ZoneId.systemDefault()): CardState? =
         reviews.sortedBy { it.at }.fold(null as CardState?) { st, r -> step(st, r, zone) }
 
+    /** What the labels and sorts need of a position's answers: its [state] and the [grade] of its last answer (by time). */
+    data class Memory(val state: CardState, val grade: Rating)
+
+    /** The [Memory] after [reviews] (any order), or null for none. */
+    fun memory(reviews: List<Review>, zone: ZoneId = ZoneId.systemDefault()): Memory? {
+        val state = replay(reviews, zone) ?: return null
+        return Memory(state, rate(reviews.maxWith(compareBy { it.at })))
+    }
+
     /** Whole days from the last review to the next one so that the chance of recall is [retention]; at least 1. */
     fun intervalDays(s: Double, retention: Double): Int =
         min(MAX_INTERVAL_DAYS.toDouble(), max(1.0, Math.rint(s / FACTOR * (retention.pow(1.0 / DECAY) - 1)))).toInt()

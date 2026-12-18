@@ -88,6 +88,51 @@ class PositionsRepository(private val db: AppDatabase) {
     /** The most positions My positions takes (Settings → My positions); 0 or none = no limit. */
     var maxPositions: (suspend () -> Int)? = null
 
+    /** How the FSRS state labels are worked out (Settings → FSRS Quiz); null = FSRS is off: positions get a grade label only. */
+    var srsRules: (suspend () -> Labels.SrsRules?)? = null
+
+    // The grade and state of every answered position, replayed once and kept until a quiz answer is written (by us, or by a
+    // sync: Room tells us of every write to the table). A rebuild started before a write must not be kept: [memoryGen].
+    @Volatile private var memory: Map<Long, com.boldblot.backgammonplyground.core.Fsrs.Memory>? = null
+    @Volatile private var memoryGen = 0
+
+    init {
+        db.invalidationTracker.addObserver(object : androidx.room.InvalidationTracker.Observer("quiz_answers") {
+            override fun onInvalidated(tables: Set<String>) = forgetMemory()
+        })
+    }
+
+    private fun forgetMemory() { memoryGen++; memory = null }
+
+    private suspend fun srsMemory(): Map<Long, com.boldblot.backgammonplyground.core.Fsrs.Memory> {
+        memory?.let { return it }
+        val gen = memoryGen
+        val t0 = System.nanoTime()
+        val rows = dao.srsAnswers()
+        val built = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            rows.groupBy { it.positionId }.mapNotNull { (id, l) -> com.boldblot.backgammonplyground.core.Fsrs.memory(l.map { it.srsReview() })?.let { id to it } }.toMap()
+        }
+        com.boldblot.backgammonplyground.AppLog.i("Quiz grades and FSRS states: ${rows.size} answers, ${built.size} positions, ${(System.nanoTime() - t0) / 1_000_000} ms")
+        if (gen == memoryGen) memory = built
+        return built
+    }
+
+    /** [list] with the grade and FSRS state labels its positions have now (never stored: see [Labels.isQuizDerived]). */
+    private suspend fun withSrs(list: List<SavedPosition>): List<SavedPosition> {
+        if (list.isEmpty()) return list
+        val m = srsMemory()
+        val rules = srsRules?.invoke()
+        val now = System.currentTimeMillis()
+        return list.map { sp -> sp.copy(labels = sp.labels + Labels.srs(m[sp.id], rules, now, counted = sp.entity.quizRight + sp.entity.quizWrong + sp.entity.quizNeutral > 0).map { it.name }) }
+    }
+
+    private suspend fun withSrs(sp: SavedPosition?): SavedPosition? {
+        sp ?: return null
+        val rules = srsRules?.invoke()
+        val m = srsOf(sp.id)?.let { com.boldblot.backgammonplyground.core.Fsrs.Memory(it.first, it.second) }
+        return sp.copy(labels = sp.labels + Labels.srs(m, rules, System.currentTimeMillis(), counted = sp.entity.quizRight + sp.entity.quizWrong + sp.entity.quizNeutral > 0).map { it.name })
+    }
+
     suspend fun activeCount(): Int = dao.activeCount()
 
     /** Whether a position not yet in My positions would be refused. */
@@ -272,16 +317,16 @@ class PositionsRepository(private val db: AppDatabase) {
         null -> dao.all()
         UNCATEGORIZED -> dao.uncategorizedPositions()
         else -> dao.inCategory(categoryId)
-    }.mapNotNull(::decode)
+    }.mapNotNull(::decode).let { withSrs(it) }
 
     /** The positions of [categoryIds] (each once; [UNCATEGORIZED] for those in none). */
     suspend fun positionsIn(categoryIds: Collection<Long>): List<SavedPosition> {
         val list = dao.inCategories(categoryIds.filter { it != UNCATEGORIZED }).toMutableList()
         if (UNCATEGORIZED in categoryIds) list += dao.uncategorizedPositions()
-        return list.distinctBy { it.id }.mapNotNull(::decode)
+        return withSrs(list.distinctBy { it.id }.mapNotNull(::decode))
     }
 
-    suspend fun position(id: Long): SavedPosition? = dao.position(id)?.let(::decode)
+    suspend fun position(id: Long): SavedPosition? = withSrs(dao.position(id)?.let(::decode))
 
     suspend fun categoriesOf(id: Long): List<Long> = dao.categoriesOf(id)
 
@@ -403,9 +448,13 @@ class PositionsRepository(private val db: AppDatabase) {
         autoRating: com.boldblot.backgammonplyground.core.Fsrs.Rating? = null,
     ): Long =
         dao.insertAnswer(QuizAnswerEntity(at = at, positionId = id, verdict = verdict.name, error = error, cube = cube, match = match, answer = answer?.let { AppJson.encodeToString(it) }, thinkMs = thinkMs, autoRating = autoRating?.name))
+            .also { forgetMemory() }
 
     /** The player's grade for answer [answerId] (null = back to the automatic one). */
-    suspend fun setRating(answerId: Long, rating: com.boldblot.backgammonplyground.core.Fsrs.Rating?) = dao.setAnswerRating(answerId, rating?.name)
+    suspend fun setRating(answerId: Long, rating: com.boldblot.backgammonplyground.core.Fsrs.Rating?) {
+        dao.setAnswerRating(answerId, rating?.name)
+        forgetMemory()
+    }
 
     /** The quiz answers kept for position [id], oldest first, each with the answer when it was recorded (0.9.27 on). */
     suspend fun answersOf(id: Long): List<Pair<QuizAnswerEntity, com.boldblot.backgammonplyground.core.MyAnswer?>> =
@@ -417,12 +466,7 @@ class PositionsRepository(private val db: AppDatabase) {
      * The spaced repetition state of every position with quiz answers, replayed from the answers (0.11.0): nothing is
      * stored but the answers, so the phone and the desktop agree, and a position put back from Learned goes on where it was.
      */
-    suspend fun srsStates(): Map<Long, com.boldblot.backgammonplyground.core.Fsrs.CardState> {
-        val reviews = srsReviews()
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            reviews.mapNotNull { (id, l) -> com.boldblot.backgammonplyground.core.Fsrs.replay(l)?.let { id to it } }.toMap()
-        }
-    }
+    suspend fun srsStates(): Map<Long, com.boldblot.backgammonplyground.core.Fsrs.CardState> = srsMemory().mapValues { it.value.state }
 
     /** Every position's quiz answers as the scheduler sees them (not the answers themselves), for the states and the statistics. */
     suspend fun srsReviews(): Map<Long, List<com.boldblot.backgammonplyground.core.Fsrs.Review>> {
@@ -444,7 +488,7 @@ class PositionsRepository(private val db: AppDatabase) {
     suspend fun folderLinks(): List<FolderLink> = dao.folderLinks()
 
     /** A saved position by id (null when it is gone). */
-    suspend fun savedPosition(id: Long): SavedPosition? = dao.position(id)?.let(::decode)
+    suspend fun savedPosition(id: Long): SavedPosition? = withSrs(dao.position(id)?.let(::decode))
 
     /** The last quiz answer to position [id] turned out [to] instead of [from] (analyzed again): one count moves over. */
     suspend fun fixResult(id: Long, from: QuizVerdict, to: QuizVerdict): PositionEntity? {
@@ -508,7 +552,7 @@ class PositionsRepository(private val db: AppDatabase) {
     }
 
     /** Learned positions, the newest first. */
-    suspend fun learned(): List<SavedPosition> = dao.learned().mapNotNull(::decode)
+    suspend fun learned(): List<SavedPosition> = withSrs(dao.learned().mapNotNull(::decode))
 
     /** Puts Learned positions [ids] back in My positions, in the folders they were in. */
     suspend fun unlearn(ids: Collection<Long>, resetCounters: Boolean = false) = ids.forEach { id ->
@@ -655,7 +699,7 @@ class PositionsRepository(private val db: AppDatabase) {
         private const val NO_LABELS = "-"
 
         fun encodeLabels(labels: Set<String>): String =
-            labels.filterNot { Labels.isId(it) || Labels.isTrend(it) }.toSet().let { if (it.isEmpty()) NO_LABELS else Labels.encode(it) }
+            labels.filterNot { Labels.isId(it) || Labels.isQuizDerived(it) }.toSet().let { if (it.isEmpty()) NO_LABELS else Labels.encode(it) }
 
         /** The stored labels, or null if they were never set. */
         fun storedLabels(text: String): Set<String>? = when (text) {
