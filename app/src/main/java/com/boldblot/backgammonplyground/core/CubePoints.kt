@@ -95,3 +95,56 @@ data class CubePoints(
         private const val EPS = 1e-7
     }
 }
+
+/** One player's column of XG's Cube Information window. A null set: that player cannot double at this score. */
+data class PlayerCubeInfo(
+    val dead: CubePointSet?,
+    val live: CubePointSet?,
+    /** Gammons (backgammons included) and backgammons as a share of the games this player wins. */
+    val gammonRatio: Double,
+    val bgRatio: Double,
+    /** This player's own take point (1 minus the other's cash point); null when the other cannot double. */
+    val takeDead: Double? = null,
+    val takeLive: Double? = null,
+)
+
+/**
+ * XG's Cube Information: both players' cube points, dead and live. The take point of a player is 1 minus the
+ * other's cash point. As in XG the cube's owner does not matter: each player's points are those of a player who may
+ * double (centred cube, or the cube on their side).
+ */
+data class CubeInformation(
+    /** The player on roll (the doubler of the decision), and the other. */
+    val roller: PlayerCubeInfo,
+    val opponent: PlayerCubeInfo,
+    val cubeLife: Double,
+    /** The roller's own estimates with the real cube (gammon prices), null when the roller cannot double. */
+    val points: CubePoints?,
+) {
+    companion object {
+        fun of(probs: List<Float>, ctx: CubeContext, board: Board, x: Double = cubeLife(board)): CubeInformation? {
+            if (probs.size < 5) return null
+            val me = ctx.onRoll
+            val them = Player.other(me)
+            fun forSide(p: List<Float>, side: Int): PlayerCubeInfo {
+                val c = ctx.copy(onRoll = side, cube = ctx.cube.copy(owner = if (ctx.cube.centred) -1 else side))
+                val pts = CubePoints.of(p, c, board, x)
+                val w = p[0].toDouble()
+                return PlayerCubeInfo(
+                    pts?.dead, pts?.live,
+                    if (w > 1e-6) p[1] / w else 0.0, if (w > 1e-6) p[2] / w else 0.0,
+                )
+            }
+            val flipped = listOf(1 - probs[0], probs[3], probs[4], probs[1], probs[2])
+            val r = forSide(probs, me)
+            val o = forSide(flipped, them)
+            // A cash point that never comes (null) leaves nothing to pass: the take point is then 0.
+            fun take(other: CubePointSet?) = other?.let { 1 - (it.cash ?: 1.0) }
+            return CubeInformation(
+                r.copy(takeDead = take(o.dead), takeLive = take(o.live)),
+                o.copy(takeDead = take(r.dead), takeLive = take(r.live)),
+                x, CubePoints.of(probs, ctx, board, x),
+            )
+        }
+    }
+}

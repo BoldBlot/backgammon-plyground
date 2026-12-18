@@ -252,14 +252,20 @@ class MatchCube(
     }
 }
 
+/** XG's two cubeless equities: [n] with the cube as it is, [d] after a double and take (per unit of today's cube). */
+data class CubelessEquity(val n: Double, val d: Double)
+
 /**
  * The cubeless equity of a position for the player on roll ([ctx].onRoll), per unit of the cube: money,
- * wins minus losses with their gammons and backgammons; a match, the dead cube at the cube's value
- * in money-equivalent terms (Kazaross MET). Null without the five chances.
+ * wins minus losses with their gammons and backgammons (doubled, twice that); a match, the dead cube at the cube's
+ * value (and at twice it) in money-equivalent terms (Kazaross MET). Null without the five chances.
  */
-fun cubelessEquity(probs: List<Float>, ctx: CubeContext): Double? {
+fun cubelessEquity(probs: List<Float>, ctx: CubeContext): CubelessEquity? {
     if (probs.size < 5) return null
-    if (ctx.matchLength <= 0) return (2 * probs[0] - 1 + probs[1] + probs[2] - probs[3] - probs[4]).toDouble()
+    if (ctx.matchLength <= 0) {
+        val n = (2 * probs[0] - 1 + probs[1] + probs[2] - probs[3] - probs[4]).toDouble()
+        return CubelessEquity(n, 2 * n)
+    }
     val me = ctx.onRoll
     val a = ctx.matchLength - ctx.score[me]
     val b = ctx.matchLength - ctx.score[Player.other(me)]
@@ -267,7 +273,7 @@ fun cubelessEquity(probs: List<Float>, ctx: CubeContext): Double? {
     val v = ctx.cube.value
     // The cube life does not enter the dead cube.
     val m = MatchCube(MatchEquityTable(), probs, a, b, ctx.crawford, 0.68)
-    return m.toEmg(m.dead(v), v)
+    return CubelessEquity(m.toEmg(m.dead(v), v), m.toEmg(m.dead(2 * v), v))
 }
 
 /** Money cubeful equity per unit cube for the player on roll (Janowski), Jacoby while centred. */

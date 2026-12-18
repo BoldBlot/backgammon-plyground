@@ -50,7 +50,9 @@ import androidx.compose.material.icons.automirrored.filled.NavigateBefore
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Restore
@@ -866,6 +868,11 @@ private fun MoreMenu(st: ReviewState, vm: ReviewViewModel, onQuiz: ((Long) -> Un
                 leadingIcon = { Icon(Icons.Default.School, null) },
                 onClick = { open = false; onQuiz(matchId) },
             )
+            DropdownMenuItem(
+                text = { Text("Swap players") },
+                leadingIcon = { Icon(if (st.swapped) Icons.Default.Check else Icons.Default.SwapVert, null) },
+                onClick = { open = false; vm.toggleSwap() },
+            )
             if (fromXg) DropdownMenuItem(
                 text = { Text("Restore original analysis") }, enabled = restorable && st.progress == null,
                 leadingIcon = { Icon(Icons.Default.Restore, null) },
@@ -1005,8 +1012,7 @@ private fun ReviewTools(st: ReviewState, vm: ReviewViewModel, modifier: Modifier
     val dive = if (study != null && tracked != null) {
         { vm.app.pendingDeepDive.value = com.boldblot.backgammonplyground.ui.deepdive.DeepDiveRequest(study, tracked, candidates = d.checker?.candidates?.map { it.move }.orEmpty(), analysis = com.boldblot.backgammonplyground.core.PositionAnalysis(checker = d.checker, cube = d.cubeEval)) }
     } else null
-    ReviewViewChips(st.view, d.move != null || d.illegal != null, vm::setView, { saving = true }.takeIf { study != null }, modifier, onDeepDive = dive,
-        swapped = st.swapped, onSwap = vm::toggleSwap)
+    ReviewViewChips(st.view, d.move != null || d.illegal != null, vm::setView, { saving = true }.takeIf { study != null }, modifier, onDeepDive = dive)
 }
 
 /**

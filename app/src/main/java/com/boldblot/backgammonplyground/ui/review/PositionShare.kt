@@ -27,7 +27,6 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
@@ -95,8 +94,6 @@ enum class ReviewView(val arrows: Boolean, val after: Boolean) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReviewViewChips(view: ReviewView, hasMove: Boolean, onPick: (ReviewView) -> Unit, onSave: (() -> Unit)?, modifier: Modifier = Modifier, onDeepDive: (() -> Unit)? = null,
-    /** Swap players (Review only): the opponent at the bottom. */
-    swapped: Boolean = false, onSwap: (() -> Unit)? = null,
 ) {
     val after = view.after && hasMove
     FlowRow(
@@ -108,9 +105,6 @@ fun ReviewViewChips(view: ReviewView, hasMove: Boolean, onPick: (ReviewView) -> 
             onClick = { onPick(view.withAfter(!after)) }, enabled = hasMove,
             label = { Text(if (after) "Before" else "After", maxLines = 1, softWrap = false) },
         )
-        if (onSwap != null) {
-            FilterChip(selected = swapped, onClick = onSwap, label = { Text("Swap players", maxLines = 1, softWrap = false) })
-        }
         if (onSave != null) {
             AssistChip(
                 onClick = onSave, label = { Text("Save") },

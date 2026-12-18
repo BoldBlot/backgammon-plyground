@@ -6,6 +6,18 @@
 - An answer judged again by "Analyze again" keeps the grade it had. A desktop that is not updated ignores the
   grades you change and the answer times.
 
+## 0.11.6 — 2026-12-18 (build 151, internal test)
+
+- **Cubeless equity as XG shows it.** Under the winning chances of a cube decision: a bar from −1 to +1 with a marker at
+  the equity, and two numbers, **N** (the cube as it is) and **D** (after a double and take: in money twice N, in a match
+  the dead cube at twice the cube's value). The small ⓘ beside "Cubeless equity" opens the Cube information window.
+- **The Cube points window is now XG's Cube information.** Both players, each with Dead cube and Live cube: Take Point,
+  Double Point, Cash Point and Too Good Point (XG's order; a player's take point is 1 minus the other's cash point),
+  then each player's Gammon ratio and Bg. ratio. As in XG, a point that never comes reads 100.00% and the cube's owner is
+  ignored (each player's points are those of a player who may double); a player who cannot double (the Crawford game)
+  has "–". The gammon prices stay below. Side by side on a wide screen, one under the other on a phone.
+- **Swap players moved to the ⋮ menu in Review** (it was a button next to Board and After). It shows a check mark while on.
+
 ## 0.11.5 — 2026-12-18 (build 150, internal test)
 
 - **Cube points use XG's names.** The Cube points window now reads Double point, Cash point, Too good point and

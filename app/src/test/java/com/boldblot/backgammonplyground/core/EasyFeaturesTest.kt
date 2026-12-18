@@ -50,6 +50,39 @@ class EasyFeaturesTest {
     }
 
     @Test
+    fun cubeInformationHasBothPlayersAndTheTakePointIsOneMinusTheOthersCash() {
+        val p = listOf(0.7f, 0.2f, 0.01f, 0.1f, 0.005f)
+        val info = CubeInformation.of(p, money(), Board.INITIAL)!!
+        val mine = CubePoints.of(p, money(), Board.INITIAL)!!
+        // The roller's own set is the plain cube points.
+        assertEquals(mine.dead.cash!!, info.roller.dead!!.cash!!, 1e-9)
+        assertEquals(mine.live.double!!, info.roller.live!!.double!!, 1e-9)
+        // XG: black's take point is 1 minus white's cash point, and the other way round.
+        assertEquals(1 - info.opponent.dead!!.cash!!, info.roller.takeDead!!, 1e-9)
+        assertEquals(1 - info.roller.live!!.cash!!, info.opponent.takeLive!!, 1e-9)
+        // Ratios: gammons (backgammons included) and backgammons as a share of the wins, 0.2/0.7 and 0.01/0.7.
+        assertEquals(0.2 / 0.7, info.roller.gammonRatio, 1e-6)
+        assertEquals(0.01 / 0.7, info.roller.bgRatio, 1e-6)
+        assertEquals(0.1 / 0.3, info.opponent.gammonRatio, 1e-6)
+    }
+
+    @Test
+    fun cubeInformationIgnoresWhoOwnsTheCubeButNotTheCrawfordGame() {
+        val p = listOf(0.7f, 0f, 0f, 0f, 0f)
+        // The opponent holds the cube: XG still lists the roller's points as for a player who may double.
+        val owned = CubeInformation.of(p, money(CubeState(2, Player.CPU)), Board.INITIAL)!!
+        assertNotNull(owned.roller.dead)
+        assertNotNull(owned.opponent.dead)
+        // Crawford game: nobody can double, so no points; the ratios stay.
+        val crawford = CubeContext(5, listOf(4, 2), crawford = true, jacoby = false, cube = CubeState(), onRoll = Player.HUMAN)
+        val c = CubeInformation.of(p, crawford, Board.INITIAL)!!
+        assertNull(c.roller.dead)
+        assertNull(c.opponent.live)
+        assertNull(c.roller.takeDead)
+        assertNull(CubeInformation.of(p.take(3), money(), Board.INITIAL))
+    }
+
+    @Test
     fun noCubePointsWhenTheRollerCannotDouble() {
         assertNull(CubePoints.of(probs(0.7f), money(CubeState(2, Player.CPU)), Board.INITIAL))
         val crawford = CubeContext(5, listOf(4, 2), crawford = true, jacoby = false, cube = CubeState(), onRoll = Player.HUMAN)
