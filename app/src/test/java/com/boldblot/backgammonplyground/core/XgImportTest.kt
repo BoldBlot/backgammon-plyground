@@ -94,8 +94,66 @@ class XgImportTest {
         val a = CheckerAnalysis(listOf(c), 0, 0f, 0f, 0f, legalMoves = 1, plies = c.plies, engine = XgImport.ENGINE, level = "XG Roller++")
         assertEquals(1, XgImport.rollerDots(c, a))
         // A match imported before the level was kept: the deepest plays take the analysis's level, a 3-ply one does not.
-        assertEquals(2, XgImport.rollerDots(c.copy(xgLevel = null), a))
-        assertEquals(null, XgImport.rollerDots(c.copy(xgLevel = null, plies = Depth(3).code), a))
+        val plain = c.copy(xgLevel = null)
+        val before = a.copy(candidates = listOf(plain))
+        assertEquals(2, XgImport.rollerDots(plain, before))
+        assertEquals(null, XgImport.rollerDots(plain.copy(plies = Depth(3).code), before))
+        // Later imports: a 4-ply play listed next to a Roller play is not a Roller play.
+        val four = c.copy(xgLevel = null)
+        val mixed = a.copy(candidates = listOf(c, four))
+        assertEquals(1, XgImport.rollerDots(c, mixed))
+        assertEquals(null, XgImport.rollerDots(four, mixed))
+    }
+
+    @Test
+    fun onlyRollerPlaysOfAnImportedMatchGetTheXgIcon() {
+        val m = XgImport.withAnalysis(MatImport.replay(xg.match, 0), xg, 0)
+        for (g in m.games) for (d in g.state.decisions) {
+            val a = d.checker ?: continue
+            for (c in a.candidates) assertEquals(c.xgLevel?.takeIf { it in 1000..1002 }?.let { it - 1000 }, XgImport.rollerDots(c, a))
+        }
+    }
+
+    @Test
+    fun openingBookPlaysGetTheBookIcon() {
+        assertEquals(998, XgImport.keptLevel(998))
+        assertEquals(1001, XgImport.keptLevel(1001))
+        assertEquals(null, XgImport.keptLevel(3))
+        val deep = Depth.MAX_SEARCH_PLIES * 10
+        val book = Candidate(Move.NONE, 0f, emptyList(), deep, xgLevel = 998)
+        val four = book.copy(xgLevel = null)
+        val a = CheckerAnalysis(listOf(book, four), 0, 0f, 0f, 0f, legalMoves = 2, plies = deep, engine = XgImport.ENGINE, level = "opening book")
+        assertTrue(XgImport.isBook(book, a))
+        assertFalse(XgImport.isBook(four, a))
+        assertEquals(null, XgImport.rollerDots(book, a))
+        // A match imported before the level was kept: the deepest plays of the book's analysis are the book's.
+        val old = a.copy(candidates = listOf(four, four.copy(plies = Depth(3).code)))
+        assertTrue(XgImport.isBook(old.candidates[0], old))
+        assertFalse(XgImport.isBook(old.candidates[1], old))
+        for (g in XgImport.withAnalysis(MatImport.replay(xg.match, 0), xg, 0).games) for (d in g.state.decisions) {
+            val an = d.checker ?: continue
+            for (c in an.candidates) assertEquals(c.xgLevel in 998..999, XgImport.isBook(c, an))
+        }
+    }
+
+    @Test
+    fun rolledOutPlaysGetTheDieIcon() {
+        assertEquals(100, XgImport.keptLevel(100))
+        val deep = Depth.MAX_SEARCH_PLIES * 10
+        val rolled = Candidate(Move.NONE, 0f, emptyList(), deep, xgLevel = 100)
+        val four = rolled.copy(xgLevel = null)
+        val a = CheckerAnalysis(listOf(rolled, four), 0, 0f, 0f, 0f, legalMoves = 2, plies = deep, engine = XgImport.ENGINE, level = "rollout")
+        assertTrue(XgImport.isRollout(rolled, a))
+        assertFalse(XgImport.isRollout(four, a))
+        assertFalse(XgImport.isBook(rolled, a))
+        assertEquals(null, XgImport.rollerDots(rolled, a))
+        val old = a.copy(candidates = listOf(four, four.copy(plies = Depth(3).code)))
+        assertTrue(XgImport.isRollout(old.candidates[0], old))
+        assertFalse(XgImport.isRollout(old.candidates[1], old))
+        for (g in XgImport.withAnalysis(MatImport.replay(xg.match, 0), xg, 0).games) for (d in g.state.decisions) {
+            val an = d.checker ?: continue
+            for (c in an.candidates) assertEquals(c.xgLevel == 100, XgImport.isRollout(c, an))
+        }
     }
 
     @Test

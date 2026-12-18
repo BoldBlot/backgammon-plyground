@@ -6,6 +6,24 @@
 - An answer judged again by "Analyze again" keeps the grade it had. A desktop that is not updated ignores the
   grades you change and the answer times.
 
+## 0.11.5 — 2026-12-18 (build 150, internal test)
+
+- **Cube points use XG's names.** The Cube points window now reads Double point, Cash point, Too good point and
+  Take point, as in XG.
+- **Cubeless equity** under the winning chances of a cube decision (Review, Analyze Position, My positions, game
+  review), as in XG: in money the plain equity of the chances, in a match the dead-cube equity at the score.
+- **A match opened from the Match Library starts at game 1**, not at the last game. Finishing a match, Review my
+  mistakes and the Summary keep their own starting points.
+- **Swap players** in Review (next to Board and After): puts the opponent at the bottom and you at the top, with
+  the checkers, dice, cube, arrows and pip counts following. It is for matches recorded from the other player's
+  seat; it is not saved and goes back to normal when you leave the review.
+- **Fixed: 4-ply plays showed the XG Roller icon in an imported .xg match.** When XG's top play was a Roller++, every
+  4-ply play listed below it got the "XG" icon too. Only the plays XG's Rollers evaluated carry it now, also in matches
+  already in the library (no re-import needed).
+- **Plays from XG's opening book get an open-book icon** in an imported .xg match, instead of a full 4-bar depth icon.
+  A match imported before this build shows it too, on the deepest plays of a book position.
+- **Plays XG rolled out get a die icon** in an imported .xg match (they showed the plain 4-bar icon).
+
 ## 0.11.4 — 2026-12-18 (build 149, internal test)
 
 - **Settings → FSRS Quiz: one Easy | Good | Hard bar.** The two + and − steppers for the Easy and Hard times are now

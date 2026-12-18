@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.foundation.text.appendInlineContent
 import com.boldblot.backgammonplyground.core.Board
+import com.boldblot.backgammonplyground.core.cubelessEquity
 import com.boldblot.backgammonplyground.core.Candidate
 import com.boldblot.backgammonplyground.core.CheckerAnalysis
 import com.boldblot.backgammonplyground.core.CubeEval
@@ -313,7 +314,7 @@ fun CandidateList(
                     .padding(horizontal = 8.dp, vertical = 6.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    DepthIcon(depth, Modifier.size(width = 12.dp, height = 14.dp), xg = com.boldblot.backgammonplyground.core.XgImport.rollerDots(c, analysis))
+                    DepthIcon(depth, Modifier.size(width = 12.dp, height = 14.dp), xg = com.boldblot.backgammonplyground.core.XgImport.rollerDots(c, analysis), book = com.boldblot.backgammonplyground.core.XgImport.isBook(c, analysis), rollout = com.boldblot.backgammonplyground.core.XgImport.isRollout(c, analysis))
                     Spacer(Modifier.width(6.dp))
                     Text("${i + 1}", Modifier.width(18.dp), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -542,6 +543,10 @@ fun CubeTable(
         val human = c.human to c.humanRim
         val cpu = c.cpu to c.cpuRim
         if (eval.probs.size >= 5) ChancesRows(eval.probs, if (rollerHuman) human else cpu, if (rollerHuman) cpu else human)
+        // The doubler's cubeless equity, as XG shows it (needs the position's score and cube).
+        situation?.let { s -> cubelessEquity(eval.probs, s.ctx) }?.let { e ->
+            Text("Cubeless equity ${eq(e)}", style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace)
+        }
         val spread = eval.spread?.takeIf { LocalCubeSpread.current }
         val spreadShown = androidx.compose.runtime.remember(eval) { androidx.compose.runtime.mutableStateOf(false) }
         Row(verticalAlignment = Alignment.CenterVertically) {

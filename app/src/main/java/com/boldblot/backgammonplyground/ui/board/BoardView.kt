@@ -60,6 +60,9 @@ data class BoardColors(
     val tray: Color,
     val checkerStyle: CheckerStyle = CheckerStyle.RIMMED,
 ) {
+    /** The players' colours exchanged (with a [Board.swapped] board, each player keeps their colour). */
+    fun swapped() = copy(human = cpu, humanRim = cpuRim, cpu = human, cpuRim = humanRim, humanPip = cpuPip, cpuPip = humanPip)
+
     companion object {
         /** Matt's board (the default). */
         fun gray() = BoardThemes.matts.colors(com.boldblot.backgammonplyground.data.CheckerSide.FIRST, CheckerStyle.RIMMED)

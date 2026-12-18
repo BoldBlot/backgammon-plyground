@@ -94,7 +94,10 @@ enum class ReviewView(val arrows: Boolean, val after: Boolean) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ReviewViewChips(view: ReviewView, hasMove: Boolean, onPick: (ReviewView) -> Unit, onSave: (() -> Unit)?, modifier: Modifier = Modifier, onDeepDive: (() -> Unit)? = null) {
+fun ReviewViewChips(view: ReviewView, hasMove: Boolean, onPick: (ReviewView) -> Unit, onSave: (() -> Unit)?, modifier: Modifier = Modifier, onDeepDive: (() -> Unit)? = null,
+    /** Swap players (Review only): the opponent at the bottom. */
+    swapped: Boolean = false, onSwap: (() -> Unit)? = null,
+) {
     val after = view.after && hasMove
     FlowRow(
         modifier, horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
@@ -105,6 +108,9 @@ fun ReviewViewChips(view: ReviewView, hasMove: Boolean, onPick: (ReviewView) -> 
             onClick = { onPick(view.withAfter(!after)) }, enabled = hasMove,
             label = { Text(if (after) "Before" else "After", maxLines = 1, softWrap = false) },
         )
+        if (onSwap != null) {
+            FilterChip(selected = swapped, onClick = onSwap, label = { Text("Swap players", maxLines = 1, softWrap = false) })
+        }
         if (onSave != null) {
             AssistChip(
                 onClick = onSave, label = { Text("Save") },
@@ -304,7 +310,11 @@ object PositionShare {
         /** The encoded depth ([Depth.code]) of a candidate move, drawn as a depth icon at the left of the row. */
         val plies: Int? = null,
         /** The dots of the "XG" icon drawn instead, for a play one of XG's Rollers evaluated ([XgImport.rollerDots]). */
-        val xg: Int? = null)
+        val xg: Int? = null,
+        /** The play is from XG's opening book: a book icon is drawn ([XgImport.isBook]). */
+        val book: Boolean = false,
+        /** The play was rolled out by XG: a die icon is drawn ([XgImport.isRollout]). */
+        val rollout: Boolean = false)
 
     fun text(context: Context, text: String) {
         val send = Intent(Intent.ACTION_SEND).apply {
@@ -401,7 +411,7 @@ object PositionShare {
             return shown.map { i ->
                 val c = a.candidates[i]
                 line("${i + 1}. ${MoveNotation.format(board, player, c.move)}", c.equity, a.bestEquity, i == playedIndex)
-                    .copy(chances = chancesText(c.probs), plies = c.plies, xg = XgImport.rollerDots(c, a))
+                    .copy(chances = chancesText(c.probs), plies = c.plies, xg = XgImport.rollerDots(c, a), book = XgImport.isBook(c, a), rollout = XgImport.isRollout(c, a))
             }
         }
         val e = cube ?: return emptyList()
@@ -528,7 +538,7 @@ object PositionShare {
             val textX = if (l.plies != null) pad + iconW + iconGap else pad
             l.plies?.let { plies ->
                 val iconTop = line1 - text * 0.35f - iconH / 2f
-                drawDepthIcon(c, Depth.of(plies), pad, iconTop, iconW, iconH, dark, rowTint, xg = l.xg)
+                drawDepthIcon(c, Depth.of(plies), pad, iconTop, iconW, iconH, dark, rowTint, xg = l.xg, book = l.book, rollout = l.rollout)
             }
             c.drawText(l.text + if (l.played) "   (${l.tag ?: playedTag} · ${l.severity.label})" else "", textX, line1, if (l.played) bold else sans)
             c.drawText(eq(l.equity), w - pad - text * 5.5f, mid, mono)

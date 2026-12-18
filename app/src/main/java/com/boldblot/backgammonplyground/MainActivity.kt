@@ -327,7 +327,7 @@ class MainActivity : ComponentActivity() {
             composable("history") {
                 HistoryScreen(
                     app,
-                    onReview = { id -> nav.navigate("review/$id") },
+                    onReview = { id -> nav.navigate("review/$id?game=1") },
                     onQuiz = { id -> nav.navigate("gamequizmenu?match=$id") },
                     onBack = { nav.popBackStack() },
                     onImported = gameVm::queueAnalysis,

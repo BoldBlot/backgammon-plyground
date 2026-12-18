@@ -128,6 +128,9 @@ class Board private constructor(private val cells: IntArray) {
     fun isHit(player: Int, step: Step): Boolean =
         step.to != OFF && count(Player.other(player), 23 - step.to) == 1
 
+    /** The same position with the players exchanged (each side's checkers keep their own orientation). */
+    fun swapped(): Board = Board(cells.copyOfRange(25, 50) + cells.copyOfRange(0, 25))
+
     fun toList(): List<Int> = cells.toList()
 
     override fun equals(other: Any?): Boolean = other is Board && cells.contentEquals(other.cells)

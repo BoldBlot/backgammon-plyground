@@ -269,12 +269,41 @@ object XgImport {
     /** The dots of the "XG" icon for a level named [level]: XG Roller none, XG Roller+ one, XG Roller++ two; else null. */
     fun rollerDots(level: String?): Int? = ROLLERS.firstOrNull { levelName(it) == level }?.let { it - ROLLERS.first }
 
+    /** XG's opening book among its level numbers. */
+    private val BOOK = 998..999
+
     /**
-     * [rollerDots] of play [c] in [analysis]. Matches imported before 0.10.16 kept only the analysis's level: its
-     * plays at the deepest depth code are taken to be at that level.
+     * [rollerDots] of play [c] in [analysis]: its own level when it has one. Only when no play of the analysis has a
+     * level of its own (what a match imported before 0.10.16 looks like: it kept only the analysis's level) are the
+     * plays at the deepest depth code taken to be at the analysis's level. A later import always has at least the
+     * Roller play that gave the analysis its level, so its 4-ply plays next to a Roller play get no XG icon.
      */
-    fun rollerDots(c: Candidate, analysis: CheckerAnalysis): Int? = c.xgLevel?.let { rollerDots(levelName(it)) }
-        ?: rollerDots(analysis.level).takeIf { Depth.of(c.plies).plies == Depth.MAX_SEARCH_PLIES }
+    fun rollerDots(c: Candidate, analysis: CheckerAnalysis): Int? =
+        if (c.xgLevel != null) rollerDots(levelName(c.xgLevel))
+        else if (analysis.candidates.any { it.xgLevel != null }) null
+        else rollerDots(analysis.level).takeIf { Depth.of(c.plies).plies == Depth.MAX_SEARCH_PLIES }
+
+    /**
+     * Whether play [c] of [analysis] comes from XG's opening book (drawn with a book icon): its own level says so,
+     * or, in a match imported before the book levels were kept, the analysis is the book's and the play is at the
+     * deepest depth code (the same rule as [rollerDots]).
+     */
+    fun isBook(c: Candidate, analysis: CheckerAnalysis): Boolean =
+        if (c.xgLevel != null) c.xgLevel in BOOK
+        else if (analysis.candidates.any { it.xgLevel != null }) false
+        else analysis.level == levelName(BOOK.first) && Depth.of(c.plies).plies == Depth.MAX_SEARCH_PLIES
+
+    /** XG's rollout level number. */
+    private const val ROLLOUT = 100
+
+    /** Whether play [c] of [analysis] was rolled out by XG (drawn with a die icon): the same rule as [isBook]. */
+    fun isRollout(c: Candidate, analysis: CheckerAnalysis): Boolean =
+        if (c.xgLevel != null) c.xgLevel == ROLLOUT
+        else if (analysis.candidates.any { it.xgLevel != null }) false
+        else analysis.level == levelName(ROLLOUT) && Depth.of(c.plies).plies == Depth.MAX_SEARCH_PLIES
+
+    /** A play's XG level kept on the [Candidate]: for the Roller, opening-book and rollout icons, nothing else. */
+    fun keptLevel(level: Int): Int? = level.takeIf { it in ROLLERS || it in BOOK || it == ROLLOUT }
 
     /** XG's name for an analysis level ("3-ply", "XG Roller++", "rollout"). */
     fun levelName(level: Int): String = when (level) {
@@ -399,7 +428,7 @@ object XgImport {
             // XG lists an illegal play among its candidates: that one is left out. Any other mismatch is not this turn.
             val move = byBoard[board(p.after, d.player)] ?: if (d.illegal != null) return@mapNotNull null else return null
             if (!p.eval[6].isFinite()) return null
-            Candidate(move, p.eval[6], probs(p.eval), depthCode(p.level), xgLevel = p.level.takeIf { it in ROLLERS })
+            Candidate(move, p.eval[6], probs(p.eval), depthCode(p.level), xgLevel = keptLevel(p.level))
         }
         if (d.illegal != null) {
             // Not scored: XG's plays are listed, none of them as the one made.

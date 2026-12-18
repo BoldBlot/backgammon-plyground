@@ -778,8 +778,11 @@ fun HistoryScreen(
             MatImport.replay(f.match, side, skipBad = f.xg != null).let { im -> if (f.xg != null) XgImport.withAnalysis(im, f.xg, side) else im }
         }
         f.xg?.let {
-            val rollers = im.games.sumOf { g -> g.state.decisions.sumOf { d -> d.checker?.candidates?.count { c -> c.xgLevel != null } ?: 0 } }
-            AppLog.i("Import: .xg analysis, $rollers plays evaluated by XG's Rollers")
+            val plays = im.games.flatMap { g -> g.state.decisions.mapNotNull { d -> d.checker } }
+            val rollers = plays.sumOf { a -> a.candidates.count { c -> com.boldblot.backgammonplyground.core.XgImport.rollerDots(c, a) != null } }
+            val book = plays.sumOf { a -> a.candidates.count { c -> com.boldblot.backgammonplyground.core.XgImport.isBook(c, a) } }
+            val rolled = plays.sumOf { a -> a.candidates.count { c -> com.boldblot.backgammonplyground.core.XgImport.isRollout(c, a) } }
+            AppLog.i("Import: .xg analysis, $rollers plays evaluated by XG's Rollers, $book from its opening book, $rolled rolled out")
         }
         if (watched) AppLog.i("Import: neither player (watched) ${im.names[0]} vs ${im.names[1]}, both players' mistakes: $both")
         onImported(app.repository.importMatch(im, both, withAnalysis = f.xg != null, minError = settings?.newErrorsMin ?: 0f, watched = watched))

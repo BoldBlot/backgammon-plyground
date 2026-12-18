@@ -40,7 +40,7 @@ data class Candidate(
     /** Cubeless: win, win gammon, win backgammon, lose gammon, lose backgammon. */
     val probs: List<Float>,
     val plies: Int,
-    /** XG's level of a play read from an .xg file when it is one of its Rollers (1000-1002), for its icon. */
+    /** XG's level of a play read from an .xg file when it is one of its Rollers (1000-1002) or from its opening book (998, 999) or rolled out (100), for its icon. */
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val xgLevel: Int? = null,
 )

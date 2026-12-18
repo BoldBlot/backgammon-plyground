@@ -252,6 +252,24 @@ class MatchCube(
     }
 }
 
+/**
+ * The cubeless equity of a position for the player on roll ([ctx].onRoll), per unit of the cube: money,
+ * wins minus losses with their gammons and backgammons; a match, the dead cube at the cube's value
+ * in money-equivalent terms (Kazaross MET). Null without the five chances.
+ */
+fun cubelessEquity(probs: List<Float>, ctx: CubeContext): Double? {
+    if (probs.size < 5) return null
+    if (ctx.matchLength <= 0) return (2 * probs[0] - 1 + probs[1] + probs[2] - probs[3] - probs[4]).toDouble()
+    val me = ctx.onRoll
+    val a = ctx.matchLength - ctx.score[me]
+    val b = ctx.matchLength - ctx.score[Player.other(me)]
+    if (a <= 0 || b <= 0) return null
+    val v = ctx.cube.value
+    // The cube life does not enter the dead cube.
+    val m = MatchCube(MatchEquityTable(), probs, a, b, ctx.crawford, 0.68)
+    return m.toEmg(m.dead(v), v)
+}
+
 /** Money cubeful equity per unit cube for the player on roll (Janowski), Jacoby while centred. */
 fun moneyJanowski(p: List<Float>, x: Double, owner: CubeView, jacoby: Boolean): Double {
     val w = p[0].toDouble()
