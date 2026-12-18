@@ -6,7 +6,7 @@
 - An answer judged again by "Analyze again" keeps the grade it had. A desktop that is not updated ignores the
   grades you change and the answer times.
 
-## 0.11.6 — 2026-12-18 (build 151, internal test)
+## 0.11.6 — 2026-12-18 (build 151)
 
 - **Cubeless equity as XG shows it.** Under the winning chances of a cube decision: a bar from −1 to +1 with a marker at
   the equity, and two numbers, **N** (the cube as it is) and **D** (after a double and take: in money twice N, in a match
