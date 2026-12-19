@@ -33,6 +33,16 @@ import kotlin.math.sqrt
  */
 internal class GamesSearch(private val handle: Long) {
     private var handles = LongArray(0)
+    private var luckHandles = LongArray(0)
+    private var luckBase = 0L
+
+    /**
+     * Fast T-Roller (Settings → Advanced engine settings; approximate): the cube games stop early once the decision is clear ([cubeClear]) and the
+     * 21-roll luck term comes from the compact net ([luckHandle]); the game itself is played with the wide one.
+     */
+    @Volatile var fast = false
+    /** The compact net's engine handle for the luck term, 0 when there is none (or the compact net is the main one). */
+    @Volatile var luckHandle = 0L
     private var mets = emptyArray<MatchEquityTable>()
     private var pool: ExecutorService? = null
     private var poolSize = 0
@@ -51,13 +61,30 @@ internal class GamesSearch(private val handle: Long) {
         }
     }
 
+    /** Workers 0 until [n] have a handle of the luck net too (after [ensure]). */
+    private fun ensureLuck(n: Int) {
+        val base = luckHandle
+        if (luckBase != base) { luckHandles = LongArray(0); luckBase = base }
+        if (luckHandles.size < n) {
+            val old = luckHandles.size
+            luckHandles = LongArray(n) { if (it < old) luckHandles[it] else PureTdNative.nativeShare(base, 1).also { h -> check(h != 0L) { "PureTD luck worker failed" } } }
+        }
+    }
+
     /** What the games of one decision share: the score (the side the values are for is [a] away), the cube rule and the dice. */
-    private inner class Setup(val a: Int, val b: Int, val crawford: Boolean, val turns: Int, val seed: Long, val mon: SearchMonitor?) {
+    private inner class Setup(val a: Int, val b: Int, val crawford: Boolean, val turns: Int, val seed: Long, val mon: SearchMonitor?, val luckNet: Boolean = false) {
         val perm1 = shuffled(seed * 31 + 1)
         val perm2 = shuffled(seed * 31 + 2)
 
         /** Each side's weights (ours first) of its 5 probabilities in its match-winning chance, by cube level. */
         val weights = gameWeights(mets[0], a, b, crawford)
+
+        /** The trees of the first two turns, shared by the games of this decision (the first turn is the same in every game, the second one of 21). */
+        private val treeCache = java.util.concurrent.ConcurrentHashMap<String, FloatArray>()
+        private fun treeOf(h: Long, s: IntArray, w: FloatArray, wi: Int, t: Int): FloatArray {
+            fun compute() = PureTdNative.nativeCubeTree(h, s, 1, w) ?: error("PureTD tree failed")
+            return if (t <= 1) treeCache.computeIfAbsent(s.joinToString(",") + "/" + wi) { compute() } else compute()
+        }
 
         private fun shuffled(seed: Long): IntArray {
             val r = SplittableRandom(seed)
@@ -114,7 +141,7 @@ internal class GamesSearch(private val handle: Long) {
                 val r = roll(g, t, rnd)
                 val w = weights[Integer.numberOfTrailingZeros(v).coerceAtMost(7)]
                 // The luck of this roll: every roll played and valued as the game would, one level deep.
-                val tree = PureTdNative.nativeCubeTree(h, s, 1, w) ?: error("PureTD tree failed")
+                val tree = treeOf(if (luckNet) luckHandles[k] else h, s, w, Integer.numberOfTrailingZeros(v).coerceAtMost(7), t)
                 val oview = when (view) { CubeView.MINE -> CubeView.THEIRS; CubeView.THEIRS -> CubeView.MINE; else -> view }
                 val lo = minOf(r / 6, r % 6); val hi = maxOf(r / 6, r % 6)
                 var mean = 0.0; var actual = 0.0
@@ -136,7 +163,8 @@ internal class GamesSearch(private val handle: Long) {
                     ov.s.copyInto(s); q = ov.q; race = ov.race; pips = ov.pips
                     t++; continue
                 }
-                val pts = PureTdNative.nativePlay(h, s, r / 6 + 1, r % 6 + 1, w, out)
+                // With the compact net's tree the thrown roll is played with the wide net, the low die first (as the GPU path does).
+                val pts = if (luckNet) PureTdNative.nativePlay(h, s, lo + 1, hi + 1, w, out) else PureTdNative.nativePlay(h, s, r / 6 + 1, r % 6 + 1, w, out)
                 check(pts >= 0) { "PureTD play failed" }
                 if (pts > 0) return ours(met.after(me, opp, crawford, pts * v, 0))
                 q = invertProbs(List(5) { out[it] }); race = out[5]; pips = out[6]
@@ -149,11 +177,15 @@ internal class GamesSearch(private val handle: Long) {
      * Runs [games] games of each of [jobs] things over [threads] workers, game by game (every job on a game's
      * dice before the next game): result[job] holds the games that finished for every job, in the same order.
      */
-    private fun play(jobs: Int, games: Int, threads: Int, mon: SearchMonitor?, workerInit: (() -> Unit)?, one: (k: Int, job: Int, g: Int) -> Double): Array<DoubleArray> {
+    private fun play(jobs: Int, games: Int, threads: Int, mon: SearchMonitor?, workerInit: (() -> Unit)?, stop: ((Array<DoubleArray>, Int) -> Boolean)? = null, one: (k: Int, job: Int, g: Int) -> Double): Array<DoubleArray> {
         val res = Array(jobs) { DoubleArray(games) }
         val ok = BooleanArray(games)
         val next = AtomicInteger(0)
         val done = AtomicInteger(0)
+        // Early stopping: the rule is asked at STOP_FIRST, STOP_FIRST + STOP_STEP, ... games, in order, each time the games before that point have all
+        // finished, so the point where it stops does not depend on the timing; the games after it are dropped.
+        val lock = Any(); var prefix = 0; var nextCheck = STOP_FIRST
+        val stopAt = AtomicInteger(-1)
         val n = threads.coerceIn(1, games)
         mon?.report(WHAT, 0, games)
         val tasks = (0 until n).map { k ->
@@ -161,19 +193,29 @@ internal class GamesSearch(private val handle: Long) {
                 workerInit?.invoke()
                 while (true) {
                     val g = next.getAndIncrement()
-                    if (g >= games || mon?.stop == true) break
+                    if (g >= games || mon?.stop == true || stopAt.get() >= 0) break
                     var good = true
                     for (job in 0 until jobs) {
                         val v = one(k, job, g)
                         if (v.isNaN()) { good = false; break }
                         res[job][g] = v
                     }
-                    if (good) { ok[g] = true; mon?.report(WHAT, done.incrementAndGet(), games) }
+                    if (good) {
+                        synchronized(lock) {
+                            ok[g] = true
+                            while (prefix < games && ok[prefix]) prefix++
+                            if (stop != null && stopAt.get() < 0) while (nextCheck <= prefix && nextCheck < games) {
+                                if (stop(res, nextCheck)) { stopAt.set(nextCheck); break }
+                                nextCheck += STOP_STEP
+                            }
+                        }
+                        mon?.report(WHAT, done.incrementAndGet(), games)
+                    }
                 }
             }
         }
         requireNotNull(pool).invokeAll(tasks).forEach { it.get() }
-        val kept = (0 until games).filter { ok[it] }
+        val kept = (0 until games).filter { ok[it] && (stopAt.get() < 0 || it < stopAt.get()) }
         return Array(jobs) { j -> DoubleArray(kept.size) { res[j][kept[it]] } }
     }
 
@@ -213,7 +255,7 @@ internal class GamesSearch(private val handle: Long) {
     }
 
     /** No double and Double/take (normalized, at the current cube), the standard error of their difference, and the games played of those asked for. */
-    class CubeGames(val nd: Double, val dt: Double, val spread: Double, val played: Int, val games: Int)
+    class CubeGames(val nd: Double, val dt: Double, val spread: Double, val played: Int, val games: Int, val fast: Boolean = false, val early: Boolean = false)
 
     /**
      * The cube decision of the side on roll in [s] (turn 0; [a] away against [b]) with the cube at [v], centred
@@ -222,17 +264,25 @@ internal class GamesSearch(private val handle: Long) {
      */
     fun cube(s: IntArray, a: Int, b: Int, crawford: Boolean, owner: Int, v: Int, games: Int, turns: Int, threads: Int, mon: SearchMonitor?, workerInit: (() -> Unit)?, d: Boolean = false): CubeGames? {
         ensure(threads.coerceIn(1, games))
-        val set = Setup(a, b, crawford, turns, seed(listOf(s), a, b, crawford, owner, v), mon)
+        // Fast T-Roller: the compact net's luck term, early stopping. Off when the setting is off; the luck net also when there is none.
+        val fast = this.fast
+        val luckNet = fast && luckHandle != 0L
+        if (luckNet) ensureLuck(threads.coerceIn(1, games))
+        val set = Setup(a, b, crawford, turns, seed(listOf(s), a, b, crawford, owner, v), mon, luckNet)
         val q = onRollProbs(s); val (race, pips) = raceAndPips(s)
         val firsts = if (d) cubeFirsts(s, a, b, crawford, owner, v, threads) else null
-        val r = play(2, games, threads, mon, workerInit) { k, job, g ->
+        val win = mets[0].after(a, b, crawford, v, 0); val lose = mets[0].after(a, b, crawford, 0, v)
+        val stop = if (fast) { res: Array<DoubleArray>, m: Int -> cubeClear(res[0], res[1], m, win, lose, FAST_Z) } else null
+        val r = play(2, games, threads, mon, workerInit, stop) { k, job, g ->
             if (job == 0) set.game(k, g, s, q, race, pips, owner, v, false, firsts?.get(0)) else set.game(k, g, s, q, race, pips, 2, 2 * v, false, firsts?.get(1))
         }
         val n = r[0].size
         if (n < minOf(MIN_GAMES, games)) return null
+        // Stopped by the rule (not by the user): a complete answer.
+        val early = stop != null && n < games && mon?.stop != true
         val scale = (mets[0].after(a, b, crawford, v, 0) - mets[0].after(a, b, crawford, 0, v)) / 2
         val diff = DoubleArray(n) { r[0][it] - r[1][it] }
-        return CubeGames(emg(a, b, crawford, r[0].average(), v), emg(a, b, crawford, r[1].average(), v), if (scale > 1e-12) se(diff) / scale else 0.0, n, games)
+        return CubeGames(emg(a, b, crawford, r[0].average(), v), emg(a, b, crawford, r[1].average(), v), if (scale > 1e-12) se(diff) / scale else 0.0, n, games, early || luckNet, early)
     }
 
     /**
@@ -366,6 +416,28 @@ internal class GamesSearch(private val handle: Long) {
     }
 
     companion object {
+        /** Fast T-Roller: games stop early once No double / Double-take and take / pass are this many standard errors apart (checked at 72, 108, 144 ... games). */
+        const val FAST_Z = 3.5
+        const val STOP_FIRST = 72
+        const val STOP_STEP = 36
+
+        /**
+         * The cube decision of the first [m] games (r0: No double, r1: Double/take, match-winning chance of ours) is clear: No double against
+         * min(Double/take, pass) apart by [z] standard errors of the difference, and Double/take against pass (1.0, normalized) by [z] errors of its own.
+         */
+        fun cubeClear(r0: DoubleArray, r1: DoubleArray, m: Int, win: Double, lose: Double, z: Double): Boolean {
+            if (win - lose < 1e-12) return false
+            val k = 2.0 / (win - lose)
+            fun emg(x: Double) = (2 * x - (win + lose)) / (win - lose)
+            var s0 = 0.0; var s1 = 0.0
+            for (i in 0 until m) { s0 += r0[i]; s1 += r1[i] }
+            val nd = emg(s0 / m); val dt = emg(s1 / m)
+            var sd = 0.0; var st = 0.0
+            val md = (s0 - s1) / m; val mt = s1 / m
+            for (i in 0 until m) { val d = r0[i] - r1[i] - md; sd += d * d; val t = r1[i] - mt; st += t * t }
+            val sed = k * Math.sqrt(sd / m / (m - 1)); val sedt = k * Math.sqrt(st / m / (m - 1))
+            return Math.abs(nd - minOf(dt, 1.0)) > z * sed && Math.abs(dt - 1.0) > z * sedt
+        }
         /** D's gate (EMG): rolls whose second-best 1-ply play is further behind keep the games' 1-ply pick. */
         const val D_GATE = 0.02
         /** A stopped search needs this many finished games to count; otherwise the stage before it stands. */

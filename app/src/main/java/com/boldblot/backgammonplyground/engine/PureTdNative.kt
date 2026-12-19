@@ -23,6 +23,8 @@ object PureTdNative {
     /** Probabilities for the side that just moved (turn = the other side), 5 per position. */
     @JvmStatic external fun nativePostProbs(handle: Long, states: IntArray, plies: Int, matchWeights: FloatArray?): FloatArray?
     /** Money cube decision for the side on roll: {nd, dt, 5 cubeless probabilities}. */
+    /** Cubeful network values of int[29 n] positions for the three cube states: float[3 n]. */
+    @JvmStatic external fun nativeCubefulViews(handle: Long, states: IntArray): FloatArray?
     @JvmStatic external fun nativeCube(handle: Long, state: IntArray, plies: Int, owner: Int, jacoby: Boolean): FloatArray?
     /**
      * The match cube search tree from [state], [levels] rolls deep (see ptd_cube_tree): the points

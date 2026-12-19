@@ -70,16 +70,18 @@ data class CubeEval(
     val level: String? = null,
     /** Made by a search that has changed since ([markedObsolete]): analyzed again the next time the quiz shows it. */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val obsolete: Boolean = false,
+    /** T-Roller's games with the fast (approximate) speed-ups: stopped early when the decision was clear, the luck term from the compact net. */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val fast: Boolean = false,
 ) {
     /** Read from a file of another program, not worked out by one of PlyGround's engines. */
     val imported: Boolean get() = level != null
 
-    /** "PureTD 4-ply"; "Engine unknown, 4-ply" or "Engine unknown" for what older analyses recorded; " (obsolete)" after it. */
+    /** "PureTD 4-ply"; "Engine unknown, 4-ply" or "Engine unknown" for what older analyses recorded; ", fast (approximate)" after a fast T-Roller; " (obsolete)" after it. */
     val label: String get() {
         if (level != null) return "${engine ?: UNKNOWN_ENGINE} $level"
         val depth = plies?.let { Depth.of(it).label(cube = true) }
         return (if (engine != null) listOfNotNull(engine, depth).joinToString(" ") else listOfNotNull(UNKNOWN_ENGINE, depth).joinToString(", ")) +
-            if (obsolete) OBSOLETE else ""
+            (if (fast) FAST_LABEL else "") + if (obsolete) OBSOLETE else ""
     }
 
     /** This evaluation marked obsolete; one read from another program's file stays as it is. */
@@ -346,6 +348,9 @@ const val SEARCH_VERSION = 2
 
 /** After the label of an obsolete analysis. */
 const val OBSOLETE = " (obsolete)"
+
+/** After the label of a cube decision made with fast T-Roller's approximations (Advanced engine settings). */
+const val FAST_LABEL = ", fast (approximate)"
 
 fun plyLabel(plies: Int): String = Depth.of(plies).label()
 

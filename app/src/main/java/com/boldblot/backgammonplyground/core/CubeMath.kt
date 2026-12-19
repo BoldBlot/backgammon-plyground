@@ -128,6 +128,9 @@ class MatchEquityTable(private val g: Double = 0.270, private val bg: Double = 0
     }
 }
 
+/** The cash point by bisection (40 steps) instead of the closed form: the reference of CashPointClosedFormTest, never on in the app. */
+@JvmField internal var CASH_BISECTION = false
+
 /**
  * Match cube analysis of one position (player P on roll needs [a], opponent O needs [b]) from
  * cubeless probabilities: our own Janowski in MWC space, cash and take points worked out up the
@@ -186,11 +189,26 @@ class MatchCube(
             else -> {
                 var lo = 0.0
                 var hi = 1.0
-                repeat(40) {
-                    val mid = (lo + hi) / 2
-                    if (takeValueForDoubler(isP, v, mid) < cash) lo = mid else hi = mid
+                if (!CASH_BISECTION) {
+                    // The doubler's value when taken is piecewise linear in q, with one kink: where the taker (at 2v) reaches
+                    // its own cash point. Between the ends and the kink, the crossing of the cash is found by interpolation.
+                    var flo = takeValueForDoubler(isP, v, 0.0)
+                    var fhi = takeValueForDoubler(isP, v, 1.0)
+                    if (canDouble(!isP, 2 * v)) {
+                        val kink = 1 - cashPoint(!isP, 2 * v)
+                        if (kink > 0.0 && kink < 1.0) {
+                            val fk = takeValueForDoubler(isP, v, kink)
+                            if (fk < cash) { lo = kink; flo = fk } else { hi = kink; fhi = fk }
+                        }
+                    }
+                    if (fhi - flo > 1e-15) lo + (cash - flo) * (hi - lo) / (fhi - flo) else (lo + hi) / 2
+                } else {
+                    repeat(40) {
+                        val mid = (lo + hi) / 2
+                        if (takeValueForDoubler(isP, v, mid) < cash) lo = mid else hi = mid
+                    }
+                    (lo + hi) / 2
                 }
-                (lo + hi) / 2
             }
         }
         cashPoints[key] = r

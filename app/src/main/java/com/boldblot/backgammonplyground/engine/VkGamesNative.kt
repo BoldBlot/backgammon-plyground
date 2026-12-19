@@ -29,9 +29,13 @@ internal object VkGamesNative {
 
     /** device -1 = the first suitable GPU; [cpu] = the network on the CPU threads (same arithmetic). 0 on failure. */
     @JvmStatic external fun nativeOpen(net: String, bearoff: String, threads: Int, maxRows: Int, device: Int, fma: Boolean, cpu: Boolean): Long
+    /** The luck net (the compact network): the 21 rolls' values of each turn come from it, the roll thrown is played with the wide one. */
+    @JvmStatic external fun nativeLuckNet(h: Long, net: String): Boolean
     @JvmStatic external fun nativeDevice(h: Long): String
     /** states int[29 n], weights float[10 n], dice int[2 n] -> float[205 n] (layout in vkgames.c), null on a GPU error. */
     @JvmStatic external fun nativeStep(h: Long, states: IntArray, weights: FloatArray, dice: IntArray, n: Int): FloatArray?
+    /** [nativeStep] with the luck net ([nativeLuckNet]): the 21 rolls' values from it; plain when none is open. */
+    @JvmStatic external fun nativeStepLuck(h: Long, states: IntArray, weights: FloatArray, dice: IntArray, n: Int): FloatArray?
     /** ms in moves, network, pick; rows. */
     @JvmStatic external fun nativeStats(h: Long): DoubleArray
     @JvmStatic external fun nativeClose(h: Long)

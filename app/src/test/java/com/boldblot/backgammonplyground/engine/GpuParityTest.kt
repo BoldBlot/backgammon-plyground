@@ -74,6 +74,41 @@ class GpuParityTest {
         }
     }
 
+    /** Fast T-Roller (early stopping, the compact net's luck term): the GPU's values are the processor's, bit for bit, and so is where it stops. */
+    @Test
+    fun `fast T-Roller values are the same on the GPU`() {
+        val (e, gpu) = open() ?: run { assumeTrue("no GPU library or device", false); return }
+        val compact = TestEngine.compact
+        val dir = File(File(System.getProperty("bg.datadir")).parentFile, "puretd")
+        try {
+            assumeTrue("no compact net", compact != null)
+            assertTrue("the luck net opens on the GPU", gpu.openLuckNet("$dir/prob5_compact.ptw"))
+            val code = GameSearch.TC144.code
+            var fastSeen = 0
+            for (x in cubes) {
+                val s = PositionIds.parseXgid(x)
+                val ctx = CubeContext(s.matchLength, s.score, s.crawford, s.jacoby, s.cube, s.onRoll)
+                e.setFast(true, compact!!.nativeHandle)
+                e.gpu = null
+                e.cubeDecision(s.board, ctx, Depth(1).code)
+                val cpu = e.cubeDecision(s.board, ctx, code)
+                e.gpu = gpu
+                e.cubeDecision(s.board, ctx, Depth(1).code)
+                val g = e.cubeDecision(s.board, ctx, code)
+                assertEquals(x, cpu.noDouble, g.noDouble, 0f)
+                assertEquals(x, cpu.doubleTake, g.doubleTake, 0f)
+                assertEquals(x, cpu.spread, g.spread)
+                assertEquals(x, cpu.fast, g.fast)
+                if (cpu.plies == code && cpu.fast) fastSeen++
+            }
+            assertTrue("no decision was played with the fast games", fastSeen > 0)
+        } finally {
+            e.setFast(false, 0L)
+            e.gpu = null
+            gpu.close()
+        }
+    }
+
     @Test
     fun `the GPU check reports a verdict`() {
         val (_, gpu) = open() ?: run { assumeTrue("no GPU library or device", false); return }

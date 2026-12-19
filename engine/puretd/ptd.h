@@ -89,6 +89,8 @@ int ptd_best_move(const ptd_engine *e, const BoardState *s, int d1, int d2, int 
  * cubeless pre-roll probabilities for the player on roll at the same depth. Jacoby applies while
  * the cube is centred. Returns 0, or -1 without a cubeful net.
  */
+/* Cubeful network values of n positions for the three cube states (centred, side on roll's, opponent's): out[3 k + view]. */
+int ptd_cubeful_views(const ptd_engine *e, const BoardState *s, int n, float *out);
 int ptd_cube(const ptd_engine *e, const BoardState *s, int plies, int owner, int jacoby,
              float *nd, float *dt, float probs[5]);
 

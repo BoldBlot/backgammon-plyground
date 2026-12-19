@@ -130,6 +130,7 @@ class PlyGroundApp : Application() {
                 engine.backgroundThreads = it.backgroundThreads.takeIf { n -> n > 0 } ?: EngineService.defaultBackgroundThreads(engine.cores)
                 engine.backgroundLow = it.backgroundPriority == BackgroundPriority.LOW
                 engine.net = it.puretdNet
+                engine.fastTRoller = it.fastTRoller
                 engine.gpuWanted = if (it.gpuGames) it.gpuSetting() else null
                 // Logged when it changes: GPU games switched on but not run, and why.
                 val off = it.gpuOffReason()

@@ -23,6 +23,11 @@ import kotlin.math.sqrt
  * moves) runs while another's rows are on the GPU.
  */
 internal class GpuGames(ptdHandle: Long, private val vk: Long, private val threads: Int, private val lanes: Int = 2) {
+    /** The luck net (the compact network) is open on the GPU handle: fast T-Roller can use it. Set by the engine service. */
+    @Volatile var luckNet = false
+    /** The luck net was asked for when this handle opened (whether or not it opened): the service reopens the games when the setting changes. */
+    @Volatile var luckWanted = false
+
     companion object {
         /** The GPU load limit, per cent (Settings → Advanced engine settings; 100: no pauses). */
         @Volatile var load: Int = 100
@@ -100,7 +105,7 @@ internal class GpuGames(ptdHandle: Long, private val vk: Long, private val threa
         }
 
         /** Plays [list] to the end in lockstep; false on a GPU error or when [mon] asks to stop. */
-        fun run(list: List<G>, a: Int, b: Int, crawford: Boolean, turns: Int, weights: Array<FloatArray>, roll: (G) -> Int, mon: SearchMonitor?): Boolean {
+        fun run(list: List<G>, a: Int, b: Int, crawford: Boolean, turns: Int, weights: Array<FloatArray>, roll: (G) -> Int, mon: SearchMonitor?, luck: Boolean = false): Boolean {
             var active: List<G> = list
             while (active.isNotEmpty()) {
                 if (mon?.stop == true) return false
@@ -136,7 +141,7 @@ internal class GpuGames(ptdHandle: Long, private val vk: Long, private val threa
                     dice[2 * i] = x.r / 6 + 1; dice[2 * i + 1] = x.r % 6 + 1
                 }
                 val k1 = System.nanoTime()
-                val out = VkGamesNative.nativeStep(vk, st, wt, dice, n) ?: return false
+                val out = (if (luck) VkGamesNative.nativeStepLuck(vk, st, wt, dice, n) else VkGamesNative.nativeStep(vk, st, wt, dice, n)) ?: return false
                 val k2 = System.nanoTime()
                 // The GPU load limit (Settings): a pause after each step, so the GPU is busy [load] per cent of the time and the
                 // screen keeps its frames.
@@ -222,7 +227,7 @@ internal class GpuGames(ptdHandle: Long, private val vk: Long, private val threa
     /** [GamesSearch.cube] on the GPU; [firsts] = D's first moves of the two lines (or null). Null on a GPU error or a stop. */
     fun cube(
         s: IntArray, a: Int, b: Int, crawford: Boolean, owner: Int, v: Int, games: Int, turns: Int,
-        firsts: List<Map<Int, GamesSearch.Ov>>?, mon: SearchMonitor?,
+        firsts: List<Map<Int, GamesSearch.Ov>>?, mon: SearchMonitor?, fast: Boolean = false,
     ): GamesSearch.CubeGames? {
         val seed = seed(listOf(s), a, b, crawford, owner, v)
         val weights = gameWeights(met0, a, b, crawford)
@@ -234,16 +239,38 @@ internal class GpuGames(ptdHandle: Long, private val vk: Long, private val threa
             all += G(g, 1, s.copyOf(), q0, race0, pips0, 2, 2 * v, SplittableRandom(seed * 1_000_003L + g), firsts?.get(1))
         }
         val roll = roller(seed)
-        val per = (games + lanes - 1) / lanes
-        val ok = lanePool.invokeAll((0 until lanes).map { l ->
-            Callable { laneSet[l].run(all.subList(minOf(2 * games, 2 * l * per), minOf(2 * games, 2 * (l + 1) * per)), a, b, crawford, turns, weights, roll, mon) }
-        }).all { it.get() }
-        if (!ok) return null
-        val r0 = DoubleArray(games) { all[2 * it].result }; val r1 = DoubleArray(games) { all[2 * it + 1].result }
+        // Fast T-Roller: early stopping, the games run in waves of STOP_FIRST; the rule is asked at the same points as GamesSearch's (72, 108, 144 ...) once
+        // the games before them are done, and the games after the stop are dropped, so the values equal the CPU's. The luck term from the luck net.
+        val z = if (fast) GamesSearch.FAST_Z else 0.0
+        val luck = fast && luckNet
+        val winM = met0.after(a, b, crawford, v, 0); val loseM = met0.after(a, b, crawford, 0, v)
+        var done = 0; var stopAt = -1; var nextCheck = GamesSearch.STOP_FIRST
+        while (done < games && stopAt < 0) {
+            val hi = if (z > 0.0) minOf(games, done + GamesSearch.STOP_FIRST) else games
+            val sub = all.subList(2 * done, 2 * hi)
+            val per = (hi - done + lanes - 1) / lanes
+            val ok = lanePool.invokeAll((0 until lanes).map { l ->
+                Callable { laneSet[l].run(sub.subList(minOf(sub.size, 2 * l * per), minOf(sub.size, 2 * (l + 1) * per)), a, b, crawford, turns, weights, roll, mon, luck) }
+            }).all { it.get() }
+            if (!ok) return null
+            done = hi
+            if (z > 0.0) {
+                val x0 = DoubleArray(done) { all[2 * it].result }; val x1 = DoubleArray(done) { all[2 * it + 1].result }
+                while (nextCheck <= done && nextCheck < games) {
+                    if (GamesSearch.cubeClear(x0, x1, nextCheck, winM, loseM, z)) { stopAt = nextCheck; break }
+                    nextCheck += GamesSearch.STOP_STEP
+                }
+            }
+        }
+        val n = if (stopAt >= 0) stopAt else games
+        val r0 = DoubleArray(n) { all[2 * it].result }; val r1 = DoubleArray(n) { all[2 * it + 1].result }
         val scale = (met0.after(a, b, crawford, v, 0) - met0.after(a, b, crawford, 0, v)) / 2
-        val diff = DoubleArray(games) { r0[it] - r1[it] }
-        return GamesSearch.CubeGames(emg(a, b, crawford, r0.average(), v), emg(a, b, crawford, r1.average(), v), if (scale > 1e-12) se(diff) / scale else 0.0, games, games)
+        val diff = DoubleArray(n) { r0[it] - r1[it] }
+        return GamesSearch.CubeGames(emg(a, b, crawford, r0.average(), v), emg(a, b, crawford, r1.average(), v), if (scale > 1e-12) se(diff) / scale else 0.0, n, games, stopAt >= 0 || luck, stopAt >= 0)
     }
+
+    /** Opens the luck net (the compact network) on the GPU handle for fast T-Roller; false (and no luck net) when it fails. */
+    fun openLuckNet(path: String): Boolean { luckNet = VkGamesNative.nativeLuckNet(vk, path); return luckNet }
 
     fun close() {
         lanePool.shutdownNow()

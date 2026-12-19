@@ -7,6 +7,7 @@ import kotlinx.coroutines.launch
 import com.boldblot.backgammonplyground.core.AnalysisSettings
 import com.boldblot.backgammonplyground.core.CheckerAnalysis
 import com.boldblot.backgammonplyground.core.DecisionKind
+import com.boldblot.backgammonplyground.core.FAST_LABEL
 import com.boldblot.backgammonplyground.core.DecisionMath
 import com.boldblot.backgammonplyground.core.Depth
 import com.boldblot.backgammonplyground.core.EngineKind
@@ -96,7 +97,7 @@ fun positionAnalysis(p: StudyPosition, engine: EngineKind, checker: Depth, cube:
             PositionAnalysis(checker = a, label = "${name.ifBlank { engine.label }} ${Depth.of(a.plies).label()}")
         } else {
             val e = cubeDecision(p.board, p.ctx(), cube.code)
-            PositionAnalysis(cube = e, label = "${name.ifBlank { engine.label }} ${Depth.of(e.plies ?: cube.code).label(cube = true)}")
+            PositionAnalysis(cube = e, label = "${name.ifBlank { engine.label }} ${Depth.of(e.plies ?: cube.code).label(cube = true)}${if (e.fast) FAST_LABEL else ""}")
         }
     }
 

@@ -925,6 +925,32 @@ int ptd_cube(const ptd_engine *e, const BoardState *s, int plies, int owner, int
     return 0;
 }
 
+/* The cubeful network's value of each of n positions for each cube state (0 centred, 1 the side on roll's, 2 the opponent's), no
+ * action: out[3 k + view]. Chunks of 16 positions, the three views in one batch, spread over the engine's threads. */
+static void views_task(pool *p, scratch *sc, int t) {
+    int n = p->plies, k0 = 16 * t, m = n - k0 < 16 ? n - k0 : 16;
+    const BoardState *s = p->roots + k0;
+    float v[48];
+    for (int view = 0; view < 3; view++)
+        for (int k = 0; k < m; k++) {
+            float *x = sc->feats + (size_t)(view * m + k) * 200;
+            encode_state(&s[k], x);
+            x[196] = x[197] = x[198] = 0.0f;
+            x[196 + view] = 1.0f;
+            x[199] = 0.0f;
+        }
+    forward(p->e->cubeful, sc, sc->feats, 3 * m, v);
+    for (int k = 0; k < m; k++)
+        for (int view = 0; view < 3; view++) p->out[3 * (k0 + k) + view] = v[view * m + k];
+}
+
+int ptd_cubeful_views(const ptd_engine *e, const BoardState *s, int n, float *out) {
+    if (!e->cubeful || n < 1) return -1;
+    pool p = {.e = e, .fn = views_task, .n_tasks = (n + 15) / 16, .roots = s, .out = out, .plies = n};
+    run_pool(&p);
+    return 0;
+}
+
 /* ── the tree of the match cube search ────────────────────────────── */
 
 /* Race (no contact, nobody on the bar) and the average pip count of the two sides. */

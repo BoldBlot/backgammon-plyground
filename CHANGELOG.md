@@ -5,6 +5,21 @@
 - A .mat file cannot record an automatic double: a game that had one exports with the cube starting at 1.
 - An answer judged again by "Analyze again" keeps the grade it had. A desktop that is not updated ignores the
   grades you change and the answer times.
+- Fast T-Roller (Settings → Advanced engine settings, off by default) is checked on cube decisions only, and only on the PC and the
+  Galaxy S25 so far. On other phones it may be slower or faster than the figures here.
+
+## 0.11.10 — 2026-12-19 (build 155, internal test)
+
+- **T-Roller's games are a little faster, with the same numbers.** The first two turns of the games share their work between games, the
+  match cube's cash point is worked out in one step instead of 40 bisection steps, the 3-ply match cube's leaf cube lives are evaluated in
+  one batch, and on the GPU the games of one position share their moves and picks and run on a pool of workers kept between turns. Values
+  equal 0.11.9's (the cash point to better than a billionth), on the processor and on the GPU. Measured on a PC only: about 5 to 10% less
+  time for a T-Roller cube decision on the processor, 2 to 13% on the GPU. Please run the speed test on the phone and report what it says.
+- **Fast T-Roller (new setting, off by default; Settings → Advanced engine settings).** The cube games of T-Roller 144 and 288 stop as
+  soon as the decision is clear (at 72, 108, 144 … games), and each turn's luck is valued with the compact network, on the processor
+  and on the GPU alike. On a PC and a Galaxy S25 this took a third to a half off a T-Roller 144 cube decision (S25 on the GPU: 2.8 s to 1.7 s), and in the 60
+  decisions tested it changed the answer in 2 close ones (loss under 0.11 mEq on average). A cube
+  decision made this way says "fast (approximate)" in its engine description. Checker play is not affected.
 
 ## 0.11.9 — 2026-12-19 (build 154, internal test)
 

@@ -68,7 +68,7 @@ class PureTdEngine(
     override fun playsGames(ctx: CubeContext): Boolean = ctx.matchLength > 0 && matchAwareSearch
 
     /** The cube for [player] as the games count it: 0 centred, 1 its own, 2 the opponent's. */
-    private fun cubeOwner(ctx: CubeContext, player: Int) = when (view(ctx, player)) { CubeView.CENTRED -> 0; CubeView.MINE -> 1; CubeView.THEIRS -> 2 }
+    internal fun cubeOwner(ctx: CubeContext, player: Int) = when (view(ctx, player)) { CubeView.CENTRED -> 0; CubeView.MINE -> 1; CubeView.THEIRS -> 2 }
 
     override fun gameValues(ctx: CubeContext, posts: List<Board>, search: GameSearch): Pair<List<Float>, Int>? {
         val me = ctx.onRoll
@@ -107,14 +107,16 @@ class PureTdEngine(
             val s0 = state(board, me, 0)
             val (a, b) = away(ctx, me) to away(ctx, Player.other(me))
             val firsts = games.cubeFirsts(s0, a, b, ctx.crawford, cubeOwner(ctx, me), ctx.cube.value, gameThreads)
-            onGpu("${search.label}, cube") { it.cube(s0, a, b, ctx.crawford, cubeOwner(ctx, me), ctx.cube.value, search.games, search.turns, firsts, monitor) }
+            onGpu("${search.label}, cube${if (fastTRoller) ", fast" else ""}") { it.cube(s0, a, b, ctx.crawford, cubeOwner(ctx, me), ctx.cube.value, search.games, search.turns, firsts, monitor, fastTRoller) }
         } else null
         if (gpuR == null && monitor?.stop == true && search.d && gpu != null) return null
         val r = gpuR ?: games.cube(
             state(board, me, 0), away(ctx, me), away(ctx, Player.other(me)), ctx.crawford, cubeOwner(ctx, me), ctx.cube.value,
             search.games, search.turns, gameThreads, monitor, workerInit, search.d,
         ) ?: return null
-        return evalOf(freeDoubleCap(ctx, r.nd, r.dt), r.dt, base.doublePass.toDouble(), true, base.probs).copy(spread = r.spread.toFloat()) to (r.played == r.games)
+        if (r.fast) com.boldblot.backgammonplyground.AppLog.i("Fast T-Roller cube: ${r.played} of ${r.games} games${if (r.early) " (stopped, the decision was clear)" else ""}, ${if (gpuR != null) "GPU" else "CPU"}")
+        // Fast T-Roller stopping early on a clear decision is a complete answer, not a stopped search.
+        return evalOf(freeDoubleCap(ctx, r.nd, r.dt), r.dt, base.doublePass.toDouble(), true, base.probs).copy(spread = r.spread.toFloat(), fast = r.fast) to (r.played == r.games || r.early)
     }
 
 
@@ -135,12 +137,20 @@ class PureTdEngine(
      */
     @Volatile var cubeAwareMatchCheckers: Boolean = true
 
-    override val rankingMode: Any? get() = Triple(cubefulCheckers, matchAwareSearch, cubeAwareMatchCheckers)
+    /**
+     * Fast T-Roller (Settings; approximate): the cube games stop early when the decision is clear and the luck term comes from the compact net
+     * ([GamesSearch.fast]). [setFast] sets it with the compact net's handle (0: none, or the compact net is this engine's own).
+     */
+    @Volatile var fastTRoller: Boolean = false
+        private set
+    fun setFast(on: Boolean, luckHandle: Long) { fastTRoller = on; games.fast = on; games.luckHandle = if (on) luckHandle else 0L }
+
+    override val rankingMode: Any? get() = listOf(cubefulCheckers, matchAwareSearch, cubeAwareMatchCheckers, fastTRoller)
 
     // ---- positions ------------------------------------------------------------------------------
 
     /** Engine position with [white] as WHITE; [turn] 0 = WHITE to act next, 1 = the other side. */
-    private fun state(board: Board, white: Int, turn: Int, out: IntArray = IntArray(29), at: Int = 0): IntArray {
+    internal fun state(board: Board, white: Int, turn: Int, out: IntArray = IntArray(29), at: Int = 0): IntArray {
         val black = Player.other(white)
         for (i in 0 until 24) {
             val m = board.count(white, i)
@@ -173,7 +183,7 @@ class PureTdEngine(
         else -> CubeView.THEIRS
     }
 
-    private fun away(ctx: CubeContext, player: Int) = ctx.matchLength - ctx.score[player]
+    internal fun away(ctx: CubeContext, player: Int) = ctx.matchLength - ctx.score[player]
 
     /**
      * Weights of a side's 5 probabilities (win, gammon, backgammon, lose gammon, lose backgammon) in its
@@ -331,15 +341,22 @@ class PureTdEngine(
         repeat(levels) { k *= 21; start += k }
         val leafStart = start.toInt()
         val views = arrayOf(CubeView.CENTRED, CubeView.MINE, CubeView.THEIRS)
+        // One batched call for every live contact leaf (the three cube states of each in one pass).
+        val live = (0 until n).filter { i ->
+            val st0 = 29 * i
+            tree[leafStart + 7 * i + 5] == 0f && !(states[st0 + 26] == 0 && states[st0 + 27] == 0 && (0 until 26).all { states[st0 + it] == 0 })
+        }
+        val packed = IntArray(29 * live.size)
+        live.forEachIndexed { j, i -> states.copyInto(packed, 29 * j, 29 * i, 29 * i + 29) }
+        val vals = if (live.isEmpty()) FloatArray(0) else PureTdNative.nativeCubefulViews(handle, packed) ?: return Array(n) { null }
+        val at = IntArray(n) { -1 }
+        live.forEachIndexed { j, i -> at[i] = j }
         return Array(n) { i ->
+            val j = at[i]
+            if (j < 0) return@Array null
             val o = leafStart + 7 * i
-            if (tree[o + 5] != 0f) return@Array null
-            val st = states.copyOfRange(29 * i, 29 * i + 29)
-            if (st[26] == 0 && st[27] == 0 && (0 until 26).all { st[it] == 0 }) return@Array null
             val q = List(5) { tree[o + it] }
-            val r0 = PureTdNative.nativeCube(handle, st, 1, 0, false) ?: return@Array null
-            val r1 = PureTdNative.nativeCube(handle, st, 1, 1, false) ?: return@Array null
-            val e = doubleArrayOf(r0[0].toDouble(), r1[0].toDouble(), r0[1] / 2.0)
+            val e = doubleArrayOf(vals[3 * j].toDouble(), vals[3 * j + 1].toDouble(), vals[3 * j + 2].toDouble())
             DoubleArray(3) { s ->
                 val dead = moneyJanowski(q, 0.0, views[s], false)
                 val d = moneyJanowski(q, 1.0, views[s], false) - dead

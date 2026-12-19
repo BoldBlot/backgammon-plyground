@@ -90,6 +90,25 @@ class EngineService(private val context: Context) {
     /** PureTD's network size for the game and the analysis (Advanced engine settings); the other net loads on first use. */
     @Volatile var net: PureTdNet = PureTdNet.WIDE
 
+    /**
+     * Fast T-Roller ([com.boldblot.backgammonplyground.data.Settings.fastTRoller]): applied to every PureTD before its search ([applyFast]); the GPU
+     * games get the luck net when they open ([applyGpu]).
+     */
+    @Volatile var fastTRoller: Boolean = false
+
+    /** The compact net's handle for [e]'s luck term, 0 when [e] runs the compact net itself. Opens the compact net on first use. */
+    private fun luckHandleFor(e: PureTdEngine): Long {
+        if (e.name == PureTdNet.COMPACT.engineName) return 0L
+        return ptd(PureTdNet.COMPACT).handle
+    }
+
+    private fun applyFast(e: PureTdEngine) {
+        val on = fastTRoller
+        if (e.fastTRoller == on) return
+        e.setFast(on, if (on) luckHandleFor(e) else 0L)
+        AppLog.i("Fast T-Roller ${if (on) "on" else "off"} (${e.name}${if (on && e.name != PureTdNet.COMPACT.engineName) ", luck from the compact net" else ""})")
+    }
+
     /** Money checker plays scored with the cubeful network ([PureTdEngine.cubefulCheckers]), for every PureTD. */
     @Volatile var cubefulCheckers: Boolean = true
 
@@ -178,7 +197,9 @@ class EngineService(private val context: Context) {
     private fun applyGpu() {
         val want = gpuWanted?.takeIf { it != gpuFailedFor }
         val cur = gpuOpen
-        if (cur != null && (want == null || cur.first != net || cur.second != want)) {
+        // Fast T-Roller on the GPU: the luck net (the compact one) is open on it, or not, as the setting says (the wide net has no other to use).
+        val wantLuck = fastTRoller && net != PureTdNet.COMPACT
+        if (cur != null && (want == null || cur.first != net || cur.second != want || cur.third.luckWanted != wantLuck)) {
             synchronized(gpuLock) {
                 ptds[cur.first]?.engine?.gpu = null
                 backEngine?.gpu = null
@@ -200,11 +221,15 @@ class EngineService(private val context: Context) {
         if (vk == 0L) { gpuFailedFor = want; gpuState = "failed: the GPU could not be opened"; AppLog.error("GPU games: $gpuState (fma ${want.fma}, tile ${want.tile}, net ${net.name})"); return }
         val device = runCatching { VkGamesNative.nativeDevice(vk) }.getOrDefault("?")
         val g = GpuGames(ptdHandle, vk, cores)
+        g.luckWanted = wantLuck
+        if (wantLuck) {
+            if (!g.openLuckNet(File(dir, PureTdNet.COMPACT.cubeless).path)) AppLog.error("GPU games: the luck net (compact) failed to open; fast T-Roller stops early but values every roll with the wide net")
+        }
         val e = engine
         e.onGpuFailure = { why -> gpuFailedFor = want; gpuState = "failed: $why" }
         gpuOpen = Triple(net, want, g)
         settleGpu()
-        gpuState = "on: $device, fma ${want.fma}, tile ${want.tile}, net ${net.name}"
+        gpuState = "on: $device, fma ${want.fma}, tile ${want.tile}, net ${net.name}${if (g.luckNet) ", luck net on" else ""}"
         AppLog.i("GPU games opened in ${android.os.SystemClock.elapsedRealtime() - t0} ms: $gpuState")
     }
 
@@ -334,7 +359,7 @@ class EngineService(private val context: Context) {
     /** [kind]'s engine: PureTD (a retired engine's choice is played and analyzed by PureTD). Call on the engine thread. */
     fun get(kind: EngineKind): SearchEngine {
         if (kind.retired && retiredAsked.add(kind)) AppLog.i("${kind.label} is no longer in the app: PureTD plays and analyzes instead")
-        return engine.also { it.cubefulCheckers = cubefulCheckers }
+        return engine.also { it.cubefulCheckers = cubefulCheckers; applyFast(it) }
     }
 
     /**
@@ -498,6 +523,7 @@ class EngineService(private val context: Context) {
             val b = backgrounds[n] ?: openBackground(n, threads)
             PureTdNative.nativeSetThreads(b.handle, threads)
             b.engine.cubefulCheckers = cubefulCheckers
+            applyFast(b.engine)
             b.engine.gamesOnErrorsOnly = gamesOnErrorsOnly
             b.engine.gamesGap = gamesGap
             b.engine.raceDepth = race

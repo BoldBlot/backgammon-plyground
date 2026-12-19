@@ -284,6 +284,11 @@ data class Settings(
     val cubePlies: Int = 4,
     /** Unlimited games' cube decisions: the fast version of [cubePlies] (3-ply first, deeper only when close). */
     val cubeFast: Boolean = false,
+    /**
+     * Fast T-Roller (Advanced engine settings, 0.11.10; approximate): the cube games stop early once the decision is clear and the luck term of each
+     * turn comes from the compact net. Cube decisions only; on the processor and on the GPU alike.
+     */
+    val fastTRoller: Boolean = false,
     /** T-Roller's games on the GPU (experimental, Advanced engine settings); used only with a passing [gpuCheck]. */
     val gpuGames: Boolean = false,
     /** During a game the GPU games belong to the background analysis (Advanced engine settings, 0.9.22). */
@@ -721,9 +726,11 @@ private const val GPU_CODE_102_107 = "17056f7bc687"
  * GPU code that plays the games exactly as [GPU_CODE_102_107] does, so its checks stay valid: 0.9.27 (3f23f7f327da) only
  * added the GPU load limit's pauses between steps (same values, same timings per step); 0.10.0 (7da79f923330) only took
  * an unused function out of PureTD's bg_engine.c and updated its licence and version files; 0.11.9 (217bcdd55329) made the
- * CPU search faster with bit-identical results (the GPU parity tests pass unchanged).
+ * CPU search faster with bit-identical results (the GPU parity tests pass unchanged); 0.11.10 (395a78682b4e) made the games share work
+ * between games and kept a pool of workers, with the same values as before (the GPU parity tests pass unchanged; its Fast T-Roller option
+ * is off by default and has its own luck net, which the network check does not use).
  */
-private val GPU_CODE_SAME_GAMES = setOf(GPU_CODE_102_107, "3f23f7f327da", "7da79f923330", "217bcdd55329")
+private val GPU_CODE_SAME_GAMES = setOf(GPU_CODE_102_107, "3f23f7f327da", "7da79f923330", "217bcdd55329", "395a78682b4e")
 
 /** Whether a stored check [key] is valid now ([gpuCheckKey], or a key of builds 102 on while the games are unchanged). */
 fun gpuCheckValid(key: String, net: PureTdNet): Boolean {
@@ -793,6 +800,7 @@ class SettingsStore(private val context: Context) {
         val cubePlies = intPreferencesKey("cube_plies")
         val cubeFast = booleanPreferencesKey("cube_fast")
         val gpuGames = booleanPreferencesKey("gpu_games")
+        val fastTRoller = booleanPreferencesKey("fast_troller")
         val gpuBackground = booleanPreferencesKey("gpu_background")
         val gpuLoad = intPreferencesKey("gpu_load")
         val analysisBudget = intPreferencesKey("analysis_budget")
@@ -1005,6 +1013,7 @@ class SettingsStore(private val context: Context) {
             cubePlies = (p[Keys.cubePlies] ?: d.cubePlies).coerceIn(1, Depth.MAX_SEARCH_PLIES),
             cubeFast = p[Keys.cubeFast] ?: d.cubeFast,
             gpuGames = p[Keys.gpuGames] ?: d.gpuGames,
+            fastTRoller = p[Keys.fastTRoller] ?: d.fastTRoller,
             gpuBackground = p[Keys.gpuBackground] ?: d.gpuBackground,
             gpuLoad = (p[Keys.gpuLoad] ?: d.gpuLoad).coerceIn(30, 100),
             analysisBudget = p[Keys.analysisBudget] ?: d.analysisBudget,
@@ -1217,6 +1226,7 @@ class SettingsStore(private val context: Context) {
             p[Keys.cubePlies] = s.cubePlies
             p[Keys.cubeFast] = s.cubeFast
             p[Keys.gpuGames] = s.gpuGames
+            p[Keys.fastTRoller] = s.fastTRoller
             p[Keys.gpuBackground] = s.gpuBackground
             p[Keys.gpuLoad] = s.gpuLoad
             p[Keys.analysisBudget] = s.analysisBudget

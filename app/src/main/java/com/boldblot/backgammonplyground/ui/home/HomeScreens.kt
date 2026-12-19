@@ -2142,6 +2142,17 @@ private fun EngineSettings(s: Settings, update: (f: (Settings) -> Settings) -> U
             "slower cores. Normal: the analysis finishes sooner but competes with the game. Android always keeps the " +
             "phone itself responsive.",
     )
+    Text("Fast T-Roller (approximate)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))
+    Toggle("Faster cube decisions with T-Roller", s.fastTRoller) { v ->
+        com.boldblot.backgammonplyground.AppLog.i("Setting: fast T-Roller = $v")
+        update { it.copy(fastTRoller = v) }
+    }
+    Note(
+        "T-Roller's cube games stop as soon as the decision is clear (No double and Double/take, or take and pass, several standard errors apart), " +
+            "and each turn's luck is valued with the compact network. Same on the processor and the GPU. Tested on cube decisions only: about 20 to 40% " +
+            "faster, with a different answer in about 1 of 30 close decisions (loss under 0.1 mEq on average). Analyses made this way say so in their " +
+            "engine description.",
+    )
     GpuGamesSettings(s, update)
 }
 

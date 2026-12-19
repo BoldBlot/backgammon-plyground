@@ -180,6 +180,28 @@ FN(nativeCube)(JNIEnv *env, jclass cls, jlong ptr, jintArray state, jint plies, 
     return res;
 }
 
+/* Cubeful values of the positions in states (int[29 n]) for the three cube states: float[3 n]. */
+JNIEXPORT jfloatArray JNICALL
+FN(nativeCubefulViews)(JNIEnv *env, jclass cls, jlong ptr, jintArray states)
+{
+    handle *h = (handle *)(intptr_t)ptr;
+    jsize len = states ? (*env)->GetArrayLength(env, states) : 0;
+    if (!h || len < STATE_INTS || len % STATE_INTS) return NULL;
+    int n = len / STATE_INTS;
+    jint *v = malloc(sizeof(jint) * (size_t)len);
+    BoardState *s = malloc(sizeof(BoardState) * (size_t)n);
+    float *out = malloc(sizeof(float) * 3 * (size_t)n);
+    (*env)->GetIntArrayRegion(env, states, 0, len, v);
+    for (int i = 0; i < n; i++) to_state(v + STATE_INTS * i, &s[i]);
+    jfloatArray res = NULL;
+    if (ptd_cubeful_views(&h->e, s, n, out) == 0) {
+        res = (*env)->NewFloatArray(env, 3 * n);
+        if (res) (*env)->SetFloatArrayRegion(env, res, 0, 3 * n, out);
+    }
+    free(v); free(s); free(out);
+    return res;
+}
+
 /* Resulting positions of every legal play (int[29] each; empty when there is none). */
 JNIEXPORT jintArray JNICALL
 FN(nativeLegalStates)(JNIEnv *env, jclass cls, jintArray state, jint d1, jint d2)
