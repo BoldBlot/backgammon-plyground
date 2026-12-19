@@ -104,9 +104,42 @@ data class QuizSpec(
         /** Quick Quiz until one is saved: all positions, 10 of them, in random order. */
         val QUICK_DEFAULT = QuizSpec(limit = 10)
 
-        /** The saved quick quiz ([Settings.quickQuiz]), or [QUICK_DEFAULT]. */
-        fun quick(s: Settings): QuizSpec = s.quickQuiz.takeIf { it.isNotBlank() }?.let(::decode) ?: QUICK_DEFAULT
+        /**
+         * The quick quiz while Align Quick Quiz is on (0.11.7): the Due order over all positions, 20 at most, missed ones
+         * come back in the round, no clock, results recorded.
+         */
+        val ALIGNED = QuizSpec(
+            folders = emptyList(), filter = emptySet(), limit = 20, order = QuizOrder.DUE,
+            friend = false, seconds = 0, record = true, relearn = true,
+        )
+
+        /** Whether the quick quiz is [ALIGNED]: spaced repetition on and Align Quick Quiz on. */
+        fun aligned(s: Settings): Boolean = s.srsEnabled && s.srsAlignQuick
+
+        /** [ALIGNED] while aligned, else the saved quick quiz ([Settings.quickQuiz], kept as it is), or [QUICK_DEFAULT]. */
+        fun quick(s: Settings): QuizSpec =
+            if (aligned(s)) ALIGNED else s.quickQuiz.takeIf { it.isNotBlank() }?.let(::decode) ?: QUICK_DEFAULT
     }
+}
+
+/** How the Quick quiz button on the main screen looks (0.11.7); see [quickQuizLook]. */
+enum class QuickQuizLook {
+    /** The usual inverse colours. */
+    PLAIN,
+    /** Aligned: something is due, or new and left under today's cap. Red background, white bolt. */
+    DUE,
+    /** Aligned: nothing to ask. White background, green bolt. */
+    CLEAR,
+}
+
+/**
+ * The look of the Quick quiz button: [QuickQuizLook.PLAIN] unless the quick quiz is [aligned] and the colours are
+ * [colours] (Settings → FSRS Quiz); then [QuickQuizLook.DUE] when [toAsk] positions would be asked, else [QuickQuizLook.CLEAR].
+ */
+fun quickQuizLook(aligned: Boolean, colours: Boolean, toAsk: Int): QuickQuizLook = when {
+    !aligned || !colours -> QuickQuizLook.PLAIN
+    toAsk > 0 -> QuickQuizLook.DUE
+    else -> QuickQuizLook.CLEAR
 }
 
 /** The times per position the quiz menu offers as chips; − and + step between [TIME_MIN] and [TIME_MAX]. */
@@ -329,8 +362,10 @@ fun QuizMenuScreen(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 AssistChip(onClick = {
                     val spec = QuizSpec(folders.toList(), filter, limit, order, seconds = if (timed) s.quizTimeSeconds else 0, record = !timed || s.quizTimedRecord, relearn = relearn && s.srsEnabled)
-                    scope.launch { app.settings.update { it.copy(quickQuiz = spec.encode()) } }
-                    savedNote = "Saved as the quick quiz."
+                    // A quick quiz that differs from the aligned one replaces it: Align Quick Quiz goes off.
+                    val leavesAligned = QuizSpec.aligned(s) && spec != QuizSpec.ALIGNED
+                    scope.launch { app.settings.update { it.copy(quickQuiz = spec.encode(), srsAlignQuick = if (leavesAligned) false else it.srsAlignQuick) } }
+                    savedNote = if (leavesAligned) "Saved as the quick quiz. Align Quick Quiz is now off." else "Saved as the quick quiz."
                 }, label = { Text("Save as quick quiz") })
                 AssistChip(onClick = {
                     val q = QuizSpec.quick(s)
@@ -340,7 +375,11 @@ fun QuizMenuScreen(
                     timed = q.seconds > 0
                     relearn = q.relearn
                     if (q.seconds > 0) scope.launch { app.settings.update { it.copy(quizTimeSeconds = q.seconds, quizTimedRecord = q.record) } }
-                    savedNote = if (s.quickQuiz.isBlank()) "No quick quiz saved yet: the default is loaded." else "Quick quiz loaded."
+                    savedNote = when {
+                        QuizSpec.aligned(s) -> "Align Quick Quiz is on: the aligned quick quiz is loaded."
+                        s.quickQuiz.isBlank() -> "No quick quiz saved yet: the default is loaded."
+                        else -> "Quick quiz loaded."
+                    }
                 }, label = { Text("Load quick quiz") })
             }
             savedNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }

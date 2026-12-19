@@ -246,22 +246,22 @@ class MainActivity : ComponentActivity() {
             composable("home") {
                 // GPU games switched on but stopped by a check that no longer applies (the GPU code, net, Android or phone changed).
                 val gpuOff by androidx.compose.runtime.remember { app.settings.settings.map { s -> s.gpuOffReason()?.takeIf { s.gpuCheck.isNotEmpty() && !it.startsWith("the last check found") } } }.collectAsState(initial = null)
-                // FSRS on with a daily cap of new positions: the Quick quiz button turns red while some of today's quota is still open.
-                val quickBehind by androidx.compose.runtime.produceState(false) {
-                    var last: Boolean? = null
+                // Align Quick Quiz on (FSRS Quiz settings): the Quick quiz button is red while the Due queue has something to ask, white when it is clear.
+                val quickLook by androidx.compose.runtime.produceState(com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.PLAIN to 0) {
+                    var last: com.boldblot.backgammonplyground.ui.positions.QuickQuizLook? = null
                     app.settings.settings.collect { s ->
-                        value = if (!s.srsEnabled || s.srsNewPerDay <= 0) false else {
-                            val q = com.boldblot.backgammonplyground.ui.positions.dueQueue(app, com.boldblot.backgammonplyground.ui.positions.quizPositions(app, emptyList()), s)
-                            val behind = q.fresh.isNotEmpty()
-                            if (behind != last) com.boldblot.backgammonplyground.AppLog.i("Home: Quick quiz ${if (behind) "red" else "normal"}: ${q.fresh.size} new left to ask today, ${q.capLeft} left of ${s.srsNewPerDay}, ${q.newAvailable} never answered")
-                            last = behind
-                            behind
-                        }
+                        val aligned = com.boldblot.backgammonplyground.ui.positions.QuizSpec.aligned(s)
+                        val q = if (aligned && s.srsQuickColours) com.boldblot.backgammonplyground.ui.positions.dueQueue(app, com.boldblot.backgammonplyground.ui.positions.quizPositions(app, emptyList()), s) else null
+                        val look = com.boldblot.backgammonplyground.ui.positions.quickQuizLook(aligned, s.srsQuickColours, q?.ids?.size ?: 0)
+                        if (look != last) com.boldblot.backgammonplyground.AppLog.i("Home: Quick quiz ${look.name.lowercase()}: ${q?.due?.size ?: 0} due, ${q?.fresh?.size ?: 0} new to ask today, ${q?.capLeft ?: 0} left of ${s.srsNewPerDay}")
+                        last = look
+                        value = look to (q?.ids?.size ?: 0)
                     }
                 }
                 HomeScreen(
                     hasMatch = hasMatch,
-                    quickQuizBehind = quickBehind,
+                    quickQuizLook = quickLook.first,
+                    quickQuizToAsk = quickLook.second,
                     onContinue = { nav.navigate("game") },
                     onNewMatch = { nav.navigate("new") },
                     onPosition = { nav.navigate("position") },

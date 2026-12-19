@@ -192,8 +192,10 @@ fun HomeScreen(
     /** The small Quick quiz button beside My positions, on its right ([quickQuizRight]) or left. */
     onQuickQuiz: () -> Unit = {},
     quickQuizRight: Boolean = true,
-    /** FSRS on and today's quota of new positions not met: the Quick quiz button is red. */
-    quickQuizBehind: Boolean = false,
+    /** Align Quick Quiz on: the Quick quiz button is red (something to ask), white with a green bolt (nothing due), or plain. */
+    quickQuizLook: com.boldblot.backgammonplyground.ui.positions.QuickQuizLook = com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.PLAIN,
+    /** How many positions the aligned quick quiz would ask now, for the button's description. */
+    quickQuizToAsk: Int = 0,
     onStats: () -> Unit,
     onHistory: () -> Unit,
     onSettings: () -> Unit,
@@ -251,13 +253,28 @@ fun HomeScreen(
                 Row(w, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val quick: @Composable () -> Unit = {
                         // In negative, as the Undo and Done chips: it stands out beside the outlined buttons.
+                        val look = quickQuizLook
+                        val scheme = MaterialTheme.colorScheme
+                        val (container, content) = when (look) {
+                            com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.PLAIN -> scheme.inverseSurface to scheme.inverseOnSurface
+                            com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.DUE -> scheme.error to androidx.compose.ui.graphics.Color.White
+                            com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.CLEAR -> androidx.compose.ui.graphics.Color.White to androidx.compose.ui.graphics.Color(0xFF2E7D32)
+                        }
                         Button(
                             onClick = onQuickQuiz, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
-                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                                containerColor = if (quickQuizBehind) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.inverseSurface,
-                                contentColor = if (quickQuizBehind) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.inverseOnSurface,
-                            ),
-                        ) { Icon(Icons.Default.Bolt, if (quickQuizBehind) "Quick quiz: new positions left today" else "Quick quiz") }
+                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = container, contentColor = content),
+                            // White on the white page: a green outline keeps it a button.
+                            border = if (look == com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.CLEAR) androidx.compose.foundation.BorderStroke(1.dp, content) else null,
+                        ) {
+                            Icon(
+                                Icons.Default.Bolt,
+                                when (look) {
+                                    com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.PLAIN -> "Quick quiz"
+                                    com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.DUE -> "Quick quiz: $quickQuizToAsk to review"
+                                    com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.CLEAR -> "Quick quiz: nothing due"
+                                },
+                            )
+                        }
                     }
                     if (!quickQuizRight) quick()
                     OutlinedButton(onClick = onMyPositions, modifier = Modifier.weight(1f)) { Text("My positions") }
@@ -1428,6 +1445,14 @@ private fun FsrsQuizSettings(s: Settings, update: (f: (Settings) -> Settings) ->
     )
     Chips("New positions per day", listOf(5, 10, 20, 0), s.srsNewPerDay, { if (it == 0) "No limit" else it.toString() }, enabled = on) { v -> update { it.copy(srsNewPerDay = v) } }
     Note("How many positions you have never answered the Due quiz serves in a day, so that five matches in a weekend do not pile up.")
+    Header("Quick quiz")
+    Toggle("Align Quick Quiz", s.srsAlignQuick, enabled = on) { v -> update { it.copy(srsAlignQuick = v) } }
+    Note(
+        "The ⚡ quick quiz asks the Due order: all positions, 20 at most, missed ones come back in the round, no clock. " +
+            "Saving another quick quiz in the quiz menu turns this off.",
+    )
+    Toggle("Quick quiz colours", s.srsQuickColours, enabled = on && s.srsAlignQuick) { v -> update { it.copy(srsQuickColours = v) } }
+    Note("Red with a white ⚡ while positions are due or new ones are left today; white with a green ⚡ when nothing is due.")
     Header("Grading an answer")
     Note(
         "Each answer is graded Again, Hard, Good or Easy, and the grade is kept with the answer: changing the rules below affects only the " +
@@ -1611,7 +1636,7 @@ private fun QuizSettings(app: PlyGroundApp, s: Settings, update: (f: (Settings) 
     }
     Header("Quick quiz")
     Chips("Button beside My positions", listOf(false, true), s.quickQuizRight, { if (it) "Right" else "Left" }) { v -> update { it.copy(quickQuizRight = v) } }
-    Note("The ⚡ button on the main screen starts the quick quiz: all positions, 10, random, or what you saved with \"Save as quick quiz\" in the quiz menu.")
+    Note("The ⚡ button on the main screen starts the quick quiz: all positions, 10, random, or what you saved with \"Save as quick quiz\" in the quiz menu. While Align Quick Quiz (Settings → FSRS Quiz) is on, it asks the Due order instead and your saved quick quiz waits.")
 }
 
 /** Settings → My positions: New errors (with the training plan), the labels (automatic ones on or off, the player's own) and the autofilters. */

@@ -6,6 +6,15 @@
 - An answer judged again by "Analyze again" keeps the grade it had. A desktop that is not updated ignores the
   grades you change and the answer times.
 
+## 0.11.7 — 2026-12-19 (build 152, internal test)
+
+- **Align Quick Quiz** (Settings → FSRS Quiz, on for new installs): the ⚡ button on the main screen asks the Due order
+  over all your positions, 20 at most, with missed positions coming back in the round and no clock. Your own saved quick
+  quiz waits while it is on; saving another quick quiz in the quiz menu turns it off.
+- **The ⚡ button shows what is due** while aligned: red with a white ⚡ while positions are due or new ones are left
+  today, white with a green ⚡ when nothing is due. "Quick quiz colours" in Settings → FSRS Quiz turns this off. The
+  red button of 0.11.3 (new positions left today) is gone: the plain button stays plain.
+
 ## 0.11.6 — 2026-12-18 (build 151)
 
 - **Cubeless equity as XG shows it.** Under the winning chances of a cube decision: a bar from −1 to +1 with a marker at
