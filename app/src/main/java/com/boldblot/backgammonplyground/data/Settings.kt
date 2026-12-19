@@ -463,6 +463,8 @@ data class Settings(
     val srsAlignQuick: Boolean = false,
     /** While aligned, the Quick quiz button shows what is due: red with a white bolt, or white with a green one when nothing is. */
     val srsQuickColours: Boolean = true,
+    /** While aligned, the Quick quiz button shows how many positions are waiting instead of the bolt (0.11.8). */
+    val srsQuickCount: Boolean = false,
     /** The timed quiz's time per position, as last chosen in the quiz menu. */
     val quizTimeSeconds: Int = 60,
     /** Whether a timed quiz's results are kept (counts, last answers, Learned, statistics), as last chosen. */
@@ -891,6 +893,7 @@ class SettingsStore(private val context: Context) {
         val quickQuizRight = booleanPreferencesKey("quick_quiz_right")
         val srsAlignQuick = booleanPreferencesKey("srs_align_quick")
         val srsQuickColours = booleanPreferencesKey("srs_quick_colours")
+        val srsQuickCount = booleanPreferencesKey("srs_quick_count")
         val quizTimeSeconds = intPreferencesKey("quiz_time_seconds")
         val quizTimedRecord = booleanPreferencesKey("quiz_timed_record")
         val srsEnabled = booleanPreferencesKey("srs_enabled")
@@ -1096,6 +1099,7 @@ class SettingsStore(private val context: Context) {
             // A fresh install (no welcome screen seen yet) starts aligned; the save routine then keeps the choice.
             srsAlignQuick = p[Keys.srsAlignQuick] ?: (p[Keys.welcomeSeen] == null),
             srsQuickColours = p[Keys.srsQuickColours] ?: d.srsQuickColours,
+            srsQuickCount = p[Keys.srsQuickCount] ?: d.srsQuickCount,
             quickQuizRight = p[Keys.quickQuizRight] ?: d.quickQuizRight,
             quizTimeSeconds = p[Keys.quizTimeSeconds] ?: d.quizTimeSeconds,
             quizTimedRecord = p[Keys.quizTimedRecord] ?: d.quizTimedRecord,
@@ -1304,6 +1308,7 @@ class SettingsStore(private val context: Context) {
             p[Keys.quickQuizRight] = s.quickQuizRight
             p[Keys.srsAlignQuick] = s.srsAlignQuick
             p[Keys.srsQuickColours] = s.srsQuickColours
+            p[Keys.srsQuickCount] = s.srsQuickCount
             p[Keys.quizTimeSeconds] = s.quizTimeSeconds
             p[Keys.quizTimedRecord] = s.quizTimedRecord
             p[Keys.srsEnabled] = s.srsEnabled

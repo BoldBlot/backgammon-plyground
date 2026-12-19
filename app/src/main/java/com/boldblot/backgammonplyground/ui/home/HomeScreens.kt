@@ -27,6 +27,8 @@ import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -196,6 +198,8 @@ fun HomeScreen(
     quickQuizLook: com.boldblot.backgammonplyground.ui.positions.QuickQuizLook = com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.PLAIN,
     /** How many positions the aligned quick quiz would ask now, for the button's description. */
     quickQuizToAsk: Int = 0,
+    /** Positions waiting, shown instead of the bolt (the button widens to fit); null = the bolt. */
+    quickQuizCount: Int? = null,
     onStats: () -> Unit,
     onHistory: () -> Unit,
     onSettings: () -> Unit,
@@ -266,7 +270,10 @@ fun HomeScreen(
                             // White on the white page: a green outline keeps it a button.
                             border = if (look == com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.CLEAR) androidx.compose.foundation.BorderStroke(1.dp, content) else null,
                         ) {
-                            Icon(
+                            if (quickQuizCount != null) Text(
+                                quickQuizCount.toString(), fontWeight = FontWeight.Bold, maxLines = 1,
+                                modifier = Modifier.semantics { contentDescription = "Quick quiz: $quickQuizCount to review" },
+                            ) else Icon(
                                 Icons.Default.Bolt,
                                 when (look) {
                                     com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.PLAIN -> "Quick quiz"
@@ -1453,6 +1460,8 @@ private fun FsrsQuizSettings(s: Settings, update: (f: (Settings) -> Settings) ->
     )
     Toggle("Quick quiz colours", s.srsQuickColours, enabled = on && s.srsAlignQuick) { v -> update { it.copy(srsQuickColours = v) } }
     Note("Red with a white ⚡ while positions are due or new ones are left today; white with a green ⚡ when nothing is due.")
+    Toggle("Show the number waiting", s.srsQuickCount, enabled = on && s.srsAlignQuick) { v -> update { it.copy(srsQuickCount = v) } }
+    Note("The button shows how many positions are due or new today instead of the ⚡, and widens to fit. With nothing waiting it shows the ⚡.")
     Header("Grading an answer")
     Note(
         "Each answer is graded Again, Hard, Good or Easy, and the grade is kept with the answer: changing the rules below affects only the " +

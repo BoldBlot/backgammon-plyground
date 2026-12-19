@@ -247,19 +247,21 @@ class MainActivity : ComponentActivity() {
                 // GPU games switched on but stopped by a check that no longer applies (the GPU code, net, Android or phone changed).
                 val gpuOff by androidx.compose.runtime.remember { app.settings.settings.map { s -> s.gpuOffReason()?.takeIf { s.gpuCheck.isNotEmpty() && !it.startsWith("the last check found") } } }.collectAsState(initial = null)
                 // Align Quick Quiz on (FSRS Quiz settings): the Quick quiz button is red while the Due queue has something to ask, white when it is clear.
-                val quickLook by androidx.compose.runtime.produceState(com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.PLAIN to 0) {
+                val quickLook by androidx.compose.runtime.produceState(Triple<com.boldblot.backgammonplyground.ui.positions.QuickQuizLook, Int, Int?>(com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.PLAIN, 0, null)) {
                     var last: com.boldblot.backgammonplyground.ui.positions.QuickQuizLook? = null
                     app.settings.settings.collect { s ->
                         val aligned = com.boldblot.backgammonplyground.ui.positions.QuizSpec.aligned(s)
-                        val q = if (aligned && s.srsQuickColours) com.boldblot.backgammonplyground.ui.positions.dueQueue(app, com.boldblot.backgammonplyground.ui.positions.quizPositions(app, emptyList()), s) else null
+                        val q = if (aligned && (s.srsQuickColours || s.srsQuickCount)) com.boldblot.backgammonplyground.ui.positions.dueQueue(app, com.boldblot.backgammonplyground.ui.positions.quizPositions(app, emptyList()), s) else null
                         val look = com.boldblot.backgammonplyground.ui.positions.quickQuizLook(aligned, s.srsQuickColours, q?.ids?.size ?: 0)
                         if (look != last) com.boldblot.backgammonplyground.AppLog.i("Home: Quick quiz ${look.name.lowercase()}: ${q?.due?.size ?: 0} due, ${q?.fresh?.size ?: 0} new to ask today, ${q?.capLeft ?: 0} left of ${s.srsNewPerDay}")
                         last = look
-                        value = look to (q?.ids?.size ?: 0)
+                        // With "Show the number waiting" the count replaces the bolt (null = the bolt).
+                        value = Triple(look, q?.ids?.size ?: 0, if (aligned && s.srsQuickCount) q?.ids?.size?.takeIf { it > 0 } else null)
                     }
                 }
                 HomeScreen(
                     hasMatch = hasMatch,
+                    quickQuizCount = quickLook.third,
                     quickQuizLook = quickLook.first,
                     quickQuizToAsk = quickLook.second,
                     onContinue = { nav.navigate("game") },

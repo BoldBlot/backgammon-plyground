@@ -6,6 +6,12 @@
 - An answer judged again by "Analyze again" keeps the grade it had. A desktop that is not updated ignores the
   grades you change and the answer times.
 
+## 0.11.8 — 2026-12-19 (build 153, internal test)
+
+- **The quick quiz button can show a number.** "Show the number waiting" in Settings → FSRS Quiz (with Align Quick
+  Quiz on): the button shows how many positions are due or new today instead of the ⚡, and widens to fit. With
+  nothing waiting it shows the ⚡.
+
 ## 0.11.7 — 2026-12-19 (build 152, internal test)
 
 - **Align Quick Quiz** (Settings → FSRS Quiz, on for new installs): the ⚡ button on the main screen asks the Due order
