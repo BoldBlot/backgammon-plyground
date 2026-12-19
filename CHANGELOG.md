@@ -8,6 +8,16 @@
 - Fast T-Roller (Settings → Advanced engine settings, off by default) is checked on cube decisions only, and only on the PC and the
   Galaxy S25 so far. On other phones it may be slower or faster than the figures here.
 
+## 0.11.11 — 2026-12-19 (build 156, internal test)
+
+- **The GPU check no longer fails at random.** In build 155 the check's last step (a full game turn on the GPU against the
+  processor) sometimes reported "use the CPU" on a phone whose GPU was fine, about one run in two on a PC: when two plays have exactly the
+  same value, the one generated first is chosen, and the processor generated them in the order the dice were thrown while the GPU plays
+  the roll low die first. The processor now plays the roll thrown low die first too, so the two agree, and the check includes a
+  constructed tie that fails every time they do not. Only plays of exactly equal value can differ from 0.11.10, and equal plays are
+  equally good. A "use the CPU" result that build 155 stored is ignored: run the GPU check again (Settings → Advanced engine settings)
+  if GPU games went off after updating to build 155.
+
 ## 0.11.10 — 2026-12-19 (build 155, internal test)
 
 - **T-Roller's games are a little faster, with the same numbers.** The first two turns of the games share their work between games, the

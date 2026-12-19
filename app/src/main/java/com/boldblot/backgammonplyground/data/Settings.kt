@@ -728,13 +728,22 @@ private const val GPU_CODE_102_107 = "17056f7bc687"
  * an unused function out of PureTD's bg_engine.c and updated its licence and version files; 0.11.9 (217bcdd55329) made the
  * CPU search faster with bit-identical results (the GPU parity tests pass unchanged); 0.11.10 (395a78682b4e) made the games share work
  * between games and kept a pool of workers, with the same values as before (the GPU parity tests pass unchanged; its Fast T-Roller option
- * is off by default and has its own luck net, which the network check does not use).
+ * is off by default and has its own luck net, which the network check does not use); the build after 0.11.10 (463741a59569) played the roll thrown low die first
+ * on the processor and in the check, as the GPU does (build 155's check compared the other order and failed at random on ties, see
+ * [GPU_CODE_FLAKY_CHECK]).
  */
-private val GPU_CODE_SAME_GAMES = setOf(GPU_CODE_102_107, "3f23f7f327da", "7da79f923330", "217bcdd55329", "395a78682b4e")
+private val GPU_CODE_SAME_GAMES = setOf(GPU_CODE_102_107, "3f23f7f327da", "7da79f923330", "217bcdd55329", "395a78682b4e", "463741a59569")
 
-/** Whether a stored check [key] is valid now ([gpuCheckKey], or a key of builds 102 on while the games are unchanged). */
-fun gpuCheckValid(key: String, net: PureTdNet): Boolean {
+/** Build 155's GPU check failed at random (about one run in two) on exact ties: a "none" it stored is not a verdict on the phone. */
+private const val GPU_CODE_FLAKY_CHECK = "395a78682b4e"
+
+/**
+ * Whether a stored check [key] is valid now ([gpuCheckKey], or a key of builds 102 on while the games are unchanged); [result] is the
+ * stored verdict ("none" when no setting passed), which build 155's check got wrong at random.
+ */
+fun gpuCheckValid(key: String, net: PureTdNet, result: String = ""): Boolean {
     if (key == gpuCheckKey(net)) return true
+    if (result == "none" && key.substringBefore('/') == "g$GPU_CODE_FLAKY_CHECK") return false
     if (com.boldblot.backgammonplyground.BuildConfig.GPU_CODE !in GPU_CODE_SAME_GAMES) return false
     if (key.substringAfter('/') != gpuCheckKey(net).substringAfter('/')) return false
     val first = key.substringBefore('/')
@@ -748,7 +757,7 @@ fun Settings.gpuOffReason(net: PureTdNet = puretdNet): String? {
     val key = gpuCheck.substringAfter('|', "")
     return when {
         gpuCheck.isEmpty() -> "never checked"
-        !gpuCheckValid(key, net) -> "the last check was for other GPU code, network, Android build or phone ($key)"
+        !gpuCheckValid(key, net, gpuCheck.substringBefore('|')) -> "the last check was for other GPU code, network, Android build or phone ($key)"
         else -> "the last check found no exact setting faster than the processor"
     }
 }
@@ -756,7 +765,7 @@ fun Settings.gpuOffReason(net: PureTdNet = puretdNet): String? {
 /** The setting the last GPU check chose for [net] here, or null (none passed, never run, or run for another version, net or phone). */
 fun Settings.gpuSetting(net: PureTdNet = puretdNet): com.boldblot.backgammonplyground.engine.EngineService.GpuSetting? {
     val (r, key) = gpuCheck.split('|', limit = 2).takeIf { it.size == 2 } ?: return null
-    if (!gpuCheckValid(key, net)) return null
+    if (!gpuCheckValid(key, net, r)) return null
     val p = r.split(' ').takeIf { it.size == 2 } ?: return null
     return com.boldblot.backgammonplyground.engine.EngineService.GpuSetting(p[0] == "1", p[1])
 }

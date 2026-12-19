@@ -117,6 +117,8 @@ class GpuParityTest {
         val bo = File(System.getProperty("java.io.tmpdir"), "puretd-bearoff-test.bin").path
         val report = VkGamesNative.nativeSelfTest("$dir/prob5_compact.ptw", bo, -1)
         assertTrue(report, report.trim().lines().last().startsWith("BEST "))
+        // The game turns include a constructed tie (dice 3-2 thrown high die first): the GPU must pick the CPU's play.
+        assertTrue(report, !report.contains("game turns with the best setting: FAILED"))
     }
 
 }

@@ -35,6 +35,10 @@ int vkg_selftest(const char *netf, const char *bearoff, int device, int npos, ch
         int n = get_legal_plays(&s, 1 + st_rnd(6), 1 + st_rnd(6), plays, MAX_KIDS);
         if (n <= 0) board_switch_turn(&s); else s = plays[st_rnd(n)].resulting_state;
     }
+    /* A constructed exact tie, the same on every run: two white checkers left to bear off, black has borne one off, so every
+       continuation is a bear-off lookup and plays with the same value tie. The dice below are thrown high die first (3-2),
+       and the plays generated for 3-2 and for 2-3 come in a different order: the thrown roll must be played low die first. */
+    memset(&S[0], 0, sizeof S[0]); S[0].points[2] = 1; S[0].points[3] = 1; S[0].off[0] = 13; S[0].points[18] = -14; S[0].off[1] = 1; S[0].turn = WHITE;
     float *X = malloc(sizeof(float) * NF * npos), *Yc = malloc(sizeof(float) * 5 * npos), *Yg = malloc(sizeof(float) * 5 * npos);
     for (int k = 0; k < npos; k++) encode_state(&S[k], X + (size_t)NF * k);
     scratch *sc = malloc(sizeof(scratch));
@@ -80,6 +84,7 @@ int vkg_selftest(const char *netf, const char *bearoff, int device, int npos, ch
                     w[0] = 0.3f + st_rnd(100) / 250.0f; w[1] = st_rnd(100) / 500.0f; w[2] = st_rnd(100) / 2000.0f; w[3] = -(st_rnd(100) / 500.0f); w[4] = -(st_rnd(100) / 2000.0f); }
                 D[2 * k] = 1 + st_rnd(6); D[2 * k + 1] = 1 + st_rnd(6);
             }
+            D[0] = 3; D[1] = 2;   /* the constructed tie, thrown high die first */
             float *res = malloc(sizeof(float) * VKG_OUT * nt);
             if (vkg_step(g, S, W, D, nt, res) == 0) {
                 sbad = 0;
@@ -87,7 +92,8 @@ int vkg_selftest(const char *netf, const char *bearoff, int device, int npos, ch
                     ptd_engine e = {.cubeless = g->net, .bearoff = g->bo, .threads = 1, .match_w = W + 10 * k};
                     int pts[21]; float leaf[147], out[7]; BoardState nx; float ref[VKG_OUT];
                     ptd_cube_tree(&e, &S[k], 1, pts, leaf);
-                    int pp = ptd_play(&e, &S[k], D[2 * k], D[2 * k + 1], &nx, out);
+                    int lo = D[2 * k] < D[2 * k + 1] ? D[2 * k] : D[2 * k + 1], hi = D[2 * k] < D[2 * k + 1] ? D[2 * k + 1] : D[2 * k];
+                    int pp = ptd_play(&e, &S[k], lo, hi, &nx, out);   /* the roll thrown is played low die first (vkgames.c) */
                     for (int j = 0; j < 21; j++) ref[j] = (float)pts[j];
                     memcpy(ref + 21, leaf, sizeof leaf); ref[168] = (float)pp; memcpy(ref + 169, out, sizeof out);
                     for (int q = 0; q < 24; q++) ref[176 + q] = (float)nx.points[q];

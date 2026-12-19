@@ -163,8 +163,9 @@ internal class GamesSearch(private val handle: Long) {
                     ov.s.copyInto(s); q = ov.q; race = ov.race; pips = ov.pips
                     t++; continue
                 }
-                // With the compact net's tree the thrown roll is played with the wide net, the low die first (as the GPU path does).
-                val pts = if (luckNet) PureTdNative.nativePlay(h, s, lo + 1, hi + 1, w, out) else PureTdNative.nativePlay(h, s, r / 6 + 1, r % 6 + 1, w, out)
+                // The roll thrown is always played low die first, as the GPU path does: of two plays of exactly the same value the one generated
+                // first is chosen, and the order of generation depends on the order of the dice.
+                val pts = PureTdNative.nativePlay(h, s, lo + 1, hi + 1, w, out)
                 check(pts >= 0) { "PureTD play failed" }
                 if (pts > 0) return ours(met.after(me, opp, crawford, pts * v, 0))
                 q = invertProbs(List(5) { out[it] }); race = out[5]; pips = out[6]

@@ -2167,7 +2167,7 @@ private fun GpuGamesSettings(s: Settings, update: (f: (Settings) -> Settings) ->
     var running by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf<String?>(null) }
     val setting = s.gpuSetting()
-    val checked = com.boldblot.backgammonplyground.data.gpuCheckValid(s.gpuCheck.substringAfter('|', ""), s.puretdNet)
+    val checked = com.boldblot.backgammonplyground.data.gpuCheckValid(s.gpuCheck.substringAfter('|', ""), s.puretdNet, s.gpuCheck.substringBefore('|'))
     Text("GPU games (experimental)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))
     Note(
         "T-Roller's played-out games can run the network on the phone's graphics processor (GPU), with the same values as on the " +
