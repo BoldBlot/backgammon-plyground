@@ -5,13 +5,30 @@ project(engines C)
 # PureTD's move generator (MIT, puretd/bg_engine.c) and our own network evaluation, bear-off database
 # and search (puretd/ptd.c).
 
+# ptd.c's tiled forward pass is written with vector types: 8 floats where AVX is compiled in (host builds on an x86-64 machine
+# that has AVX2), 4 floats elsewhere (NEON on the phones, SSE on x86-64 emulators). The results are the same bit for bit.
+set(PTD_SIMD "" CACHE INTERNAL "")
+if(NOT ANDROID AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND EXISTS /proc/cpuinfo)
+    file(STRINGS /proc/cpuinfo _cpu_avx2 REGEX "^flags.* avx2" LIMIT_COUNT 1)
+    if(_cpu_avx2)
+        set(PTD_SIMD -mavx2 CACHE INTERNAL "")
+    endif()
+endif()
+
 add_library(ptdengine STATIC puretd/ptd.c puretd/bg_engine.c)
 target_include_directories(ptdengine PUBLIC ${CMAKE_CURRENT_LIST_DIR}/puretd)
 set_target_properties(ptdengine PROPERTIES C_STANDARD 11 POSITION_INDEPENDENT_CODE ON)
 # -ffp-contract=off: no fused multiply-add, so that the CPU's arithmetic is the GPU path's bit for bit (vkgames; on arm64 the
 # compiler would otherwise fuse, and some GPUs' fma() rounds differently). Values move by about 1e-6.
 # -fvisibility=hidden: bgjni exports only JNI_OnLoad and Java_* (see bgjni_link_options below).
-target_compile_options(ptdengine PRIVATE -O3 -ffp-contract=off -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter)
+target_compile_options(ptdengine PRIVATE -O3 ${PTD_SIMD} -ffp-contract=off -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter)
+
+if(NOT ANDROID)
+    # Host test: the search's speed-ups give the plain code's results bit for bit (scripts/host-tests.sh runs it).
+    add_executable(ptd_check puretd/ptd_check.c)
+    target_link_libraries(ptd_check PRIVATE ptdengine)
+    set_target_properties(ptd_check PROPERTIES C_STANDARD 11)
+endif()
 
 find_package(Threads REQUIRED)
 target_link_libraries(ptdengine PUBLIC Threads::Threads)
@@ -48,7 +65,7 @@ function(add_vkgames jni_includes)
     set_target_properties(vkgames PROPERTIES C_STANDARD 11)
     target_compile_definitions(vkgames PRIVATE VKG_JNI NDEBUG)
     target_include_directories(vkgames PRIVATE ${CMAKE_CURRENT_LIST_DIR}/puretd ${CMAKE_CURRENT_LIST_DIR}/vkgames ${jni_includes})
-    target_compile_options(vkgames PRIVATE -O3 -ffp-contract=off -fvisibility=hidden -Wno-unused-parameter -Wno-unused-function)
+    target_compile_options(vkgames PRIVATE -O3 ${PTD_SIMD} -ffp-contract=off -fvisibility=hidden -Wno-unused-parameter -Wno-unused-function)
     target_link_libraries(vkgames PRIVATE Threads::Threads)
     if(MATH_LIB)
         target_link_libraries(vkgames PRIVATE ${MATH_LIB})

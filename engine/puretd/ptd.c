@@ -7,13 +7,53 @@
 #include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
 #define MAX_LAYERS 8
-#define ROWS 16            /* rows per forward block: each weight row is reused this many times */
+#define ROWS 16            /* rows per block of the reference forward pass */
+#define BLK_MAX 96         /* most rows per block of the tiled forward pass (cfg.rows) */
+#define RT 6               /* rows per register tile */
+#define CT 16              /* columns per register tile */
+
+/* Vector type of the tiled kernel (GCC/Clang vector extensions, so one source serves AVX2, NEON and SSE): 8 floats where AVX is
+ * compiled in, else 4. Multiplies and adds stay separate operations (-ffp-contract=off), as in the reference loop. */
+#if defined(__AVX__)
+#define VB 32
+#else
+#define VB 16
+#endif
+#define NV (CT * 4 / VB)   /* vectors per tile row */
+typedef float vf __attribute__((vector_size(VB)));
+typedef int vi __attribute__((vector_size(VB)));
+
+/* Switches (environment, read once): the speed-ups can be turned off to compare with the plain code (tests do). */
+static struct { int kernel, rows, pool, batch1, bfs, dedup, cache; } cfg;
+static void cfg_init(void) {
+    static int done;
+    if (done) return;
+    const char *v;
+#define ENVI(name, field, dflt) cfg.field = (v = getenv(name)) ? atoi(v) : (dflt)
+    ENVI("PTDF_KERNEL", kernel, 1); ENVI("PTDF_ROWS", rows, 48); ENVI("PTDF_POOL", pool, 1);
+    ENVI("PTDF_BATCH1", batch1, 1); ENVI("PTDF_BFS", bfs, 1); ENVI("PTDF_DEDUP", dedup, 1); ENVI("PTDF_CACHE", cache, 1);
+    if (cfg.rows < 1) cfg.rows = 1;
+    if (cfg.rows > BLK_MAX) cfg.rows = BLK_MAX;
+    done = 1;
+}
+
+void ptd_set_fast(int on) {
+    cfg_init();
+    cfg.kernel = cfg.pool = cfg.batch1 = cfg.bfs = cfg.dedup = cfg.cache = on != 0;
+}
+
+/* 64-byte aligned allocation (posix_memalign: aligned_alloc needs a newer Android than we support). */
+static void *alloc64(size_t n) {
+    void *p = NULL;
+    return posix_memalign(&p, 64, (n + 63) / 64 * 64) ? NULL : p;
+}
 #define MAX_KIDS 2048      /* legal plays per roll; the most seen is about 1200 */
 
 enum { C = 0, M = 1, O = 2 };   /* cube perspective of the player on roll: centred, mine, theirs */
@@ -23,7 +63,10 @@ struct ptd_net {
     int dim_in[MAX_LAYERS + 1], dim_out[MAX_LAYERS + 1];
     float *wt[MAX_LAYERS + 1];      /* transposed: [in][out] */
     float *bias[MAX_LAYERS + 1];
+    float *wp[MAX_LAYERS + 1];      /* tile-major copy for the tiled kernel: [out/16][in][16], only where out % 16 == 0 */
 };
+
+static _Atomic uint32_t net_gen;    /* bumped when a network is loaded or freed: cache entries of an earlier one are never used */
 
 /* ── loading ──────────────────────────────────────────────────────── */
 
@@ -47,6 +90,8 @@ static int read_floats(FILE *f, float *out, size_t n, int half) {
 }
 
 ptd_net *ptd_net_load(const char *path, char *err, int errlen) {
+    cfg_init();
+    atomic_fetch_add(&net_gen, 1);
     FILE *f = fopen(path, "rb");
     if (!f) { snprintf(err, errlen, "cannot open %s", path); return NULL; }
     char magic[4];
@@ -73,6 +118,12 @@ ptd_net *ptd_net_load(const char *path, char *err, int errlen) {
         }
         for (int o = 0; o < out; o++)             /* file is [out][in] like torch */
             for (int i = 0; i < in; i++) n->wt[l][(size_t)i * out + o] = w[(size_t)o * in + i];
+        if (out % CT == 0) {                      /* tile-major copy for the tiled kernel */
+            n->wp[l] = alloc64((size_t)in * out * sizeof(float));
+            for (int ot = 0; ot < out / CT; ot++)
+                for (int i = 0; i < in; i++)
+                    for (int k = 0; k < CT; k++) n->wp[l][((size_t)ot * in + i) * CT + k] = w[(size_t)(ot * CT + k) * in + i];
+        }
         free(w);
         if (out > n->max_dim) n->max_dim = out;
         in = out;
@@ -87,7 +138,8 @@ fail:
 
 void ptd_net_free(ptd_net *n) {
     if (!n) return;
-    for (int l = 0; l <= MAX_LAYERS; l++) { free(n->wt[l]); free(n->bias[l]); }
+    atomic_fetch_add(&net_gen, 1);
+    for (int l = 0; l <= MAX_LAYERS; l++) { free(n->wt[l]); free(n->bias[l]); free(n->wp[l]); }
     free(n);
 }
 
@@ -102,7 +154,8 @@ long ptd_net_params(const ptd_net *n) {
 /* ── forward pass ─────────────────────────────────────────────────── */
 
 typedef struct {
-    float a[ROWS * 1024], b[ROWS * 1024];   /* activations of one block (max_dim <= 1024) */
+    float a[BLK_MAX * 1024], b[BLK_MAX * 1024];   /* activations of one block (max_dim <= 1024) */
+    int tidx[(BLK_MAX / RT + 1) * 1024], tcnt[BLK_MAX / RT + 1];   /* tiled kernel: nonzero input lists per row tile */
     float feats[MAX_KIDS * 200];
     float out[MAX_KIDS * 5];
     Play plays[MAX_KIDS];
@@ -112,8 +165,110 @@ typedef struct {
     float mv[MAX_KIDS];             /* best_1ply: what the mover makes of every play */
 } scratch;
 
+/* One scratch per thread, allocated once (the reference mallocs and frees 2.6 MB per call). */
+static scratch *tls_scratch(void) {
+    static _Thread_local scratch *sc;
+    if (!sc) sc = alloc64(sizeof(scratch));
+    return sc;
+}
+#define SC_GET(sc) scratch *sc = cfg.pool ? tls_scratch() : malloc(sizeof(scratch))
+#define SC_PUT(sc) do { if (!cfg.pool) free(sc); } while (0)
+
+
+/* Tiled kernel: y = [relu](x W + b) for `rows` rows, bit for bit what the reference loop computes (per output element the products
+ * v * w[i][o] are added in increasing i, no FMA; terms with v == 0 add +-0 and change nothing), but with the accumulators of an
+ * RT x CT tile in registers. Input columns that are zero in every row of a tile are skipped. */
+static inline vf vload(const float *p) { vf v; memcpy(&v, p, sizeof v); return v; }
+static inline void vstore(float *p, vf v) { memcpy(p, &v, sizeof v); }
+
+#define TILE(R) \
+    static inline __attribute__((always_inline)) void tile##R(const float *wp, const float *bias, const float *x, int xs, float *y, int out, \
+                                                              int in, const int *idx, int cnt, int ot, int relu) { \
+        vf acc[R][NV]; \
+        for (int r = 0; r < R; r++) for (int c = 0; c < NV; c++) acc[r][c] = vload(bias + ot * CT + c * (VB / 4)); \
+        const float *w = wp + (size_t)ot * in * CT; \
+        for (int j = 0; j < cnt; j++) { \
+            int i = idx[j]; \
+            vf wv[NV]; \
+            for (int c = 0; c < NV; c++) wv[c] = vload(w + (size_t)i * CT + c * (VB / 4)); \
+            for (int r = 0; r < R; r++) { \
+                float v = x[(size_t)r * xs + i]; \
+                for (int c = 0; c < NV; c++) acc[r][c] = acc[r][c] + wv[c] * v; \
+            } \
+        } \
+        for (int r = 0; r < R; r++) \
+            for (int c = 0; c < NV; c++) { \
+                vf a = acc[r][c]; \
+                if (relu) { vi keep = a > (vf){0}; a = (vf)((vi)a & keep); } \
+                vstore(y + (size_t)r * out + ot * CT + c * (VB / 4), a); \
+            } \
+    }
+TILE(1) TILE(2) TILE(3) TILE(4) TILE(5) TILE(6)
+
+static void layer_tiled(const ptd_net *net, scratch *sc, int l, const float *x, int xs, float *y, int rows, int relu) {
+    int in = net->dim_in[l], out = net->dim_out[l];
+    int nt = (rows + RT - 1) / RT;
+    for (int t = 0; t < nt; t++) {                       /* nonzero columns of each row tile */
+        int r0 = t * RT, rn = rows - r0 < RT ? rows - r0 : RT, c = 0;
+        int *idx = sc->tidx + t * 1024;
+        for (int i = 0; i < in; i++) {
+            int nz = 0;
+            for (int r = 0; r < rn; r++) nz |= x[(size_t)(r0 + r) * xs + i] != 0.0f;
+            if (nz) idx[c++] = i;
+        }
+        sc->tcnt[t] = c;
+    }
+    for (int ot = 0; ot < out / CT; ot++)
+        for (int t = 0; t < nt; t++) {
+            int r0 = t * RT, rn = rows - r0 < RT ? rows - r0 : RT;
+            const float *xr = x + (size_t)r0 * xs; float *yr = y + (size_t)r0 * out;
+            const int *idx = sc->tidx + t * 1024; int cnt = sc->tcnt[t];
+            switch (rn) {
+            case 6: tile6(net->wp[l], net->bias[l], xr, xs, yr, out, in, idx, cnt, ot, relu); break;
+            case 5: tile5(net->wp[l], net->bias[l], xr, xs, yr, out, in, idx, cnt, ot, relu); break;
+            case 4: tile4(net->wp[l], net->bias[l], xr, xs, yr, out, in, idx, cnt, ot, relu); break;
+            case 3: tile3(net->wp[l], net->bias[l], xr, xs, yr, out, in, idx, cnt, ot, relu); break;
+            case 2: tile2(net->wp[l], net->bias[l], xr, xs, yr, out, in, idx, cnt, ot, relu); break;
+            default: tile1(net->wp[l], net->bias[l], xr, xs, yr, out, in, idx, cnt, ot, relu); break;
+            }
+        }
+}
+
+/* The reference's loop for one layer (used for the narrow output layer). */
+static void layer_ref(const ptd_net *net, int l, const float *x, int xs, float *y, int rows, int relu) {
+    int in = net->dim_in[l], out = net->dim_out[l];
+    for (int r = 0; r < rows; r++) memcpy(y + r * out, net->bias[l], out * sizeof(float));
+    for (int i = 0; i < in; i++) {
+        const float *w = net->wt[l] + (size_t)i * out;
+        for (int r = 0; r < rows; r++) {
+            float v = x[(size_t)r * xs + i];
+            if (v == 0.0f) continue;
+            float *yr = y + (size_t)r * out;
+            for (int o = 0; o < out; o++) yr[o] += v * w[o];
+        }
+    }
+    if (relu) for (int k = 0; k < rows * out; k++) if (y[k] < 0.0f) y[k] = 0.0f;
+}
+
+
+static void forward_tiled(const ptd_net *net, scratch *sc, const float *X, int n, float *Y) {
+    int last = net->n_layers - 1, out_dim = net->dim_out[last], blk = cfg.rows;
+    for (int r0 = 0; r0 < n; r0 += blk) {
+        int rows = n - r0 < blk ? n - r0 : blk;
+        const float *x = X + (size_t)r0 * net->in_size;
+        int xs = net->in_size;
+        for (int l = 0; l < net->n_layers; l++) {
+            float *y = (l % 2 == 0) ? sc->a : sc->b;
+            if (net->wp[l]) layer_tiled(net, sc, l, x, xs, y, rows, l < last);
+            else layer_ref(net, l, x, xs, y, rows, l < last);
+            x = y; xs = net->dim_out[l];
+        }
+        memcpy(Y + (size_t)r0 * out_dim, x, (size_t)rows * out_dim * sizeof(float));
+    }
+}
+
 /* Rows X[n][in_size] -> raw outputs Y[n][last dim]. Hidden layers ReLU, output linear. */
-static void forward(const ptd_net *net, scratch *sc, const float *X, int n, float *Y) {
+static void forward_ref(const ptd_net *net, scratch *sc, const float *X, int n, float *Y) {
     int last = net->n_layers - 1, out_dim = net->dim_out[last];
     for (int r0 = 0; r0 < n; r0 += ROWS) {
         int rows = n - r0 < ROWS ? n - r0 : ROWS;
@@ -139,6 +294,10 @@ static void forward(const ptd_net *net, scratch *sc, const float *X, int n, floa
         }
         memcpy(Y + (size_t)r0 * out_dim, x, (size_t)rows * out_dim * sizeof(float));
     }
+}
+
+static void forward(const ptd_net *net, scratch *sc, const float *X, int n, float *Y) {
+    if (cfg.kernel) forward_tiled(net, sc, X, n, Y); else forward_ref(net, sc, X, n, Y);
 }
 
 static inline float sigm(float v) { return 1.0f / (1.0f + expf(-v)); }
@@ -321,15 +480,18 @@ static int bo_probs(const ptd_bearoff *db, const BoardState *s, float p[5]) {
 
 /* Probabilities for the player on roll of n unfinished positions. */
 static void onroll_probs(const ptd_engine *e, scratch *sc, const BoardState *s, int n, float *out) {
-    int m = 0, idx[MAX_KIDS];
-    for (int k = 0; k < n; k++) {
-        if (bo_probs(e->bearoff, &s[k], out + 5 * k)) continue;
-        encode_state(&s[k], sc->feats + (size_t)m * NUM_FEATURES_196);
-        idx[m++] = k;
+    int blk = cfg.kernel ? cfg.rows : MAX_KIDS;     /* encode and evaluate a block at a time: its features stay in cache */
+    for (int b0 = 0; b0 < n; b0 += blk) {
+        int bn = n - b0 < blk ? n - b0 : blk, m = 0, idx[MAX_KIDS];
+        for (int k = 0; k < bn; k++) {
+            if (bo_probs(e->bearoff, &s[b0 + k], out + 5 * (b0 + k))) continue;
+            encode_state(&s[b0 + k], sc->feats + (size_t)m * NUM_FEATURES_196);
+            idx[m++] = k;
+        }
+        if (!m) continue;
+        forward(e->cubeless, sc, sc->feats, m, sc->out);
+        for (int j = 0; j < m; j++) prob5(sc->out + j * 5, out + 5 * (b0 + idx[j]));
     }
-    if (!m) return;
-    forward(e->cubeless, sc, sc->feats, m, sc->out);
-    for (int j = 0; j < m; j++) prob5(sc->out + j * 5, out + 5 * idx[j]);
 }
 
 /* Probabilities for the mover of each play's resulting state (opponent on roll). */
@@ -378,11 +540,11 @@ static int best_1ply(const ptd_engine *e, scratch *sc, const BoardState *s, int 
 }
 
 float ptd_eval(const ptd_engine *e, const BoardState *s, float probs[5]) {
-    scratch *sc = malloc(sizeof *sc);
+    SC_GET(sc);
     float p[5];
     onroll_probs(e, sc, s, 1, p);
     if (probs) memcpy(probs, p, sizeof p);
-    free(sc);
+    SC_PUT(sc);
     return equity5(p);
 }
 
@@ -412,11 +574,70 @@ static void *worker(void *arg) {
     return NULL;
 }
 
+/* Persistent workers (switch PTDF_POOL): parked on a condition variable between calls, each with its own scratch. */
+static struct {
+    pthread_mutex_t call, mu;            /* call: one parallel job at a time; mu guards the rest */
+    pthread_cond_t wake, done;
+    pthread_t th[32];
+    int started, gen, want, running;     /* workers started, job generation, workers wanted, workers still inside the job */
+    pool *job;
+} G = {.call = PTHREAD_MUTEX_INITIALIZER, .mu = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER, .done = PTHREAD_COND_INITIALIZER};
+
+static void run_tasks(pool *p, scratch *sc) {
+    for (int t; (t = atomic_fetch_add(&p->next, 1)) < p->n_tasks;) {
+        if (p->e->stop && *p->e->stop) break;
+        p->fn(p, sc, t);
+    }
+}
+
+static void *pool_worker(void *arg) {
+    int me = (int)(intptr_t)arg, seen = 0;
+    scratch *sc = tls_scratch();
+    pthread_mutex_lock(&G.mu);
+    for (;;) {
+        while (G.gen == seen || me >= G.want) {
+            if (G.gen != seen) seen = G.gen;       /* a job that does not need this worker */
+            pthread_cond_wait(&G.wake, &G.mu);
+        }
+        seen = G.gen;
+        pool *p = G.job;
+        pthread_mutex_unlock(&G.mu);
+        run_tasks(p, sc);
+        pthread_mutex_lock(&G.mu);
+        if (--G.running == 0) pthread_cond_signal(&G.done);
+    }
+    return NULL;
+}
+
+static int run_pool_persistent(pool *p, int n) {
+    if (pthread_mutex_trylock(&G.call)) return 0;   /* busy with another caller's job: spawn threads instead */
+    pthread_mutex_lock(&G.mu);
+    while (G.started < n - 1) {
+        pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setstacksize(&at, 1 << 20);
+        pthread_create(&G.th[G.started], &at, pool_worker, (void *)(intptr_t)G.started);
+        pthread_attr_destroy(&at);
+        G.started++;
+    }
+    G.job = p; G.want = n - 1; G.running = n - 1; G.gen++;
+    pthread_cond_broadcast(&G.wake);
+    pthread_mutex_unlock(&G.mu);
+    run_tasks(p, tls_scratch());
+    pthread_mutex_lock(&G.mu);
+    while (G.running > 0) pthread_cond_wait(&G.done, &G.mu);
+    pthread_mutex_unlock(&G.mu);
+    pthread_mutex_unlock(&G.call);
+    return 1;
+}
+
 static void run_pool(pool *p) {
     atomic_store(&p->next, 0);
     int n = p->e->threads < 1 ? 1 : p->e->threads;
     if (n > p->n_tasks) n = p->n_tasks;
     if (n > 32) n = 32;
+    if (cfg.pool) {
+        if (n <= 1) { run_tasks(p, tls_scratch()); return; }
+        if (run_pool_persistent(p, n)) return;
+    }
     pthread_t th[32];
     pthread_attr_t at;
     pthread_attr_init(&at);
@@ -426,6 +647,11 @@ static void run_pool(pool *p) {
     worker(p);
     for (int i = 1; i < n; i++) pthread_join(th[i], NULL);
 }
+
+/* Level-by-level search (bfs.inc.c). */
+static void bfs_post_probs(const ptd_engine *e, const BoardState *s, int n, int plies, float *out);
+static void bfs_cube_tree(const ptd_engine *e, const BoardState *s, int levels, int *pts, float *leaf, BoardState *states);
+static int bfs_cube(const ptd_engine *e, const BoardState *s, int plies, int owner, int jacoby, float *nd, float *dt, float probs[5]);
 
 /* ── n-ply probabilities of post-move positions ──────────────────── */
 
@@ -465,15 +691,47 @@ static void post_task(pool *p, scratch *sc, int t) {
     for (int i = 0; i < 5; i++) p->out[5 * t + i] = roll_w(r) * q[i];
 }
 
+/* 1-ply: the networks on chunk c of the positions, in batches (the reference evaluates one position at a time). */
+static void post1_chunk(const ptd_engine *e, scratch *sc, const BoardState *s, int n, float *out) {
+    BoardState live[MAX_KIDS]; int at[MAX_KIDS], m = 0;
+    for (int k = 0; k < n; k++) {
+        int pts = game_points(&s[k]);
+        if (pts) { win_probs(pts, out + 5 * k); continue; }
+        live[m] = s[k]; at[m++] = k;
+    }
+    if (!m) return;
+    float *q = sc->q5;
+    onroll_probs(e, sc, live, m, q);
+    for (int j = 0; j < m; j++) invert5(q + 5 * j, out + 5 * at[j]);
+}
+
+#define POST1_CHUNK 48
+static void post1_task(pool *p, scratch *sc, int t) {
+    int n = p->plies - t * POST1_CHUNK; if (n > POST1_CHUNK) n = POST1_CHUNK;
+    post1_chunk(p->e, sc, p->roots + t * POST1_CHUNK, n, p->out + 5 * t * POST1_CHUNK);
+}
+
 void ptd_post_probs(const ptd_engine *e, const BoardState *s, int n, int plies, float *out) {
     if (plies > PTD_MAX_PLIES) plies = PTD_MAX_PLIES;
-    scratch *sc = malloc(sizeof *sc);
+    if (plies < 2 && cfg.batch1) {
+        if (n <= POST1_CHUNK || e->threads <= 1) {
+            SC_GET(sc);
+            for (int k = 0; k < n; k += MAX_KIDS) post1_chunk(e, sc, s + k, n - k < MAX_KIDS ? n - k : MAX_KIDS, out + 5 * k);
+            SC_PUT(sc);
+        } else {
+            pool p = {.e = e, .fn = post1_task, .n_tasks = (n + POST1_CHUNK - 1) / POST1_CHUNK, .roots = s, .out = out, .plies = n};
+            run_pool(&p);
+        }
+        return;
+    }
+    if (plies >= 2 && cfg.bfs) { if (n > 0) bfs_post_probs(e, s, n, plies, out); return; }
+    SC_GET(sc);
     for (int k = 0; k < n; k++) {
         int pts = game_points(&s[k]);
         if (pts) { win_probs(pts, out + 5 * k); continue; }
         if (plies < 2) post_rec(e, sc, &s[k], 1, out + 5 * k);
     }
-    free(sc);
+    SC_PUT(sc);
     if (plies < 2 || n == 0) return;
     float *part = malloc((size_t)n * 21 * 5 * sizeof(float));
     pool p = {.e = e, .fn = post_task, .n_tasks = n * 21, .roots = s, .out = part, .plies = plies};
@@ -489,9 +747,9 @@ void ptd_post_probs(const ptd_engine *e, const BoardState *s, int n, int plies, 
 }
 
 int ptd_best_move(const ptd_engine *e, const BoardState *s, int d1, int d2, int plies, float within, float *equity) {
-    scratch *sc = malloc(sizeof *sc);
+    SC_GET(sc);
     int n = get_legal_plays(s, d1, d2, sc->plays, MAX_KIDS);
-    if (n <= 0) { free(sc); return -1; }
+    if (n <= 0) { SC_PUT(sc); return -1; }
     float *p = malloc((size_t)n * 5 * sizeof(float)), *v = malloc(n * sizeof(float));
     kid_probs(e, sc, sc->plays, n, p);
     for (int k = 0; k < n; k++) v[k] = equity5(p + 5 * k);
@@ -517,7 +775,7 @@ int ptd_best_move(const ptd_engine *e, const BoardState *s, int d1, int d2, int 
         free(cand); free(roots); free(q);
     }
     if (equity) *equity = v[best];
-    free(p); free(v); free(sc);
+    free(p); free(v); SC_PUT(sc);
     return best;
 }
 
@@ -642,16 +900,17 @@ int ptd_cube(const ptd_engine *e, const BoardState *s, int plies, int owner, int
     if (!e->cubeful) return -1;
     if (plies > PTD_MAX_PLIES) plies = PTD_MAX_PLIES;
     if (plies < 2) {
-        scratch *sc = malloc(sizeof *sc);
+        SC_GET(sc);
         float a, b;
         cubeful_values(e->cubeful, sc, s, 1, owner, 0, &a);
-        cubeful_values(e->cubeful, sc, s, 1, PTD_THEIRS, 0, &b);
+        if (cfg.batch1 && owner == PTD_THEIRS) b = a; else cubeful_values(e->cubeful, sc, s, 1, PTD_THEIRS, 0, &b);
         if (probs) onroll_probs(e, sc, s, 1, probs);
-        free(sc);
+        SC_PUT(sc);
         *nd = owner == PTD_CENTRED ? jacoby_centred(a, jacoby) : a;
         *dt = owner == PTD_THEIRS ? a : 2 * b;
         return 0;
     }
+    if (cfg.bfs) return bfs_cube(e, s, plies, owner, jacoby, nd, dt, probs) ? 0 : 0;
     float part[21 * 8];
     pool p = {.e = e, .fn = cube_task, .n_tasks = 21, .roots = s, .out = part, .jacoby = jacoby, .plies = plies};
     run_pool(&p);
@@ -752,6 +1011,7 @@ static void tree_task(pool *p, scratch *sc, int r) {
 void ptd_cube_tree_states(const ptd_engine *e, const BoardState *s, int levels, int *pts, float *leaf, BoardState *states) {
     if (levels < 1) levels = 1;
     if (levels > PTD_MAX_PLIES - 1) levels = PTD_MAX_PLIES - 1;
+    if (cfg.bfs) { bfs_cube_tree(e, s, levels, pts, leaf, states); return; }
     tree_pool tp = {.p = {.e = e, .fn = tree_task, .n_tasks = 21, .roots = s}, .t = {levels, pts, leaf, states}};
     run_pool(&tp.p);
 }
@@ -759,6 +1019,8 @@ void ptd_cube_tree_states(const ptd_engine *e, const BoardState *s, int levels, 
 void ptd_cube_tree(const ptd_engine *e, const BoardState *s, int levels, int *pts, float *leaf) {
     ptd_cube_tree_states(e, s, levels, pts, leaf, NULL);
 }
+
+#include "ptd_levels.inc.c"
 
 /* ── speed test ───────────────────────────────────────────────────── */
 

@@ -62,6 +62,14 @@ typedef struct {
  */
 void ptd_post_probs(const ptd_engine *e, const BoardState *s, int n, int plies, float *out);
 
+/*
+ * The search keeps the networks' outputs for positions it has evaluated (a cache shared by all threads, 32 MB, allocated empty), which
+ * changes no result. ptd_cache_clear forgets them (tests and benchmarks that want a cold start).
+ */
+void ptd_cache_clear(void);
+/* Tests: 1 = the speed-ups on (the default), 0 = the plain reference code (one position at a time, no tiled kernel, no cache). Same results. */
+void ptd_set_fast(int on);
+
 /* Equity of a pre-roll position for the player on roll, cubeless, 1-ply. */
 float ptd_eval(const ptd_engine *e, const BoardState *s, float probs[5]);
 

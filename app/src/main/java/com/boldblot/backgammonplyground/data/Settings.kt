@@ -720,9 +720,10 @@ private const val GPU_CODE_102_107 = "17056f7bc687"
 /**
  * GPU code that plays the games exactly as [GPU_CODE_102_107] does, so its checks stay valid: 0.9.27 (3f23f7f327da) only
  * added the GPU load limit's pauses between steps (same values, same timings per step); 0.10.0 (7da79f923330) only took
- * an unused function out of PureTD's bg_engine.c and updated its licence and version files.
+ * an unused function out of PureTD's bg_engine.c and updated its licence and version files; 0.11.9 (217bcdd55329) made the
+ * CPU search faster with bit-identical results (the GPU parity tests pass unchanged).
  */
-private val GPU_CODE_SAME_GAMES = setOf(GPU_CODE_102_107, "3f23f7f327da", "7da79f923330")
+private val GPU_CODE_SAME_GAMES = setOf(GPU_CODE_102_107, "3f23f7f327da", "7da79f923330", "217bcdd55329")
 
 /** Whether a stored check [key] is valid now ([gpuCheckKey], or a key of builds 102 on while the games are unchanged). */
 fun gpuCheckValid(key: String, net: PureTdNet): Boolean {

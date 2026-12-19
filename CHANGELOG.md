@@ -6,6 +6,15 @@
 - An answer judged again by "Analyze again" keeps the grade it had. A desktop that is not updated ignores the
   grades you change and the answer times.
 
+## 0.11.9 — 2026-12-19 (build 154, internal test)
+
+- **A faster search, with the same numbers.** The 2-, 3- and 4-ply searches (checker play and cube decisions, money and
+  match, also the first plies of T-Roller) share their network calls between rolls, expand repeated positions once and
+  remember the network's answers, and the network's matrix work is tiled for the phone's vector unit. Every value and
+  every pick is identical to 0.11.8: on a PC the 3-ply and 4-ply searches take about a fifth to a sixth of the time.
+  Not timed on a phone yet: please run the speed test and report what it says. The search
+  uses up to about 32 MB more memory while it works.
+
 ## 0.11.8 — 2026-12-19 (build 153)
 
 - **The quick quiz button can show a number.** "Show the number waiting" in Settings → FSRS Quiz (with Align Quick

@@ -9,6 +9,8 @@ export JAVA_HOME
 
 cmake -S "$ROOT/engine" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null
 cmake --build "$BUILD"
+# The search's speed-ups give the plain code's results bit for bit (about 40 s).
+"$BUILD/ptd_check" "$ROOT/app/src/main/assets/puretd"
 # The GPU parity tests run when GPU_TESTS=1, or when the GPU code, the C engine or the games search changed since the
 # last release (or there is none); otherwise they are skipped (about 30 s).
 GPU="${GPU_TESTS:-}"

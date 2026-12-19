@@ -4,6 +4,8 @@
   github.com/alexstrehl/puretd at the commit in `PURETD_VERSION`
   (MIT licence, `LICENSE-PureTD`).
 - `ptd.c`, `ptd.h`: our network evaluation, bear-off database and search, written for the app.
+- `ptd_levels.inc.c`: the search trees built level by level (included by `ptd.c`). `ptd_check.c`: host test that the
+  search's speed-ups give the plain code's results bit for bit.
 - Networks: `app/src/main/assets/puretd/*.ptw`, PureTD's weights at full precision (float32),
   exported from its checkpoints with `engine/tools/export_puretd.py`.
 
@@ -18,6 +20,11 @@ counts one less). It plays money games and 1-point matches; longer matches are p
 What it and the app add:
 
 - **4-ply search**, for checker play and cube decisions, spread over all cores.
+- **A faster search with the same results** (0.11.9): a tiled forward pass (vector types, 8 floats with AVX, 4 on the phones;
+  products added in the plain code's order, no fused multiply-add), trees built level by level so that the plays of many rolls
+  share one network call, repeated positions (a side that dances against a closed board, move orders that meet) expanded once,
+  the chosen play's probabilities kept for the leaf, a shared cache of network outputs, batched 1-ply evaluation and
+  persistent worker threads. 3-ply and 4-ply run 2 to 5 times faster on a PC; values are identical to the bit.
 - **Cube-aware money cube search**: cube decisions at every node of the tree, both sides deciding
   at every turn, PureTD's cubeful network at the leaves, moves inside the tree picked by the
   cubeless network.

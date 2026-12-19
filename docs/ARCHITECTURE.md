@@ -21,6 +21,11 @@ Compose UI (ui/*)  ──>  GameViewModel  ──>  MatchController (core, pure 
 - `engine/puretd/ptd.c` is ours: the network evaluation (PureTD's wide networks at full
   precision, `assets/puretd/*.ptw`), the bear-off database, and the cube-aware money and match
   cube searches. The full list of what we added is in `engine/puretd/README.md`.
+  Its search builds the trees level by level (`engine/puretd/ptd_levels.inc.c`): the plays of many rolls
+  go through the network in one batch, repeated positions are expanded once, and a cache of network outputs
+  (32 MB, allocated empty) is shared by all threads. The forward pass is tiled with vector types (8 floats
+  with AVX, 4 on the phones) and adds in the same order as the plain code, so the speed-ups change no result;
+  `engine/puretd/ptd_check.c` (run by `scripts/host-tests.sh`) compares them with the plain code bit for bit.
 - Match play for PureTD uses the Kazaross XG2 match equity table (`core/KazarossMet.kt`, carried on
   by a model of our own past 25-away) and our own match cube formulas (`core/CubeMath.kt`); the
   match cube search is
