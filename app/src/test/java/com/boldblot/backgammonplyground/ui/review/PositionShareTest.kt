@@ -103,4 +103,62 @@ class PositionShareTest {
         assertTrue(out.none { it.note })
         assertNull(lines(DecisionKind.NO_DOUBLE).first().plies)
     }
+
+    @Test
+    fun `withSoftware copies hardware values and recycles temporaries`() {
+        val events = mutableListOf<String>()
+        val res = PositionShare.withSoftware(
+            value = "hw",
+            isHardware = { true },
+            copy = { events += "copy:$it"; "sw-copy" },
+            recycle = { events += "recycle:$it" },
+            draw = { events += "draw:$it"; 42 },
+        )
+        assertEquals(42, res)
+        assertEquals(listOf("copy:hw", "draw:sw-copy", "recycle:sw-copy"), events)
+    }
+
+    @Test
+    fun `withSoftware leaves software values untouched`() {
+        val events = mutableListOf<String>()
+        val res = PositionShare.withSoftware(
+            value = "sw",
+            isHardware = { false },
+            copy = { events += "copy:$it"; "unexpected" },
+            recycle = { events += "recycle:$it" },
+            draw = { events += "draw:$it"; "ok" },
+        )
+        assertEquals("ok", res)
+        assertEquals(listOf("draw:sw"), events)
+    }
+
+    @Test
+    fun `withSoftware recycles temporary copy even when drawing throws`() {
+        val recycled = mutableListOf<String>()
+        val failure = runCatching {
+            PositionShare.withSoftware(
+                value = "hw",
+                isHardware = { true },
+                copy = { "sw-copy" },
+                recycle = { recycled += it },
+                draw = { throw IllegalStateException("boom") },
+            )
+        }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertEquals(listOf("sw-copy"), recycled)
+    }
+
+    @Test
+    fun `withSoftware does not recycle when copy returns the original instance`() {
+        val same = "buf"
+        var recycled = false
+        PositionShare.withSoftware(
+            value = same,
+            isHardware = { true },
+            copy = { same },
+            recycle = { recycled = true },
+            draw = { it },
+        )
+        assertEquals(false, recycled)
+    }
 }

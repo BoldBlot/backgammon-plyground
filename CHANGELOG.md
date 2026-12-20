@@ -10,6 +10,12 @@
 - Player profiles are new and not reviewed on a phone yet: the Players page and the name strips above and below the board
   may need layout fixes. The desktop app does not show profiles yet; it keeps them when it syncs and hands them back.
 
+## 0.11.13 — 2026-12-20 (build 158, internal test)
+
+- **Fixed: sharing a position crashed** (build 157), from the quiz and elsewhere, while adding the name strips to the picture.
+  A share that fails now says so instead of closing the app.
+- The Match Library's side rail in landscape follows the left/right setting like the other side rails.
+
 ## 0.11.12 — 2026-12-20 (build 157, internal test)
 
 - **Player profiles (Statistics → Players).** Every name in your matches is a player: you, the computer and the players

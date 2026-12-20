@@ -171,24 +171,26 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit, onSettings: () -> 
     val unit0 = LocalErrorUnit.current
     fun share(c: com.boldblot.backgammonplyground.ui.review.BoardCapture, what: String, copy: Boolean = false) {
         scope.launch {
-            val title = "Deep dive: ${st.focusText} · " + st.dims.joinToString(" × ") { it.mode.label.lowercase() } +
-                " · " + com.boldblot.backgammonplyground.core.DeepDive.scoreLabel(st.base)
-            com.boldblot.backgammonplyground.AppLog.i("Deep dive: ${if (copy) "copy" else "share"} $what")
-            // One picture: the version shown (board, dice, arrows) with its plays, the followed plays in their colours,
-            // then the chart or the grid.
-            val v = st.versions.getOrNull(st.selected)
-            val a = st.results.getOrNull(st.selected)?.analysis
-            val lines = if (v != null && a != null) com.boldblot.backgammonplyground.ui.review.PositionShare.analysisLines(
-                v.position.board, Player.HUMAN, a.checker, a.cube, response = v.position.doubled, beavers = v.position.beavers,
-                playedIndex = null, playedKind = null, factor = com.boldblot.backgammonplyground.core.XgRules.errorFactor(v.position.setup.matchLength),
-            ) else emptyList()
-            val top = com.boldblot.backgammonplyground.ui.review.PositionShare.withAnalysis(
-                boardCapture.image().asAndroidBitmap(), title + (v?.let { " · ${it.label}" } ?: ""), lines, null, unit0, analysisLabel = a?.shownLabel?.ifBlank { null },
-            )
-            val legend = st.tracked.withIndex().mapNotNull { (k, t) -> t?.let { st.colorOf(k).toArgb() to st.text(it) } }
-            val picture = stackShare(top, legend, c.image().asAndroidBitmap())
-            if (copy) com.boldblot.backgammonplyground.ui.review.PositionShare.copyImage(context, picture, "deep-dive-$what")
-            else com.boldblot.backgammonplyground.ui.review.PositionShare.image(context, picture, "deep-dive-$what")
+            com.boldblot.backgammonplyground.ui.review.PositionShare.runShare(context, "deep-dive-$what") {
+                val title = "Deep dive: ${st.focusText} · " + st.dims.joinToString(" × ") { it.mode.label.lowercase() } +
+                    " · " + com.boldblot.backgammonplyground.core.DeepDive.scoreLabel(st.base)
+                com.boldblot.backgammonplyground.AppLog.i("Deep dive: ${if (copy) "copy" else "share"} $what")
+                // One picture: the version shown (board, dice, arrows) with its plays, the followed plays in their colours,
+                // then the chart or the grid.
+                val v = st.versions.getOrNull(st.selected)
+                val a = st.results.getOrNull(st.selected)?.analysis
+                val lines = if (v != null && a != null) com.boldblot.backgammonplyground.ui.review.PositionShare.analysisLines(
+                    v.position.board, Player.HUMAN, a.checker, a.cube, response = v.position.doubled, beavers = v.position.beavers,
+                    playedIndex = null, playedKind = null, factor = com.boldblot.backgammonplyground.core.XgRules.errorFactor(v.position.setup.matchLength),
+                ) else emptyList()
+                val top = com.boldblot.backgammonplyground.ui.review.PositionShare.withAnalysis(
+                    boardCapture.image().asAndroidBitmap(), title + (v?.let { " · ${it.label}" } ?: ""), lines, null, unit0, analysisLabel = a?.shownLabel?.ifBlank { null },
+                )
+                val legend = st.tracked.withIndex().mapNotNull { (k, t) -> t?.let { st.colorOf(k).toArgb() to st.text(it) } }
+                val picture = stackShare(top, legend, c.image().asAndroidBitmap())
+                if (copy) com.boldblot.backgammonplyground.ui.review.PositionShare.copyImage(context, picture, "deep-dive-$what")
+                else com.boldblot.backgammonplyground.ui.review.PositionShare.image(context, picture, "deep-dive-$what")
+            }
         }
     }
     LaunchedEffect(st.message) {
@@ -1377,28 +1379,27 @@ private fun SaveDialog(st: DeepDiveState, onDismiss: () -> Unit, onSave: (String
 
 
 /** [top] (the board card), a legend of the followed plays (colour, text), and [chart] scaled to the same width, on white. */
-private fun stackShare(top: android.graphics.Bitmap, legend: List<Pair<Int, String>>, chartIn: android.graphics.Bitmap): android.graphics.Bitmap {
-    // A captured layer is a hardware bitmap, which a software canvas can't draw (build 112 crashed): copy it first.
-    val chart = if (chartIn.config == android.graphics.Bitmap.Config.HARDWARE) chartIn.copy(android.graphics.Bitmap.Config.ARGB_8888, false) else chartIn
-    val w = top.width
-    val text = w / 30f
-    val pad = w / 30f
-    val row = text * 1.5f
-    val legendH = if (legend.isEmpty()) 0f else pad + legend.size * row
-    val scale = w.toFloat() / chart.width
-    val chartH = chart.height * scale
-    val out = android.graphics.Bitmap.createBitmap(w, (top.height + legendH + chartH + pad).toInt(), android.graphics.Bitmap.Config.ARGB_8888)
-    val c = android.graphics.Canvas(out)
-    c.drawColor(com.boldblot.backgammonplyground.ui.review.PositionShare.background)
-    c.drawBitmap(top, 0f, 0f, null)
-    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = text; color = com.boldblot.backgammonplyground.ui.review.PositionShare.ink }
-    val dot = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    legend.forEachIndexed { i, (colour, label) ->
-        val y = top.height + pad + i * row + text
-        dot.color = colour
-        c.drawCircle(pad + text * 0.4f, y - text * 0.35f, text * 0.4f, dot)
-        c.drawText(label, pad + text * 1.3f, y, paint)
+private fun stackShare(top: android.graphics.Bitmap, legend: List<Pair<Int, String>>, chartIn: android.graphics.Bitmap): android.graphics.Bitmap =
+    com.boldblot.backgammonplyground.ui.review.PositionShare.withSoftwareBitmap(chartIn) { chart ->
+        val w = top.width
+        val text = w / 30f
+        val pad = w / 30f
+        val row = text * 1.5f
+        val legendH = if (legend.isEmpty()) 0f else pad + legend.size * row
+        val scale = w.toFloat() / chart.width
+        val chartH = chart.height * scale
+        val out = android.graphics.Bitmap.createBitmap(w, (top.height + legendH + chartH + pad).toInt(), android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(out)
+        c.drawColor(com.boldblot.backgammonplyground.ui.review.PositionShare.background)
+        c.drawBitmap(top, 0f, 0f, null)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = text; color = com.boldblot.backgammonplyground.ui.review.PositionShare.ink }
+        val dot = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        legend.forEachIndexed { i, (colour, label) ->
+            val y = top.height + pad + i * row + text
+            dot.color = colour
+            c.drawCircle(pad + text * 0.4f, y - text * 0.35f, text * 0.4f, dot)
+            c.drawText(label, pad + text * 1.3f, y, paint)
+        }
+        c.drawBitmap(chart, null, android.graphics.RectF(0f, top.height + legendH, w.toFloat(), top.height + legendH + chartH), null)
+        out
     }
-    c.drawBitmap(chart, null, android.graphics.RectF(0f, top.height + legendH, w.toFloat(), top.height + legendH + chartH), null)
-    return out
-}

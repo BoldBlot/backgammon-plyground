@@ -794,20 +794,30 @@ fun HistoryScreen(
             }
         }
     }
+    val railRight = settings?.railRight ?: false
     Scaffold { padding ->
         BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
             if (maxWidth > maxHeight) {
-                Row(Modifier.fillMaxSize()) {
-                    Column(Modifier.weight(1f).fillMaxHeight()) {
-                        topBar()
-                        bodyContent(Modifier.weight(1f).fillMaxWidth())
-                    }
-                    androidx.compose.material3.VerticalDivider()
+                val rail: @Composable () -> Unit = {
                     Column(
                         Modifier.width(204.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         controls(true)
+                    }
+                }
+                Row(Modifier.fillMaxSize()) {
+                    if (!railRight) {
+                        rail()
+                        androidx.compose.material3.VerticalDivider()
+                    }
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        topBar()
+                        bodyContent(Modifier.weight(1f).fillMaxWidth())
+                    }
+                    if (railRight) {
+                        androidx.compose.material3.VerticalDivider()
+                        rail()
                     }
                 }
             } else {

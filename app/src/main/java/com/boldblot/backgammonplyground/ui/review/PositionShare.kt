@@ -201,9 +201,9 @@ class BoardCapture(
         val out = android.graphics.Bitmap.createBitmap(w, topH + midBmp.height + botH, android.graphics.Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(out)
         val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
-        topBmp?.let { canvas.drawBitmap(it, null, android.graphics.Rect(0, 0, w, topH), paint) }
-        canvas.drawBitmap(midBmp, 0f, topH.toFloat(), paint)
-        botBmp?.let { canvas.drawBitmap(it, null, android.graphics.Rect(0, topH + midBmp.height, w, topH + midBmp.height + botH), paint) }
+        topBmp?.let { PositionShare.withSoftwareBitmap(it) { sw -> canvas.drawBitmap(sw, null, android.graphics.Rect(0, 0, w, topH), paint) } }
+        PositionShare.withSoftwareBitmap(midBmp) { sw -> canvas.drawBitmap(sw, 0f, topH.toFloat(), paint) }
+        botBmp?.let { PositionShare.withSoftwareBitmap(it) { sw -> canvas.drawBitmap(sw, null, android.graphics.Rect(0, topH + midBmp.height, w, topH + midBmp.height + botH), paint) } }
         return out.asImageBitmap()
     }
 }
@@ -307,8 +307,8 @@ fun SharePositionItems(
     suspend fun board() = PositionShare.withAnalysis(capture.image().asAndroidBitmap(), title, emptyList(), null, unit, checkers = checkers)
     ShareItem(
         "Share board picture…",
-        onShare = { onDone(); scope.launch { PositionShare.image(context, board(), "board") } },
-        onCopy = { onDone(); scope.launch { PositionShare.copyImage(context, board(), "board") } },
+        onShare = { onDone(); scope.launch { PositionShare.runShare(context, "board") { PositionShare.image(context, board(), "board") } } },
+        onCopy = { onDone(); scope.launch { PositionShare.runShare(context, "copy-board") { PositionShare.copyImage(context, board(), "board") } } },
     )
     if (lines.isNotEmpty() || noAnalysis != null) {
         ShareItem(
@@ -321,7 +321,11 @@ fun SharePositionItems(
             // Without an analysis there is nothing to copy yet.
             onCopy = if (lines.isEmpty()) null else ({
                 onDone()
-                scope.launch { PositionShare.copyImage(context, PositionShare.withAnalysis(capture.image().asAndroidBitmap(), title, lines, xgid, unit, playedTag, analysisLabel, checkers, chances), "analysis") }
+                scope.launch {
+                    PositionShare.runShare(context, "copy-analysis") {
+                        PositionShare.copyImage(context, PositionShare.withAnalysis(capture.image().asAndroidBitmap(), title, lines, xgid, unit, playedTag, analysisLabel, checkers, chances), "analysis")
+                    }
+                }
                 Unit
             }),
         )
@@ -410,11 +414,52 @@ object PositionShare {
         context.startActivity(Intent.createChooser(send, "Share position"))
     }
 
+    /** Runs a share action, logging and showing a short message on failure while letting coroutine cancellation propagate. */
+    internal suspend fun <R> runShare(context: Context, kind: String, block: suspend () -> R): R? =
+        runCatching { block() }
+            .onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                AppLog.error("Share ($kind) failed", it)
+                Toast.makeText(context, "Could not share the picture.", Toast.LENGTH_SHORT).show()
+            }
+            .getOrNull()
+
+    /** Uses [bitmap] directly when software-backed, or copies a HARDWARE bitmap to ARGB_8888 for [draw] and recycles the copy afterwards. */
+    internal fun <R> withSoftwareBitmap(bitmap: Bitmap, draw: (Bitmap) -> R): R =
+        withSoftware(
+            value = bitmap,
+            isHardware = { it.config == Bitmap.Config.HARDWARE },
+            copy = { checkNotNull(it.copy(Bitmap.Config.ARGB_8888, false)) { "Could not copy hardware bitmap to ARGB_8888" } },
+            recycle = { if (!it.isRecycled) it.recycle() },
+            draw = draw,
+        )
+
+    /** Pure helper behind [withSoftwareBitmap] so copying and recycling of temporaries can be tested on the host JVM. */
+    internal fun <T, R> withSoftware(
+        value: T,
+        isHardware: (T) -> Boolean,
+        copy: (T) -> T,
+        recycle: (T) -> Unit,
+        draw: (T) -> R,
+    ): R {
+        val hw = isHardware(value)
+        val sw = if (hw) copy(value) else value
+        return try {
+            draw(sw)
+        } finally {
+            if (hw && sw !== value) recycle(sw)
+        }
+    }
+
     /** Shares the board as [capture] shows it with [lines] (the top 5 or the cube actions) under it. */
     suspend fun analysisImage(
         context: Context, capture: BoardCapture, title: String, lines: List<Line>, xgid: String?, unit: ErrorUnit,
         playedTag: String = "played", analysisLabel: String? = null, checkers: ScoreCheckers? = null, chances: Boolean = false,
-    ) = image(context, withAnalysis(capture.image().asAndroidBitmap(), title, lines, xgid, unit, playedTag, analysisLabel, checkers, chances), "analysis")
+    ) {
+        runShare(context, "analysis") {
+            image(context, withAnalysis(capture.image().asAndroidBitmap(), title, lines, xgid, unit, playedTag, analysisLabel, checkers, chances), "analysis")
+        }
+    }
 
     /** The analysis of decision [d] for a shared picture (see the other [analysisLines]). */
     fun analysisLines(d: DecisionRecord, factor: Float): List<Line> {
@@ -560,7 +605,7 @@ object PositionShare {
         val bold = Paint(sans).apply { typeface = Typeface.DEFAULT_BOLD }
         val mono = Paint(sans).apply { typeface = Typeface.MONOSPACE; textAlign = Paint.Align.RIGHT }
         drawTitle(c, title, pad, pad + text, bold, checkers)
-        c.drawBitmap(board.copy(Bitmap.Config.ARGB_8888, false), 0f, top, null)
+        withSoftwareBitmap(board) { sw -> c.drawBitmap(sw, 0f, top, null) }
         var y = top + board.height + pad
         for (l in shown) {
             val h = block(l)
