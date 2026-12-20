@@ -36,7 +36,7 @@ data class RowInfo(
     val latest: Long get() = times.entries.filter { it.key != Field.DELETED && it.key != Field.DROPPED }.maxOfOrNull { it.value } ?: 0L
 }
 
-/** The player's own labels and board designs: synced whole, the newer list winning. */
+/** The player's own labels, board designs and player profiles: synced inside the manifest. */
 @Serializable
 data class Prefs(
     val labels: List<String> = emptyList(),
@@ -44,6 +44,9 @@ data class Prefs(
     /** One board design as JSON per slot; null = empty. */
     val boards: List<String?> = emptyList(),
     val boardsAt: Long = 0,
+    /** One player profile as JSON per entry (tombstones included). */
+    val profiles: List<String> = emptyList(),
+    val profilesAt: Long = 0,
 )
 
 @Serializable

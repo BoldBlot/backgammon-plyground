@@ -124,6 +124,27 @@ class Board private constructor(private val cells: IntArray) {
         return b
     }
 
+    /** Applies [move] for [player], or returns null if any step cannot be applied. */
+    fun applyMoveOrNull(player: Int, move: Move): Board? {
+        val c = cells.copyOf()
+        val base = player * 25
+        val oppBase = Player.other(player) * 25
+        for (step in move.steps) {
+            if (step.from !in 0..BAR || step.to !in OFF until BAR) return null
+            if (c[base + step.from] <= 0) return null
+            c[base + step.from]--
+            if (step.to != OFF) {
+                val oppIndex = 23 - step.to
+                if (c[oppBase + oppIndex] == 1) {
+                    c[oppBase + oppIndex] = 0
+                    c[oppBase + BAR]++
+                }
+                c[base + step.to]++
+            }
+        }
+        return Board(c)
+    }
+
     /** True if [step] would hit an opponent blot. */
     fun isHit(player: Int, step: Step): Boolean =
         step.to != OFF && count(Player.other(player), 23 - step.to) == 1

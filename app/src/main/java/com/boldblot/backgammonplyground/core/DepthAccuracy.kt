@@ -47,9 +47,22 @@ object DepthAccuracy {
         }
     }
 
-    /** The gap to the top search, mEq per decision (0 for the top search itself). */
-    fun gap(d: Depth, isCube: Boolean): Loss? {
+    /** 4-ply reference losses for unlimited games (where T-Roller does not apply). */
+    private fun refChecker(d: Depth): Double = if (d.filter == MoveFilter.FAST) 2.05 else 2.00
+    private fun refCube(d: Depth): Double = if (d.filter == MoveFilter.FAST) (1.33 + 2.50) / 2 else (1.39 + 2.37) / 2
+
+    /**
+     * The gap to the reference search, mEq per decision (0 for the reference itself).
+     * Matches compare to T-Roller 288; unlimited games ([match] = false) compare to 4-ply.
+     */
+    fun gap(d: Depth, isCube: Boolean, match: Boolean = true): Loss? {
         val l = (if (isCube) cube(d) else checker(d)) ?: return null
-        return Loss(maxOf(0.0, l.mEq - if (isCube) TOP_CUBE else TOP_CHECKER), l.estimated)
+        val ref = when {
+            match && isCube -> TOP_CUBE
+            match -> TOP_CHECKER
+            isCube -> refCube(d)
+            else -> refChecker(d)
+        }
+        return Loss(maxOf(0.0, l.mEq - ref), l.estimated)
     }
 }

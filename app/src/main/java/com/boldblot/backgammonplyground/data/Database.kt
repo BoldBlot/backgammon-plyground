@@ -65,7 +65,12 @@ data class MatchEntity(
     @ColumnInfo(defaultValue = "0") val blundersBoth: Boolean = false,
     /** A favourite of the Match Library (schema 9): the star on its row, and the library's Favourites filter. */
     @ColumnInfo(defaultValue = "0") val favourite: Boolean = false,
-)
+    /** When an imported match was actually played (schema 16); null for played games or earlier imports. */
+    val playedAt: Long? = null,
+) {
+    /** Date used for profile ordering and ratings: [playedAt] when known, else [startedAt]. */
+    val playedOrStarted: Long get() = playedAt ?: startedAt
+}
 
 /** A finished game, with its full record for review and its summary for statistics. */
 @Serializable
@@ -591,7 +596,7 @@ interface SetDao {
         PositionSetEntity::class, SetPositionEntity::class,
         SyncRowEntity::class, SyncTimeEntity::class, SyncControlEntity::class,
     ],
-    version = 15,
+    version = 16,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4),
@@ -601,6 +606,8 @@ interface SetDao {
         AutoMigration(from = 13, to = 14),
         // 0.11.0: spaced repetition adds the time of an answer and the player's grade to the quiz answers.
         AutoMigration(from = 14, to = 15),
+        // 0.12.0: nullable playedAt for imported match dates.
+        AutoMigration(from = 15, to = 16),
     ],
 )
 abstract class AppDatabase : RoomDatabase() {

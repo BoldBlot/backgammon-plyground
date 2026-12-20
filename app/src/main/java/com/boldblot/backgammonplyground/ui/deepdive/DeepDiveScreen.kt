@@ -38,6 +38,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -216,7 +217,10 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit, onSettings: () -> 
             dismissButton = { TextButton(onClick = { leaving = false; vm.reset() }) { Text("Discard") } },
         )
     }
-    androidx.compose.runtime.CompositionLocalProvider(LocalDiveCapture provides boardCapture) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalDiveCapture provides boardCapture,
+        LocalDivePlayerName provides settings.playerName.ifBlank { "Player" },
+    ) {
     Box(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val top: @Composable () -> Unit = {
@@ -250,10 +254,32 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit, onSettings: () -> 
                     }
                 }
             }
+            val shownPos = st.versions.getOrNull(st.selected)?.position ?: st.base
+            val diveTopStrip = com.boldblot.backgammonplyground.ui.board.playerStripInfo(
+                name = "Opponent",
+                score = shownPos.setup.score.getOrElse(Player.CPU) { 0 },
+                oppScore = shownPos.setup.score.getOrElse(Player.HUMAN) { 0 },
+                matchLength = shownPos.setup.matchLength,
+                scoreAway = settings.scoreAway,
+                crawford = shownPos.setup.crawford,
+                checker = colors.cpu,
+                rim = colors.cpuRim,
+                onRoll = false,
+                detail = if (shownPos.setup.matchLength == 0) "Unlimited" else "${shownPos.setup.matchLength}-point match",
+            )
+            val diveBottomStrip = com.boldblot.backgammonplyground.ui.board.playerStripInfo(
+                name = settings.playerName.ifBlank { "Player" },
+                score = shownPos.setup.score.getOrElse(Player.HUMAN) { 0 },
+                oppScore = shownPos.setup.score.getOrElse(Player.CPU) { 0 },
+                matchLength = shownPos.setup.matchLength,
+                scoreAway = settings.scoreAway,
+                crawford = shownPos.setup.crawford,
+                checker = colors.human,
+                rim = colors.humanRim,
+                onRoll = true,
+                detail = "Deep dive",
+            )
             if (maxWidth > maxHeight) {
-                // The board a little smaller than elsewhere: the legend fits under it and the chart gets the room.
-                val boardH = maxHeight * 0.74f
-                val boardW = minOf(boardH * 1.38f, maxWidth * 0.52f)
                 Row(Modifier.fillMaxSize().padding(6.dp)) {
                     // The side panel holds everything but the play pickers, which stay under the board.
                     Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -264,18 +290,25 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit, onSettings: () -> 
                         }
                     }
                     Spacer(Modifier.width(8.dp))
-                    Column(Modifier.width(boardW).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
-                        DiveBoard(st, vm, colors, settings.mirrorBoard, Modifier.fillMaxWidth().aspectRatio(1.38f))
-                        Legend(st, vm, Modifier.padding(top = 6.dp))
-                    }
+                    com.boldblot.backgammonplyground.ui.board.BoardWithPlayers(
+                        top = diveTopStrip, bottom = diveBottomStrip,
+                        modifier = Modifier.weight(1.2f).fillMaxHeight(),
+                        capture = boardCapture, showStrips = true,
+                        extraHeight = 44.dp,
+                        bottomExtra = { Legend(st, vm, Modifier.padding(top = 6.dp), singleRow = true) },
+                    ) { m -> DiveBoard(st, vm, colors, settings.mirrorBoard, m) }
                 }
             } else {
                 Column(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
                     top()
-                    DiveBoard(st, vm, colors, settings.mirrorBoard, Modifier.fillMaxWidth().aspectRatio(1.38f))
+                    com.boldblot.backgammonplyground.ui.board.BoardWithPlayers(
+                        top = diveTopStrip, bottom = diveBottomStrip,
+                        modifier = Modifier.fillMaxWidth(),
+                        capture = boardCapture, showStrips = true,
+                    ) { m -> DiveBoard(st, vm, colors, settings.mirrorBoard, m) }
                     // Everything under the board scrolls together.
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                        Legend(st, vm, Modifier.padding(vertical = 4.dp))
+                        Legend(st, vm, Modifier.padding(vertical = 4.dp), singleRow = false)
                         LegendExtras(st, vm)
                         Panel(st, vm, chartCapture, gridCapture)
                     }
@@ -289,15 +322,16 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit, onSettings: () -> 
 
 /** The board's picture (the version shown), for a version's Share. */
 private val LocalDiveCapture = androidx.compose.runtime.staticCompositionLocalOf<com.boldblot.backgammonplyground.ui.review.BoardCapture?> { null }
+private val LocalDivePlayerName = androidx.compose.runtime.staticCompositionLocalOf { "Player" }
 
 /** The colour slots: the decisions followed. A tap opens the plays (or cube actions) to pick from. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Legend(st: DeepDiveState, vm: DeepDiveViewModel, modifier: Modifier = Modifier) {
+private fun Legend(st: DeepDiveState, vm: DeepDiveViewModel, modifier: Modifier = Modifier, singleRow: Boolean = false) {
     val unit = LocalErrorUnit.current
     val slots = (0 until DeepDive.MAX_TRACKED).filter { k -> k == 0 || st.tracked[k] != null || st.tracked[k - 1] != null }
         .take(maxOf(1, st.options.size))
-    FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val content: @Composable () -> Unit = {
         for (k in slots) {
             val t = st.tracked[k]
             var open by remember { mutableStateOf(false) }
@@ -337,6 +371,19 @@ private fun Legend(st: DeepDiveState, vm: DeepDiveViewModel, modifier: Modifier 
                 }
             }
         }
+    }
+    if (singleRow) {
+        Row(
+            modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) { content() }
+    } else {
+        FlowRow(
+            modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) { content() }
     }
 }
 
@@ -401,7 +448,7 @@ private fun DiveBoard(st: DeepDiveState, vm: DeepDiveViewModel, colors: BoardCol
         if (t is Tracked.Play && DeepDive.isLegal(p, t)) arrowsFor(Player.HUMAN, t.move, st.colorOf(k)) else emptyList()
     }
     BoardView(
-        board = p.board, modifier = modifier.then(LocalDiveCapture.current?.modifier ?: Modifier), colors = colors, mirrored = mirrored,
+        board = p.board, modifier = modifier, colors = colors, mirrored = mirrored,
         dice = p.dice?.let { listOf(DiceView(Player.HUMAN, it.highFirst)) } ?: emptyList(),
         cube = if (crawford) CubeState() else s.cube, cubeOffered = p.doubled, crawford = crawford,
         pips = listOf(p.board.pipCount(Player.HUMAN), p.board.pipCount(Player.CPU)),
@@ -964,26 +1011,28 @@ private fun GridOptions(st: DeepDiveState, vm: DeepDiveViewModel) {
     }
 }
 
-/** A change's axis title: "You" / "Opp" for a score, the checkers' letters (A, B…) and whose, "Cube". */
-private fun axisTitle(st: DeepDiveState, d: Int): String {
+/** A change's axis title: the player's name / "Opp" for a score, the checkers' letters (A, B…) and whose, "Cube". */
+private fun axisTitle(st: DeepDiveState, d: Int, playerName: String): String {
     val dim = st.dims.getOrNull(d) ?: return ""
+    val me = com.boldblot.backgammonplyground.ui.board.shortPlayerName(playerName, 10)
     return when (dim.mode) {
-        DiveMode.SCORE -> if (dim.scorePlayer == Player.HUMAN) "You" else "Opp"
+        DiveMode.SCORE -> if (dim.scorePlayer == Player.HUMAN) me else "Opp"
         DiveMode.CUBE -> "Cube"
         DiveMode.CHECKER, DiveMode.CHECKERS -> {
             val before = st.dims.take(d).filter { it.checkers }.sumOf { it.slots.size }
             val letters = dim.slots.indices.joinToString("+") { "ABCDEFGH"[before + it].toString() }
-            val who = dim.slots.map { it.player }.distinct().singleOrNull()?.let { if (it == Player.HUMAN) " (you)" else " (opp)" } ?: ""
+            val who = dim.slots.map { it.player }.distinct().singleOrNull()?.let { if (it == Player.HUMAN) " ($me)" else " (opp)" } ?: ""
             "Checkers $letters$who"
         }
     }
 }
 
-/** An axis label as shown: a score gets "You" / "Opp" in front ("Opp 5a"), checkers their letter ("A 13"). */
-private fun axisLabel(st: DeepDiveState, d: Int, label: String): String {
+/** An axis label as shown: a score gets the player's name / "Opp" in front ("Opp 5a"), checkers their letter ("A 13"). */
+private fun axisLabel(st: DeepDiveState, d: Int, label: String, playerName: String): String {
     val dim = st.dims.getOrNull(d) ?: return label
+    val me = com.boldblot.backgammonplyground.ui.board.shortPlayerName(playerName, 10)
     return when {
-        dim.mode == DiveMode.SCORE && label != "$" -> (if (dim.scorePlayer == Player.HUMAN) "You " else "Opp ") + label
+        dim.mode == DiveMode.SCORE && label != "$" -> (if (dim.scorePlayer == Player.HUMAN) "$me " else "Opp ") + label
         dim.checkers && dim.slots.size == 1 -> {
             val before = st.dims.take(d).filter { it.checkers }.sumOf { it.slots.size }
             "${"ABCDEFGH"[before]} $label"
@@ -1007,7 +1056,8 @@ private fun axisMax(max: Float): Float {
 private fun LossChart(st: DeepDiveState, onSelect: (Int) -> Unit, unit: ErrorUnit) {
     val row = st.row
     val n = row.size
-    val axis = st.axes.getOrNull(st.primary).orEmpty().map { axisLabel(st, st.primary, it) }
+    val playerName = LocalDivePlayerName.current
+    val axis = st.axes.getOrNull(st.primary).orEmpty().map { axisLabel(st, st.primary, it, playerName) }
     val measurer = rememberTextMeasurer()
     val ink = MaterialTheme.colorScheme.onSurface
     val faint = MaterialTheme.colorScheme.outlineVariant
@@ -1029,7 +1079,7 @@ private fun LossChart(st: DeepDiveState, onSelect: (Int) -> Unit, unit: ErrorUni
             abs -> "Equity of each play, in its colour"
             single -> "Loss of ${st.firstText}"
             else -> "Loss of each play, in its colour"
-        } + " · along: ${axisTitle(st, st.primary)}",
+        } + " · along: ${axisTitle(st, st.primary, playerName)}",
         style = MaterialTheme.typography.labelMedium, color = muted,
     )
     Canvas(
@@ -1117,8 +1167,9 @@ private fun LossChart(st: DeepDiveState, onSelect: (Int) -> Unit, unit: ErrorUni
 @Composable
 private fun BestGrid(st: DeepDiveState, onSelect: (Int) -> Unit) {
     val sec = st.secondary ?: return
-    val cols = st.axes[st.primary].map { axisLabel(st, st.primary, it) }
-    val rows = st.axes[sec].map { axisLabel(st, sec, it) }
+    val playerName = LocalDivePlayerName.current
+    val cols = st.axes[st.primary].map { axisLabel(st, st.primary, it, playerName) }
+    val rows = st.axes[sec].map { axisLabel(st, sec, it, playerName) }
     val at = HashMap<Pair<Int, Int>, Int>()
     st.versions.forEachIndexed { i, v -> at[v.coords[st.primary] to v.coords[sec]] = i }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1150,7 +1201,7 @@ private fun BestGrid(st: DeepDiveState, onSelect: (Int) -> Unit) {
         style = MaterialTheme.typography.labelMedium, color = muted,
     )
     // The axes named: across, then down.
-    Text("Across: ${axisTitle(st, st.primary)} · down: ${axisTitle(st, sec)}", style = MaterialTheme.typography.labelSmall, color = muted)
+    Text("Across: ${axisTitle(st, st.primary, playerName)} · down: ${axisTitle(st, sec, playerName)}", style = MaterialTheme.typography.labelSmall, color = muted)
     // The whole grid fits the panel: the cells share the width left by the row labels.
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val labelW = 64.dp

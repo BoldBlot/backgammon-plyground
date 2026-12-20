@@ -111,6 +111,58 @@ object SyncPlan {
                 List(maxOf(mine.boards.size, theirs.boards.size)) { mine.boards.getOrNull(it) ?: theirs.boards.getOrNull(it) } to 0L
             else -> mine.boards to mine.boardsAt
         }
-        return Prefs(labels.first, labels.second, boards.first, boards.second)
+        val profiles = mergeProfiles(mine.profiles, mine.profilesAt, theirs.profiles, onClockOf(theirs.profilesAt, offset))
+        return Prefs(labels.first, labels.second, boards.first, boards.second, profiles.first, profiles.second)
+    }
+
+    /**
+     * Merges player profiles by id: entries on one side only are kept; same id on both picks the side with the newer
+     * timestamp (or unions when both are 0). Ensures at most one profile has `isMe = true`.
+     */
+    private fun mergeProfiles(
+        mineRaw: List<String>,
+        mineAt: Long,
+        theirsRaw: List<String>,
+        theirsAt: Long,
+    ): Pair<List<String>, Long> {
+        val mine = mineRaw.mapNotNull { com.boldblot.backgammonplyground.core.Profiles.decodeOne(it) }.associateBy { it.id }
+        val theirs = theirsRaw.mapNotNull { com.boldblot.backgammonplyground.core.Profiles.decodeOne(it) }.associateBy { it.id }
+        val theirsNewer = theirsAt > mineAt + SYNC_TOLERANCE_MS
+        val mineNewer = mineAt > theirsAt + SYNC_TOLERANCE_MS
+        val bothZero = theirsAt == 0L && mineAt == 0L
+        val ids = LinkedHashSet<String>().apply { addAll(mine.keys); addAll(theirs.keys) }
+        val merged = LinkedHashMap<String, com.boldblot.backgammonplyground.core.PlayerProfile>()
+        for (id in ids) {
+            val a = mine[id]
+            val b = theirs[id]
+            merged[id] = when {
+                a == null -> b!!
+                b == null -> a
+                theirsNewer -> b
+                mineNewer -> a
+                bothZero -> com.boldblot.backgammonplyground.core.PlayerProfile(
+                    id = id,
+                    name = a.name.ifBlank { b.name },
+                    aliases = (a.aliases + b.aliases).distinctBy { com.boldblot.backgammonplyground.core.Profiles.normalize(it) },
+                    isMe = a.isMe || b.isMe,
+                )
+                else -> a
+            }
+        }
+        // Keep only one `isMe`: prefer the newer side (or mine on a tie).
+        val mes = merged.values.filter { !it.isRemoved && it.isMe }
+        if (mes.size > 1) {
+            val keepId = (if (theirsNewer) theirs.values.firstOrNull { !it.isRemoved && it.isMe }?.id else mine.values.firstOrNull { !it.isRemoved && it.isMe }?.id)
+                ?: mes.first().id
+            for (p in mes) {
+                if (p.id != keepId) merged[p.id] = p.copy(isMe = false)
+            }
+        }
+        val outAt = when {
+            bothZero -> 0L
+            theirsNewer -> theirsAt
+            else -> maxOf(mineAt, theirsAt)
+        }
+        return merged.values.map { com.boldblot.backgammonplyground.core.Profiles.encodeOne(it) } to outAt
     }
 }

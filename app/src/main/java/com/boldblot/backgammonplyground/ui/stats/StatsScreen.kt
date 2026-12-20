@@ -90,24 +90,69 @@ private val dateFmt = SimpleDateFormat("d MMM", Locale.getDefault())
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StatsScreen(vm: StatsViewModel, onBack: () -> Unit, quizFirst: Boolean = false, onOpenFolder: (Long) -> Unit = {}, onOpenLabel: (String) -> Unit = {}) {
+fun StatsScreen(
+    vm: StatsViewModel,
+    onBack: () -> Unit,
+    quizFirst: Boolean = false,
+    onOpenFolder: (Long) -> Unit = {},
+    onOpenLabel: (String) -> Unit = {},
+    onOpenMatch: (Long) -> Unit = {},
+) {
     val st by vm.state.collectAsState()
-    // The Quiz chip (top right) switches to the quiz statistics and then reads Games.
-    var quiz by rememberSaveable { mutableStateOf(quizFirst) }
+    // 0 = Games, 1 = Players, 2 = Quiz
+    var mode by rememberSaveable { mutableStateOf(if (quizFirst) 2 else 0) }
+    var selectedPlayerId by rememberSaveable { mutableStateOf<String?>(null) }
     val app = LocalContext.current.applicationContext as com.boldblot.backgammonplyground.PlyGroundApp
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (quiz) "Quiz statistics" else "Statistics") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                title = {
+                    Text(
+                        when (mode) {
+                            1 -> if (selectedPlayerId != null) "Player profile" else "Players"
+                            2 -> "Quiz statistics"
+                            else -> "Statistics"
+                        },
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = { if (mode == 1 && selectedPlayerId != null) selectedPlayerId = null else onBack() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                    }
+                },
                 actions = {
-                    AssistChip(onClick = { quiz = !quiz }, label = { Text(if (quiz) "Games" else "Quiz", maxLines = 1, softWrap = false) }, modifier = Modifier.padding(end = 8.dp))
+                    AssistChip(
+                        onClick = {
+                            mode = if (mode == 1) 0 else 1
+                            selectedPlayerId = null
+                        },
+                        label = { Text(if (mode == 1) "Games" else "Players", maxLines = 1, softWrap = false) },
+                        modifier = Modifier.padding(end = 4.dp),
+                    )
+                    AssistChip(
+                        onClick = {
+                            mode = if (mode == 2) 0 else 2
+                            selectedPlayerId = null
+                        },
+                        label = { Text(if (mode == 2) "Games" else "Quiz", maxLines = 1, softWrap = false) },
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
                 },
             )
         },
     ) { padding ->
-        if (quiz) {
+        if (mode == 2) {
             com.boldblot.backgammonplyground.ui.positions.QuizStatsBody(app, onOpenFolder, onOpenLabel, Modifier.padding(padding))
+            return@Scaffold
+        }
+        if (mode == 1) {
+            PlayersBody(
+                app = app,
+                selectedProfileId = selectedPlayerId,
+                onSelectProfile = { selectedPlayerId = it },
+                onOpenMatch = onOpenMatch,
+                modifier = Modifier.padding(padding),
+            )
             return@Scaffold
         }
         Column(Modifier.padding(padding).fillMaxSize()) {
@@ -191,6 +236,7 @@ private fun Report(r: StatsReport) {
     if (r.prHistory.size >= 2) {
         Section("PR per match") {
             var kind by rememberSaveable { mutableStateOf(PrKind.TOTAL) }
+            var windowXp by rememberSaveable { mutableStateOf(0) }
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
                 PrKind.entries.forEachIndexed { i, k ->
                     SegmentedButton(selected = kind == k, onClick = { kind = k }, shape = SegmentedButtonDefaults.itemShape(i, PrKind.entries.size)) {
@@ -198,7 +244,20 @@ private fun Report(r: StatsReport) {
                     }
                 }
             }
-            val points = r.prHistory.mapNotNull { p -> k(kind, p)?.let { p.time to it } }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 6.dp)) {
+                items(listOf(0, 50, 100, 200, 500)) { xp ->
+                    FilterChip(
+                        selected = windowXp == xp,
+                        onClick = { windowXp = xp },
+                        label = { Text(if (xp == 0) "Per match" else "Last $xp XP") },
+                    )
+                }
+            }
+            val points = if (windowXp > 0) {
+                com.boldblot.backgammonplyground.data.rollingXpPr(r.prHistory, windowXp, kind.ordinal)
+            } else {
+                r.prHistory.mapNotNull { p -> k(kind, p)?.let { p.time to it } }
+            }
             val avg = when (kind) {
                 PrKind.TOTAL -> h.pr
                 PrKind.CHECKER -> h.checkerPr
@@ -215,7 +274,12 @@ private fun Report(r: StatsReport) {
             } else {
                 Text("Not enough matches with ${kind.label.lowercase()} decisions yet.", style = MaterialTheme.typography.bodyMedium)
             }
-            if (kind == PrKind.CUBE) {
+            if (windowXp > 0) {
+                Text(
+                    "Decision-weighted PR over the last $windowXp match points (unlimited sessions skipped).",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (kind == PrKind.CUBE) {
                 Text(
                     "Matches without a cube decision are left out.",
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

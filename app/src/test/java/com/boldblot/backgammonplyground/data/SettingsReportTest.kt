@@ -12,7 +12,7 @@ class SettingsReportTest {
         val s = Settings(playerName = "Somebody", blunderFilter = setOf("a, b", "c"))
         val lines = settingsReport(s).trim().lines()
         val fields = Settings::class.java.declaredFields.count { !java.lang.reflect.Modifier.isStatic(it.modifiers) }
-        assertEquals(fields - 1, lines.size)
+        assertEquals(fields - 3, lines.size)
         assertTrue(lines.all { Regex("""^\w+ = .*""").matches(it) })
         assertFalse(lines.any { "Somebody" in it })
         assertTrue(lines.any { it.startsWith("blunderFilter = ") && "a, b" in it })

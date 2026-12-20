@@ -1,6 +1,7 @@
 package com.boldblot.backgammonplyground.ui.home
 
 import com.boldblot.backgammonplyground.ui.components.GAME_SEARCH_NOTE
+import com.boldblot.backgammonplyground.ui.components.scrollbar
 import com.boldblot.backgammonplyground.ui.components.CubeDepthPicker
 import com.boldblot.backgammonplyground.ui.components.CheckerDepthPicker
 import androidx.compose.runtime.produceState
@@ -56,6 +57,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -639,90 +641,83 @@ fun HistoryScreen(
             selected = emptySet()
         }
     }
-    Scaffold(
-        topBar = {
-            if (selecting) TopAppBar(
-                title = { Text("${selected.size} selected") },
-                navigationIcon = {
-                    IconButton(onClick = { selecting = false; selected = emptySet() }) { Icon(Icons.Default.Close, "Stop selecting") }
-                },
-                actions = {
-                    // All: the matches the filter shows.
-                    val all = LibraryView.list(matches.orEmpty(), LibraryFilter.decode(settings?.libraryFilter ?: ""), LibrarySort.NEWEST).map { it.id }.toSet()
-                    TextButton(onClick = { selected = if (selected == all) emptySet() else all }) {
-                        Text(if (selected == all && all.isNotEmpty()) "None" else "All")
-                    }
-                    IconButton(onClick = { export { MatFiles.shareMany(context, it) } }, enabled = selected.isNotEmpty() && !exporting) {
-                        Icon(Icons.Default.Share, "Share as .mat files")
-                    }
-                    IconButton(onClick = { folderPicker.launch(null) }, enabled = selected.isNotEmpty() && !exporting) {
-                        Icon(Icons.Default.Folder, "Save .mat files to a folder")
-                    }
-                },
-            ) else TopAppBar(
-                title = { Text("Match Library") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                actions = {
-                    if (setsShown) {
-                        IconButton(onClick = { importingSet = true }) { Icon(Icons.Default.FileOpen, "Import a set of positions") }
-                        return@TopAppBar
-                    }
-                    IconButton(onClick = { matchPicker.launch(arrayOf("*/*")) }) { Icon(Icons.Default.FileOpen, "Import matches (.mat or .xg)") }
-                    if (!matches.isNullOrEmpty()) {
-                        IconButton(onClick = { selecting = true }) { Icon(Icons.Default.Share, "Export matches") }
-                    }
-                    var menu by remember { mutableStateOf(false) }
-                    Box {
-                        TextButton(onClick = { menu = true }, enabled = !matches.isNullOrEmpty()) {
-                            Icon(Icons.Default.DeleteSweep, null)
-                            Spacer(Modifier.width(4.dp))
-                            Text("Clear…")
-                        }
-                        DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                            for (k in listOf(ClearKind.GAME_RECORDS, ClearKind.STATISTICS, ClearKind.MATCHES)) {
-                                DropdownMenuItem(text = { Text(k.title) }, onClick = { menu = false; clear = k })
-                            }
-                        }
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            if (!selecting) androidx.compose.material3.SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-                listOf("Matches", "Sets").forEachIndexed { i, label ->
-                    SegmentedButton(
-                        selected = setsShown == (i == 1), onClick = { setsShown = i == 1 },
-                        shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(i, 2),
-                    ) { Text(label) }
+    val topBar: @Composable () -> Unit = {
+        if (selecting) TopAppBar(
+            title = { Text("${selected.size} selected") },
+            navigationIcon = {
+                IconButton(onClick = { selecting = false; selected = emptySet() }) { Icon(Icons.Default.Close, "Stop selecting") }
+            },
+            actions = {
+                val all = LibraryView.list(matches.orEmpty(), LibraryFilter.decode(settings?.libraryFilter ?: ""), LibrarySort.NEWEST).map { it.id }.toSet()
+                TextButton(onClick = { selected = if (selected == all) emptySet() else all }) {
+                    Text(if (selected == all && all.isNotEmpty()) "None" else "All")
                 }
+                IconButton(onClick = { export { MatFiles.shareMany(context, it) } }, enabled = selected.isNotEmpty() && !exporting) {
+                    Icon(Icons.Default.Share, "Share as .mat files")
+                }
+                IconButton(onClick = { folderPicker.launch(null) }, enabled = selected.isNotEmpty() && !exporting) {
+                    Icon(Icons.Default.Folder, "Save .mat files to a folder")
+                }
+            },
+        ) else TopAppBar(
+            title = { Text("Match Library") },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            actions = {
+                if (setsShown) {
+                    IconButton(onClick = { importingSet = true }) { Icon(Icons.Default.FileOpen, "Import a set of positions") }
+                    return@TopAppBar
+                }
+                IconButton(onClick = { matchPicker.launch(arrayOf("*/*")) }) { Icon(Icons.Default.FileOpen, "Import matches (.mat or .xg)") }
+                if (!matches.isNullOrEmpty()) {
+                    IconButton(onClick = { selecting = true }) { Icon(Icons.Default.Share, "Export matches") }
+                }
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    TextButton(onClick = { menu = true }, enabled = !matches.isNullOrEmpty()) {
+                        Icon(Icons.Default.DeleteSweep, null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Clear…")
+                    }
+                    DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                        for (k in listOf(ClearKind.GAME_RECORDS, ClearKind.STATISTICS, ClearKind.MATCHES)) {
+                            DropdownMenuItem(text = { Text(k.title) }, onClick = { menu = false; clear = k })
+                        }
+                    }
+                }
+            },
+        )
+    }
+    val filter = LibraryFilter.decode(settings?.libraryFilter ?: "")
+    val sort = settings?.librarySort ?: LibrarySort.NEWEST
+    val list = matches
+    val shown = list?.let { LibraryView.list(it, filter, sort) }
+    val controls: @Composable (Boolean) -> Unit = { rail ->
+        if (!selecting) androidx.compose.material3.SingleChoiceSegmentedButtonRow(
+            Modifier.fillMaxWidth().padding(horizontal = if (rail) 8.dp else 12.dp, vertical = 4.dp),
+        ) {
+            listOf("Matches", "Sets").forEachIndexed { i, label ->
+                SegmentedButton(
+                    selected = setsShown == (i == 1), onClick = { setsShown = i == 1 },
+                    shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(i, 2),
+                ) { Text(label) }
             }
-            if (setsShown) {
-                com.boldblot.backgammonplyground.ui.sets.SetsPane(app, importingSet, onImportingDone = { importingSet = false }, onOpen = onOpenSet, modifier = Modifier.weight(1f))
-                return@Column
-            }
-            val list = matches
+        }
+        if (!setsShown) {
             if (list != null && !selecting) {
                 val max = settings?.libraryMax ?: 100
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(start = if (rail) 10.dp else 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "Games in the library: ${list.size}" + if (max > 0) " of $max" else " (no limit)",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = if (rail) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
                         color = if (max in 1 until list.size) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Library limit (Settings)") }
                 }
             }
-            // The filter and the order (kept in Settings; the game quiz's match list uses them too).
-            val filter = LibraryFilter.decode(settings?.libraryFilter ?: "")
-            val sort = settings?.librarySort ?: LibrarySort.NEWEST
-            val shown = list?.let { LibraryView.list(it, filter, sort) }
             if (!list.isNullOrEmpty()) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
-                ) {
+                val chipModifier = if (rail) Modifier.fillMaxWidth().padding(horizontal = 8.dp) else Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)
+                val chipRow: @Composable () -> Unit = {
                     FilterChip(
                         selected = filter.active, onClick = { filtering = true },
                         leadingIcon = { Icon(Icons.Default.FilterList, null, Modifier.size(18.dp)) },
@@ -749,46 +744,77 @@ fun HistoryScreen(
                         TextButton(onClick = { scope.launch { app.settings.update { it.copy(libraryFilter = "") } } }) { Text("Clear") }
                     }
                 }
+                if (rail) Column(chipModifier, verticalArrangement = Arrangement.spacedBy(4.dp)) { chipRow() }
+                else Row(chipModifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { chipRow() }
             }
-            when {
-                list == null || shown == null -> Unit
-                list.isEmpty() -> Text("No games played yet.", Modifier.padding(24.dp))
-                shown.isEmpty() -> Text("No matches pass the filter.", Modifier.padding(24.dp))
-                else -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-                    if (selecting) item {
-                        Text(
-                            "Tap matches to select them, then share them or save them to a folder as .mat files " +
-                                "(one per match) for eXtreme Gammon or GNU Backgammon.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 6.dp),
-                        )
+        }
+    }
+    val bodyContent: @Composable (Modifier) -> Unit = { m ->
+        if (setsShown) {
+            com.boldblot.backgammonplyground.ui.sets.SetsPane(app, importingSet, onImportingDone = { importingSet = false }, onOpen = onOpenSet, modifier = m)
+        } else when {
+            list == null || shown == null -> Box(m)
+            list.isEmpty() -> Text("No games played yet.", m.padding(24.dp))
+            shown.isEmpty() -> Text("No matches pass the filter.", m.padding(24.dp))
+            else -> LazyColumn(m.padding(horizontal = 12.dp)) {
+                if (selecting) item {
+                    Text(
+                        "Tap matches to select them, then share them or save them to a folder as .mat files " +
+                            "(one per match) for eXtreme Gammon or GNU Backgammon.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 6.dp),
+                    )
+                }
+                items(shown, key = { it.id }) { mItem ->
+                    val checked = mItem.id in selected
+                    fun toggle() { selected = if (checked) selected - mItem.id else selected + mItem.id }
+                    HistoryRow(
+                        mItem, { if (selecting) toggle() else onReview(mItem.id) }, { toDelete = mItem },
+                        onSummary = {
+                            AppLog.i("Match library summary opened: match=${mItem.id}")
+                            summaryMatchId = mItem.id
+                        },
+                        onQuiz = { onQuiz(mItem.id) },
+                        onFavourite = {
+                            scope.launch {
+                                app.repository.setFavourite(mItem.id, !mItem.favourite)
+                                matches = app.repository.history()
+                            }
+                        },
+                        progress = analysisProgress[mItem.id],
+                        selection = if (selecting) checked else null,
+                        onToggleStats = {
+                            scope.launch {
+                                app.repository.setInStats(mItem.id, !mItem.inStats)
+                                matches = app.repository.history()
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+    Scaffold { padding ->
+        BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
+            if (maxWidth > maxHeight) {
+                Row(Modifier.fillMaxSize()) {
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        topBar()
+                        bodyContent(Modifier.weight(1f).fillMaxWidth())
                     }
-                    items(shown, key = { it.id }) { m ->
-                        val checked = m.id in selected
-                        fun toggle() { selected = if (checked) selected - m.id else selected + m.id }
-                        HistoryRow(
-                            m, { if (selecting) toggle() else onReview(m.id) }, { toDelete = m },
-                            onSummary = {
-                                AppLog.i("Match library summary opened: match=${m.id}")
-                                summaryMatchId = m.id
-                            },
-                            onQuiz = { onQuiz(m.id) },
-                            onFavourite = {
-                                scope.launch {
-                                    app.repository.setFavourite(m.id, !m.favourite)
-                                    matches = app.repository.history()
-                                }
-                            },
-                            progress = analysisProgress[m.id],
-                            selection = if (selecting) checked else null,
-                            onToggleStats = {
-                                scope.launch {
-                                    app.repository.setInStats(m.id, !m.inStats)
-                                    matches = app.repository.history()
-                                }
-                            },
-                        )
+                    androidx.compose.material3.VerticalDivider()
+                    Column(
+                        Modifier.width(204.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        controls(true)
                     }
+                }
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    topBar()
+                    controls(false)
+                    bodyContent(Modifier.weight(1f).fillMaxWidth())
                 }
             }
         }
@@ -814,8 +840,20 @@ fun HistoryScreen(
     }
     if (importError == null) queue.firstOrNull()?.let { f ->
         val parsed = f.match
+        val storedProfiles = remember(settings?.playerProfilesJson) {
+            com.boldblot.backgammonplyground.core.Profiles.decode(settings?.playerProfilesJson.orEmpty())
+        }
+        val (defaultIdx, matchedMe) = remember(parsed.names, storedProfiles, settings?.playerName, settings?.meFirstInFiles) {
+            com.boldblot.backgammonplyground.core.Profiles.pickDefaultIndex(
+                parsed.names, storedProfiles, settings?.playerName ?: "Player",
+                if (settings?.meFirstInFiles == true) 0 else 1,
+            )
+        }
+        LaunchedEffect(f.name, defaultIdx) {
+            AppLog.i("Import: single-file default side=$defaultIdx (me profile match=$matchedMe)")
+        }
         MatchImportDialog(
-            parsed, defaultYou = if (settings?.meFirstInFiles == true) 0 else 1, analyzed = f.xg != null,
+            parsed, defaultYou = defaultIdx, analyzed = f.xg != null,
             fileName = f.name.takeIf { queue.size > 1 },
             onDismiss = { queue = queue.drop(1) },
         ) { you, both ->
@@ -843,9 +881,20 @@ fun HistoryScreen(
     if (importError == null) batch?.let { files ->
         val common = MatchFileRead.commonNames(files)
         val firstColumn = files.first().match.names.getOrNull(if (settings?.meFirstInFiles == true) 0 else 1)
+        val storedProfiles = remember(settings?.playerProfilesJson) {
+            com.boldblot.backgammonplyground.core.Profiles.decode(settings?.playerProfilesJson.orEmpty())
+        }
+        val (defaultName, matchedMe) = remember(common, firstColumn, storedProfiles, settings?.playerName) {
+            com.boldblot.backgammonplyground.core.Profiles.pickDefaultName(
+                common, firstColumn, storedProfiles, settings?.playerName ?: "Player",
+            )
+        }
+        LaunchedEffect(files.size, defaultName) {
+            AppLog.i("Import: multi-file (${files.size}) default picked (me profile match=$matchedMe)")
+        }
         MatchesImportDialog(
             files, common,
-            defaultYou = settings?.playerName?.takeIf { it in common } ?: firstColumn?.takeIf { it in common } ?: common.first(),
+            defaultYou = defaultName,
             onDismiss = { batch = null },
         ) { name, both ->
             batch = null
@@ -1196,7 +1245,7 @@ private fun SettingsGroup.summary(s: Settings): String = when (this) {
     SettingsGroup.QUIZ -> "Right answers, cube questions, repeating, Learned"
     SettingsGroup.FSRS_QUIZ -> if (!s.srsEnabled) "Off" else
         "${s.srsRetentionPct}% remembered · ${if (s.srsUseTime) "Easy under ${s.srsEasyUnderSec} s, Hard over ${s.srsHardOverSec} s" else "time ignored"} · ${if (s.srsNewPerDay == 0) "no limit" else "${s.srsNewPerDay}"} new a day"
-    SettingsGroup.POSITIONS -> "Limit ${s.positionsMax}, new errors, labels (${s.labelKeys.size} in use), autofilters"
+    SettingsGroup.POSITIONS -> "Limit ${if (s.positionsMax == 0) "No limit" else s.positionsMax.toString()}, new errors, labels (${s.labelKeys.size} in use), autofilters"
     SettingsGroup.DEEP_DIVE -> if (s.deepDiveAutoBest) "Best plays followed automatically" else "Best plays listed under the legend"
     SettingsGroup.LEARNING -> "Match equity table, Temperature map ${s.tempDepth}-ply, jokers from %.3f".format(java.util.Locale.US, s.tempJoker)
     SettingsGroup.DATA -> "Sync with desktop, your name in exported files, clearing data, error report"
@@ -1278,6 +1327,25 @@ private fun TrainingSettings(s: Settings, update: (f: (Settings) -> Settings) ->
     Header("Which mistakes")
     val during = s.trainingMode != TrainingMode.AFTER_GAME
     FeedbackLevel.entries.forEach { f -> Radio(f.label, s.feedback == f, enabled = during) { update { it.copy(feedback = f) } } }
+    if (during && s.feedback == FeedbackLevel.CUSTOM) {
+        val mEq = Math.round(s.feedbackCustomError * 1000)
+        Text("Minimum error: $mEq mEq", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+        Slider(
+            value = s.feedbackCustomError,
+            valueRange = 0.005f..0.300f,
+            steps = 58,
+            onValueChange = { v ->
+                val snapped = (Math.round(v * 200) / 200f).coerceIn(0.005f, 0.300f)
+                update { it.copy(feedbackCustomError = snapped) }
+            },
+            onValueChangeFinished = { AppLog.i("Training: custom feedback threshold = ${Math.round(s.feedbackCustomError * 1000)} mEq") },
+        )
+        Text(
+            "Inaccuracy > 0 · Error ≥ ${(XgRules.ERROR_THRESHOLD * 1000).toInt()} mEq · Blunder ≥ ${(XgRules.BLUNDER_THRESHOLD * 1000).toInt()} mEq",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     if (s.trainingMode == TrainingMode.IMMEDIATE) {
         Toggle("Wait for me before the computer continues", s.pauseOnMistake) { v -> update { it.copy(pauseOnMistake = v) } }
         Chips("Analysis depth in this mode", IntuitionDepth.entries, s.intuitionDepth, { it.label }) { v -> update { it.copy(intuitionDepth = v) } }
@@ -1655,9 +1723,58 @@ private fun PositionsSettings(app: PlyGroundApp, s: Settings, update: (f: (Setti
     val unit = LocalErrorUnit.current
     val custom = s.trainingPlan == com.boldblot.backgammonplyground.data.TrainingPlan.CUSTOM
     Header("Limit")
-    Chips("Positions kept", listOf(500, 1000, 2000, 5000, 10000), s.positionsMax, { it.toString() }) { v ->
-        com.boldblot.backgammonplyground.AppLog.i("Setting: My positions limit = $v")
-        update { it.copy(positionsMax = v) }
+    val presets = listOf(500, 1000, 2000, 5000, 10000, 0)
+    var customLimitDialog by remember { mutableStateOf(false) }
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(presets) { v ->
+            FilterChip(
+                selected = s.positionsMax == v,
+                onClick = {
+                    com.boldblot.backgammonplyground.AppLog.i("Setting: My positions limit = $v")
+                    update { it.copy(positionsMax = v) }
+                },
+                label = { Text(if (v == 0) "Unlimited" else v.toString()) },
+            )
+        }
+        item {
+            FilterChip(
+                selected = s.positionsMax !in presets,
+                onClick = { customLimitDialog = true },
+                label = { Text(if (s.positionsMax !in presets) "Custom (${s.positionsMax})…" else "Custom…") },
+            )
+        }
+    }
+    if (customLimitDialog) {
+        var text by remember { mutableStateOf(if (s.positionsMax >= 100) s.positionsMax.toString() else "1000") }
+        val parsed = text.toIntOrNull()
+        val valid = parsed != null && parsed >= 100
+        AlertDialog(
+            onDismissRequest = { customLimitDialog = false },
+            title = { Text("Custom positions limit") },
+            text = {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it.filter(Char::isDigit).take(7) },
+                    label = { Text("Maximum positions (at least 100)") },
+                    isError = !valid,
+                    singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = valid,
+                    onClick = {
+                        customLimitDialog = false
+                        val v = parsed!!
+                        AppLog.i("Setting: My positions custom limit = $v")
+                        update { it.copy(positionsMax = v) }
+                    },
+                ) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { customLimitDialog = false }) { Text("Cancel") } },
+        )
     }
     Note(
         "My positions takes no new positions past this number (Learned ones do not count); errors then wait in New errors. " +
@@ -1916,25 +2033,36 @@ private fun NewAutofilterDialog(s: Settings, onDismiss: () -> Unit, onAdd: (name
     var level by remember { mutableStateOf(AutofilterLevel.ANY) }
     var picked by remember { mutableStateOf(emptySet<String>()) }
     val filter = level.keys + picked
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    val landscape = cfg.screenWidthDp > cfg.screenHeightDp
+    val scroll = rememberScrollState()
+    val chipColors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+        selectedContainerColor = MaterialTheme.colorScheme.primary,
+        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+    )
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = !landscape),
+        modifier = if (landscape) Modifier.fillMaxWidth(0.95f) else Modifier,
         title = { Text("New autofilter") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column(Modifier.scrollbar(scroll).verticalScroll(scroll).padding(end = 6.dp)) {
                 OutlinedTextField(
                     value = name, onValueChange = { name = it.replace("\n", "").take(40) }, singleLine = true,
                     label = { Text("Folder name") }, modifier = Modifier.fillMaxWidth(),
                 )
                 Text("Error level", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AutofilterLevel.entries.forEach { l -> FilterChip(selected = level == l, onClick = { level = l }, label = { Text(l.label) }) }
+                    AutofilterLevel.entries.forEach { l ->
+                        FilterChip(selected = level == l, onClick = { level = l }, colors = chipColors, label = { Text(l.label) })
+                    }
                 }
                 s.labelKeys.filter { Labels.group(it) != LabelGroup.SIZE && !Labels.isQuizDerived(it) }.groupBy { Labels.group(it) }.forEach { (g, keys) ->
                     Text(g.title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         keys.forEach { k ->
                             FilterChip(
-                                selected = k in picked, label = { Text(Labels.title(k)) },
+                                selected = k in picked, colors = chipColors, label = { Text(Labels.title(k)) },
                                 onClick = { picked = if (k in picked) picked - k else picked + k },
                             )
                         }
@@ -2280,6 +2408,11 @@ private fun PlaySettings(s: Settings, update: (f: (Settings) -> Settings) -> Uni
 private fun DisplaySettings(s: Settings, update: (f: (Settings) -> Settings) -> Unit) {
     Toggle("Arrows to past positions", s.pastPositions) { v -> update { it.copy(pastPositions = v) } }
     Note("In a game, back and forward arrows beside the chips show the positions of your earlier turns, to mark one with the blot. Off: no arrows.")
+    Toggle("Show Played/Best buttons", s.showPlayedBest) { v ->
+        AppLog.i("Display: showPlayedBest=$v")
+        update { it.copy(showPlayedBest = v) }
+    }
+    Note("Show the Played and Best buttons in games, reviews, New errors and My positions. Quiz results always keep them.")
     Toggle("Match score as away", s.scoreAway) { v -> update { it.copy(scoreAway = v) } }
     Note("In My positions, the quiz and exports, a match position reads \"2-away, 3-away\" instead of the score and the length of the match.")
     Toggle("Show pip counts", s.showPips) { v -> update { it.copy(showPips = v) } }
@@ -2574,7 +2707,7 @@ fun AboutScreen(
 @Composable
 private fun DepthEstimateBox(app: PlyGroundApp, s: Settings, depth: com.boldblot.backgammonplyground.core.Depth, cube: Boolean, match: Boolean) {
     val t = estimateTime(s, depth, cube, match)
-    val gap = com.boldblot.backgammonplyground.core.DepthAccuracy.gap(depth, cube)
+    val gap = com.boldblot.backgammonplyground.core.DepthAccuracy.gap(depth, cube, match)
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var timing by androidx.compose.runtime.remember(depth.code, cube, match) { androidx.compose.runtime.mutableStateOf(false) }
     var failed by androidx.compose.runtime.remember(depth.code, cube, match) { androidx.compose.runtime.mutableStateOf(false) }
@@ -2605,8 +2738,12 @@ private fun DepthEstimateBox(app: PlyGroundApp, s: Settings, depth: com.boldblot
             )
             if (timing) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 2.dp))
             if (gap != null) Text(
-                if (gap.mEq < 0.005) "The top search (benchmark of real-match positions)"
-                else (if (gap.estimated) "≈ " else "") + "+%.2f mEq per decision against the top search (T-Roller 288) on hard real-match positions".format(java.util.Locale.US, gap.mEq),
+                when {
+                    !match && gap.mEq < 0.005 -> "Reference depth (4-ply)"
+                    !match -> (if (gap.estimated) "≈ " else "") + "+%.2f mEq per decision vs 4-ply".format(java.util.Locale.US, gap.mEq)
+                    gap.mEq < 0.005 -> "The top search (benchmark of real-match positions)"
+                    else -> (if (gap.estimated) "≈ " else "") + "+%.2f mEq per decision against the top search (T-Roller 288) on hard real-match positions".format(java.util.Locale.US, gap.mEq)
+                },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

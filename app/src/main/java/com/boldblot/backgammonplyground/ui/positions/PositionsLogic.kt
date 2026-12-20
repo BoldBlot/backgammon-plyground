@@ -5,6 +5,8 @@ import com.boldblot.backgammonplyground.PlyGroundApp
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.boldblot.backgammonplyground.core.AnalysisSettings
+import com.boldblot.backgammonplyground.core.Board
+import com.boldblot.backgammonplyground.core.Candidate
 import com.boldblot.backgammonplyground.core.CheckerAnalysis
 import com.boldblot.backgammonplyground.core.DecisionKind
 import com.boldblot.backgammonplyground.core.FAST_LABEL
@@ -13,6 +15,7 @@ import com.boldblot.backgammonplyground.core.Depth
 import com.boldblot.backgammonplyground.core.EngineKind
 import com.boldblot.backgammonplyground.engine.SearchEngine
 import com.boldblot.backgammonplyground.core.DiceSource
+import com.boldblot.backgammonplyground.core.LooseStep
 import com.boldblot.backgammonplyground.core.MatchController
 import com.boldblot.backgammonplyground.core.Move
 import com.boldblot.backgammonplyground.core.MoveNotation
@@ -23,6 +26,7 @@ import com.boldblot.backgammonplyground.core.PositionAnalysis
 import com.boldblot.backgammonplyground.core.QuizFilter
 import com.boldblot.backgammonplyground.core.StudyPosition
 import com.boldblot.backgammonplyground.core.XgRules
+import com.boldblot.backgammonplyground.data.QuizAnswerEntity
 import com.boldblot.backgammonplyground.data.SavedPosition
 import com.boldblot.backgammonplyground.data.Settings
 import com.boldblot.backgammonplyground.ui.components.describeAction
@@ -277,7 +281,7 @@ fun bestCube(p: StudyPosition, a: PositionAnalysis): DecisionKind? =
 /** The player's own answer as text ("13/7 8/7", "Double", "Take"). */
 fun answerText(p: StudyPosition, a: MyAnswer): String = when {
     a.timedOut -> "Time's up"
-    a.move != null -> MoveNotation.format(p.board, Player.HUMAN, a.move)
+    a.move != null -> decisionText(p, a.move, null)
     a.cube != null -> a.cubeAnswer()?.label ?: cubeLabel(a.cube)
     else -> ""
 }
@@ -303,9 +307,49 @@ fun contextParts(p: StudyPosition): Triple<String, List<Int>?, String> {
     else Triple("${s.matchLength}-point match, ", s.score.toList(), (if (s.crawford) ", Crawford" else "") + cube + what)
 }
 
-/** What was played or answered, for lists: the move or the cube action. */
-fun decisionText(p: StudyPosition, move: Move?, kind: DecisionKind?): String =
-    if (move != null) describeAction(DecisionKind.CHECKER, p.board, Player.HUMAN, move) else kind?.let { cubeLabel(it) } ?: ""
+/** What was played or answered, for lists: the move or the cube action. Never throws on an illegal move. */
+fun decisionText(p: StudyPosition, move: Move?, kind: DecisionKind?): String = when {
+    move != null -> if (p.board.applyMoveOrNull(Player.HUMAN, move) != null) {
+        describeAction(DecisionKind.CHECKER, p.board, Player.HUMAN, move)
+    } else {
+        MoveNotation.formatLoose(p.board, Player.HUMAN, move.steps.map { LooseStep(it.from, it.to) }) + " (illegal)"
+    }
+    kind != null -> cubeLabel(kind)
+    else -> ""
+}
+
+/** Whether saved earlier answers may be loaded for [positionId] (negative ids are reused across game/set quizzes). */
+fun shouldLoadEarlierAnswers(positionId: Long, detached: Boolean, setQuiz: Boolean): Boolean =
+    positionId >= 0 && !(detached && setQuiz)
+
+/** Groups earlier answers by displayed text only when [loaded] belongs to [positionId]. */
+fun answerGroups(
+    p: StudyPosition,
+    positionId: Long,
+    loaded: Pair<Long, List<Pair<QuizAnswerEntity, MyAnswer?>>>?,
+): Map<String?, List<Pair<QuizAnswerEntity, MyAnswer?>>> {
+    if (positionId < 0 || loaded == null || loaded.first != positionId) return emptyMap()
+    return loaded.second.groupBy { (_, a) ->
+        a?.let { if (it.timedOut) answerText(p, it) else decisionText(p, it.move, it.cube) }
+    }
+}
+
+/** Index of the candidate reaching the same board as [move], or null if [move] is illegal or not listed. */
+fun candidateIndexFor(board: Board, candidates: List<Candidate>, move: Move?): Int? {
+    val target = move?.let { board.applyMoveOrNull(Player.HUMAN, it) } ?: return null
+    return candidates.indexOfFirst { board.applyMoveOrNull(Player.HUMAN, it.move) == target }.takeIf { it >= 0 }
+}
+
+/** Warning lines for earlier answer rows whose moves cannot be applied to [p]. */
+fun illegalAnswerLogs(
+    positionId: Long,
+    p: StudyPosition,
+    rows: List<Pair<QuizAnswerEntity, MyAnswer?>>,
+): List<String> = rows.mapNotNull { (row, a) ->
+    val move = a?.move ?: return@mapNotNull null
+    if (p.board.applyMoveOrNull(Player.HUMAN, move) != null) null
+    else "Quiz: answer ${row.id} of position $positionId is not legal on ${p.xgid}: steps ${move.steps.joinToString { "${it.from}->${it.to}" }}"
+}
 
 /** Whether an analysis recorded as [name] is [kind]'s: PureTD's two nets record different names but are one engine. */
 private fun sameEngine(name: String, kind: EngineKind): Boolean =

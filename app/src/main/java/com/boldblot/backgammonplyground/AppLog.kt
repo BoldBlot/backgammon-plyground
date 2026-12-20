@@ -41,6 +41,8 @@ object AppLog {
 
     fun i(message: String) = write("I", if (message.length > MAX_ENTRY) message.take(MAX_ENTRY) + " [cut]" else message)
 
+    fun w(message: String) = write("W", if (message.length > MAX_ENTRY) message.take(MAX_ENTRY) + " [cut]" else message)
+
     fun error(message: String, e: Throwable? = null) {
         val trace = e?.let { StringWriter().also { w -> it.printStackTrace(PrintWriter(w)) }.toString() }
         write("E", if (trace == null) message else "$message\n$trace")

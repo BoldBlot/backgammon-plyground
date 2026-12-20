@@ -324,7 +324,8 @@ class MainActivity : ComponentActivity() {
             composable("stats?quiz={quiz}", arguments = listOf(navArgument("quiz") { type = NavType.BoolType; defaultValue = false })) { entry ->
                 val vm: StatsViewModel = viewModel(factory = factory { StatsViewModel(app) })
                 StatsScreen(vm, onBack = { nav.popBackStack() }, quizFirst = entry.arguments?.getBoolean("quiz") ?: false, onOpenFolder = { id -> nav.navigate("positions/category/$id") },
-                    onOpenLabel = { label -> nav.navigate("positions/category/$ALL_POSITIONS?filter=${android.net.Uri.encode(label)}") })
+                    onOpenLabel = { label -> nav.navigate("positions/category/$ALL_POSITIONS?filter=${android.net.Uri.encode(label)}") },
+                    onOpenMatch = { id -> nav.navigate("review/$id?game=1") })
             }
             composable("history") {
                 HistoryScreen(

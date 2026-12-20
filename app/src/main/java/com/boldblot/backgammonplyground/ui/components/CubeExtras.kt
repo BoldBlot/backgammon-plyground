@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -117,14 +119,17 @@ fun CubeExtras(
     val other = names?.let { if (rollerHuman) it.second else it.first } ?: if (rollerHuman) "the opponent" else "you"
     info?.let { i ->
         val ctx = situation.ctx
+        val cfg = LocalConfiguration.current
+        val wide = cfg.screenWidthDp >= 600 || cfg.screenWidthDp > cfg.screenHeightDp
         AlertDialog(
             onDismissRequest = { onInfoShown(false) },
+            properties = DialogProperties(usePlatformDefaultWidth = !wide),
+            modifier = if (wide) Modifier.widthIn(max = 780.dp).fillMaxWidth(0.94f) else Modifier,
             title = { Text("Cube information") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text("${names?.let { "$who's" } ?: if (rollerHuman) "Your" else "The opponent's"} winning chance (on roll) is now ${percent(eval.probs[0].toDouble())}.", style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(6.dp))
-                    val wide = LocalConfiguration.current.screenWidthDp >= 600
                     val blocks: List<@Composable (Modifier) -> Unit> = listOf(
                         { m -> PlayerBlock(m, who, dots?.first, i.roller) },
                         { m -> PlayerBlock(m, other, dots?.second, i.opponent) },

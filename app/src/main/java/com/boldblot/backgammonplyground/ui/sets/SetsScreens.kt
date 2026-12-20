@@ -191,7 +191,24 @@ fun SetImportDialog(app: PlyGroundApp, pending: PendingSet, onDismiss: () -> Uni
     var bottom by remember(pending) { mutableStateOf(pending.bottomName.orEmpty()) }
     var top by remember(pending) { mutableStateOf(pending.topName ?: "Opponent") }
     var analyze by remember(pending) { mutableStateOf(true) }
-    LaunchedEffect(settings == null) { if (bottom.isEmpty()) settings?.let { bottom = it.playerName } }
+    LaunchedEffect(settings == null) {
+        if (settings == null) return@LaunchedEffect
+        val s = settings!!
+        val stored = com.boldblot.backgammonplyground.core.Profiles.decode(s.playerProfilesJson)
+        val pName = s.playerName
+        if (bottom.isEmpty()) {
+            bottom = pName
+        } else if (
+            pending.topName != null &&
+            com.boldblot.backgammonplyground.core.Profiles.isMeName(pending.topName, stored, pName) &&
+            !com.boldblot.backgammonplyground.core.Profiles.isMeName(bottom, stored, pName)
+        ) {
+            val prev = bottom
+            bottom = pending.topName
+            top = prev
+            com.boldblot.backgammonplyground.AppLog.i("Import set: swapped players to put me profile at the bottom")
+        }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("New set") },

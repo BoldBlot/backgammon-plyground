@@ -658,16 +658,24 @@ private fun ReviewContent(st: ReviewState, vm: ReviewViewModel, onBack: () -> Un
                 }
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        ReviewBoard(st, Modifier.aspectRatio(1.38f).then(capture.modifier), temp.board())
-                    }
+                    val (topStrip, bottomStrip) = reviewStrips(st)
+                    com.boldblot.backgammonplyground.ui.board.BoardWithPlayers(
+                        top = topStrip, bottom = bottomStrip,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        capture = capture, showStrips = true,
+                    ) { m -> ReviewBoard(st, m, temp.board()) }
                     BottomBar(st, vm, landscape = true)
                 }
             }
         } else {
             Column(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
                 Header(st, vm, onBack, capture, onQuiz, tools, onOpenSummary = { summaryOpen = true })
-                ReviewBoard(st, Modifier.fillMaxWidth().aspectRatio(1.38f).then(capture.modifier), temp.board())
+                val (topStrip, bottomStrip) = reviewStrips(st)
+                com.boldblot.backgammonplyground.ui.board.BoardWithPlayers(
+                    top = topStrip, bottom = bottomStrip,
+                    modifier = Modifier.fillMaxWidth(),
+                    capture = capture, showStrips = true,
+                ) { m -> ReviewBoard(st, m, temp.board()) }
                 if (temp.isOpen) TempMapPanel(temp, st.settings, Modifier.weight(1f).fillMaxWidth()) else {
                     BottomBar(st, vm, landscape = false)
                     DecisionList(st, vm, Modifier.weight(1f))
@@ -956,6 +964,54 @@ internal fun decisionArrows(d: DecisionRecord, selected: Int?, factor: Float): L
 }
 
 @Composable
+private fun reviewStrips(st: ReviewState): Pair<com.boldblot.backgammonplyground.ui.board.PlayerStripInfo, com.boldblot.backgammonplyground.ui.board.PlayerStripInfo> {
+    val sw = st.swapped
+    val m = st.match
+    val d = st.current
+    val length = m?.length ?: 0
+    val crawford = d?.crawford ?: st.game?.crawford ?: false
+    val score = d?.score ?: listOf(0, 0)
+    val baseColors = boardColorsFor(st.settings)
+    val watched = m?.let { Opponent.watchedNames(it.cpuLevel) }
+    val rawBottomName = watched?.first ?: st.settings.playerName.ifBlank { "Player" }
+    val rawTopName = watched?.second ?: m?.let { Opponent.displayName(it.cpuLevel).ifBlank { "Computer" } } ?: "Computer"
+    val bottomIdx = if (sw) Player.CPU else Player.HUMAN
+    val topIdx = if (sw) Player.HUMAN else Player.CPU
+    val humanPr = remember(m?.humanPerformance) {
+        m?.humanPerformance?.let { runCatching { com.boldblot.backgammonplyground.data.AppJson.decodeFromString<com.boldblot.backgammonplyground.core.PerformanceTotals>(it).pr }.getOrNull() }
+    }
+    val detail = if (watched != null) "imported" else m?.let {
+        if (it.imported) "imported" else humanPr?.let { pr -> "PR ${"%.1f".format(java.util.Locale.US, pr)}" } ?: ""
+    }.orEmpty()
+    val oppDetail = if (watched != null) "imported" else m?.let { if (it.imported) "imported" else Opponent.displayName(it.cpuLevel) }.orEmpty()
+    val top = com.boldblot.backgammonplyground.ui.board.playerStripInfo(
+        name = if (sw) rawBottomName else rawTopName,
+        score = score.getOrElse(topIdx) { 0 },
+        oppScore = score.getOrElse(bottomIdx) { 0 },
+        matchLength = length,
+        scoreAway = st.settings.scoreAway,
+        crawford = crawford,
+        checker = if (sw) baseColors.human else baseColors.cpu,
+        rim = if (sw) baseColors.humanRim else baseColors.cpuRim,
+        onRoll = d?.player == topIdx,
+        detail = if (sw) detail else oppDetail,
+    )
+    val bottom = com.boldblot.backgammonplyground.ui.board.playerStripInfo(
+        name = if (sw) rawTopName else rawBottomName,
+        score = score.getOrElse(bottomIdx) { 0 },
+        oppScore = score.getOrElse(topIdx) { 0 },
+        matchLength = length,
+        scoreAway = st.settings.scoreAway,
+        crawford = crawford,
+        checker = if (sw) baseColors.cpu else baseColors.human,
+        rim = if (sw) baseColors.cpuRim else baseColors.humanRim,
+        onRoll = d?.player == bottomIdx,
+        detail = if (sw) oppDetail else detail,
+    )
+    return top to bottom
+}
+
+@Composable
 private fun ReviewBoard(st: ReviewState, modifier: Modifier, study: StudyBoard? = null) {
     val sw = st.swapped
     fun Board.sw() = if (sw) swapped() else this
@@ -1024,29 +1080,28 @@ private fun ReviewTools(st: ReviewState, vm: ReviewViewModel, modifier: Modifier
 private fun BottomBar(st: ReviewState, vm: ReviewViewModel, landscape: Boolean) {
     val d = st.current
     val a = d?.checker
-    if (d != null && a != null && a.candidates.isNotEmpty()) {
-        // Tried again: the first try (what PR counts) is the play shown.
-        val played = d.reviewMove
-        val best = a.candidates.first()
-        PlayedBestBar(
-            playedText = played?.let { MoveNotation.format(d.board, d.player, it) } ?: if (d.illegal != null) describePlayed(d) else "?",
-            playedError = d.scoredError, playedSeverity = st.severityOf(d),
-            bestText = MoveNotation.format(d.board, d.player, best.move), bestEquity = best.equity,
-            modifier = Modifier.padding(top = 4.dp),
-            // An illegal play is not among the listed ones: tapping it goes back to the play made.
-            onPlayed = { if (d.illegal != null) vm.selectCandidate(null) else d.reviewIndex?.let { vm.selectCandidate(it) } },
-            onBest = { vm.selectCandidate(0) },
-        )
-    } else if (d != null) {
-        // Cube decisions and decisions not analyzed keep the bar too, so the arrows below don't jump.
-        PlayedBestBar(
-            playedText = describePlayed(d),
-            playedError = d.scoredError, playedSeverity = st.severityOf(d),
-            bestText = d.cubeEval?.let { bestCubeLabel(it, d.kind, d.beavers) } ?: "[n/a]", bestEquity = null,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-    } else {
-        KeepRoom(false) { EmptyPlayedBestBar() }
+    if (st.settings.showPlayedBest) {
+        if (d != null && a != null && a.candidates.isNotEmpty()) {
+            // Tried again: the first try (what PR counts) is the play shown.
+            val played = d.reviewMove
+            val best = a.candidates.first()
+            PlayedBestBar(
+                playedText = played?.let { MoveNotation.format(d.board, d.player, it) } ?: if (d.illegal != null) describePlayed(d) else "?",
+                playedError = d.scoredError, playedSeverity = st.severityOf(d),
+                bestText = MoveNotation.format(d.board, d.player, best.move), bestEquity = best.equity,
+                modifier = Modifier.padding(top = 4.dp),
+                // An illegal play is not among the listed ones: tapping it goes back to the play made.
+                onPlayed = { if (d.illegal != null) vm.selectCandidate(null) else d.reviewIndex?.let { vm.selectCandidate(it) } },
+                onBest = { vm.selectCandidate(0) },
+            )
+        } else if (d != null) {
+            PlayedBestBar(
+                playedText = describePlayed(d),
+                playedError = d.scoredError, playedSeverity = st.severityOf(d),
+                bestText = d.cubeEval?.let { bestCubeLabel(it, d.kind, d.beavers) } ?: "[n/a]", bestEquity = null,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
     }
     val n = st.decisions.size
     FlowRow(

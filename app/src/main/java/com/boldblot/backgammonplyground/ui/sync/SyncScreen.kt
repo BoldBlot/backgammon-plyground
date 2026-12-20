@@ -182,6 +182,20 @@ fun SyncScreen(app: PlyGroundApp, onBack: () -> Unit) {
                     )
                     Text("On the computer, choose File → Sync with phone, then scan the code it shows.")
                     Button(onClick = ::scan, modifier = Modifier.fillMaxWidth()) { Text("Scan the code") }
+                    Text(
+                        "Don't have the desktop app yet?",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    TextButton(
+                        onClick = {
+                            AppLog.i("Sync: opened desktop download link")
+                            runCatching {
+                                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://boldblot.com/plyground/desktop/")))
+                            }.onFailure { AppLog.error("Sync: failed to open desktop link", it) }
+                        },
+                    ) { Text("boldblot.com/plyground/desktop") }
                 }
                 is Step.Working -> {
                     CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))

@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -148,7 +149,14 @@ fun reviewBoard(d: DecisionRecord, view: ReviewView, candidate: Int?): Pair<Boar
 }
 
 /** Records what a board draws, so that it can be shared as a picture. */
-class BoardCapture(val layer: GraphicsLayer) {
+class BoardCapture(
+    val layer: GraphicsLayer,
+    private val topLayer: GraphicsLayer? = null,
+    private val bottomLayer: GraphicsLayer? = null,
+) {
+    private var topRecorded = false
+    private var bottomRecorded = false
+
     /** For the board's modifier: draws it through [layer]. */
     val modifier: Modifier
         get() = Modifier.drawWithContent {
@@ -160,11 +168,52 @@ class BoardCapture(val layer: GraphicsLayer) {
     val recordOnly: Modifier
         get() = Modifier.drawWithContent { layer.record { this@drawWithContent.drawContent() } }
 
-    suspend fun image(): ImageBitmap = layer.toImageBitmap()
+    /** Records the full top player strip without drawing it on screen. */
+    val topModifier: Modifier
+        get() = topLayer?.let { l ->
+            Modifier.drawWithContent {
+                topRecorded = true
+                l.record { this@drawWithContent.drawContent() }
+            }
+        } ?: Modifier
+
+    /** Records the full bottom player strip without drawing it on screen. */
+    val bottomModifier: Modifier
+        get() = bottomLayer?.let { l ->
+            Modifier.drawWithContent {
+                bottomRecorded = true
+                l.record { this@drawWithContent.drawContent() }
+            }
+        } ?: Modifier
+
+    suspend fun image(): ImageBitmap {
+        val boardBmp = layer.toImageBitmap()
+        val tl = topLayer?.takeIf { topRecorded }
+        val bl = bottomLayer?.takeIf { bottomRecorded }
+        if (tl == null && bl == null) return boardBmp
+        val midBmp = boardBmp.asAndroidBitmap()
+        val topBmp = tl?.let { runCatching { it.toImageBitmap().asAndroidBitmap() }.getOrNull() }?.takeIf { it.width > 0 && it.height > 0 }
+        val botBmp = bl?.let { runCatching { it.toImageBitmap().asAndroidBitmap() }.getOrNull() }?.takeIf { it.width > 0 && it.height > 0 }
+        if (topBmp == null && botBmp == null) return boardBmp
+        val w = midBmp.width
+        val topH = topBmp?.let { (it.height * (w.toFloat() / it.width)).toInt().coerceAtLeast(1) } ?: 0
+        val botH = botBmp?.let { (it.height * (w.toFloat() / it.width)).toInt().coerceAtLeast(1) } ?: 0
+        val out = android.graphics.Bitmap.createBitmap(w, topH + midBmp.height + botH, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+        topBmp?.let { canvas.drawBitmap(it, null, android.graphics.Rect(0, 0, w, topH), paint) }
+        canvas.drawBitmap(midBmp, 0f, topH.toFloat(), paint)
+        botBmp?.let { canvas.drawBitmap(it, null, android.graphics.Rect(0, topH + midBmp.height, w, topH + midBmp.height + botH), paint) }
+        return out.asImageBitmap()
+    }
 }
 
 @Composable
-fun rememberBoardCapture(): BoardCapture = BoardCapture(rememberGraphicsLayer())
+fun rememberBoardCapture(): BoardCapture = BoardCapture(
+    rememberGraphicsLayer(),
+    rememberGraphicsLayer(),
+    rememberGraphicsLayer(),
+)
 
 /** The player's name for a shared picture, or null while none is set (Data and help). */
 @Composable

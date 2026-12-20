@@ -1009,20 +1009,44 @@ fun PositionDetailScreen(
                 // The Temperature map's position, or a roll's play, in place of the saved one.
                 temp.board()?.let { study ->
                     BoardView(
-                        board = study.board, modifier = m.then(capture.modifier), colors = colors, mirrored = settings.mirrorBoard,
+                        board = study.board, modifier = m, colors = colors, mirrored = settings.mirrorBoard,
                         dice = listOfNotNull(study.dice), cube = study.cube, crawford = study.crawford, crawfordSign = settings.crawfordSign,
                         dmp = study.dmp, pips = listOf(study.board.pipCount(Player.HUMAN), study.board.pipCount(Player.CPU)),
                     )
                     return@board
                 }
                 BoardView(
-                    board = shown, modifier = m.then(capture.modifier), colors = colors, mirrored = settings.mirrorBoard,
+                    board = shown, modifier = m, colors = colors, mirrored = settings.mirrorBoard,
                     dice = listOfNotNull(sp.dice?.takeIf { !after }?.let { DiceView(Player.HUMAN, it.highFirst) }),
                     cube = sp.setup.cube, cubeOffered = sp.doubled,
                     pips = listOf(shown.pipCount(Player.HUMAN), shown.pipCount(Player.CPU)),
                     arrows = if (view.arrows) arrows else emptyList(), arrowsAfter = after,
                 )
             }
+            val topStrip = com.boldblot.backgammonplyground.ui.board.playerStripInfo(
+                name = "Opponent",
+                score = sp.setup.score.getOrElse(Player.CPU) { 0 },
+                oppScore = sp.setup.score.getOrElse(Player.HUMAN) { 0 },
+                matchLength = sp.setup.matchLength,
+                scoreAway = settings.scoreAway,
+                crawford = sp.setup.crawford,
+                checker = colors.cpu,
+                rim = colors.cpuRim,
+                onRoll = false,
+                detail = if (sp.setup.matchLength == 0) "Unlimited" else "${sp.setup.matchLength}-point match",
+            )
+            val bottomStrip = com.boldblot.backgammonplyground.ui.board.playerStripInfo(
+                name = settings.playerName.ifBlank { "Player" },
+                score = sp.setup.score.getOrElse(Player.HUMAN) { 0 },
+                oppScore = sp.setup.score.getOrElse(Player.CPU) { 0 },
+                matchLength = sp.setup.matchLength,
+                scoreAway = settings.scoreAway,
+                crawford = sp.setup.crawford,
+                checker = colors.human,
+                rim = colors.humanRim,
+                onRoll = true,
+                detail = cur.entity.source.ifBlank { "Saved position" },
+            )
             val favourite by produceState(false, cur.id, refresh) { value = if (inSet) false else app.positions.isFavourite(cur.id) }
             val learned = cur.entity.learnedAt != null
             // The played move and the best (side by side), as in New errors.
@@ -1030,7 +1054,7 @@ fun PositionDetailScreen(
             val playedIdx = cur.played?.move?.let { m -> ch0?.candidates?.indexOfFirst { runCatching { sp.board.applyMove(Player.HUMAN, it.move) == sp.board.applyMove(Player.HUMAN, m) }.getOrDefault(false) } }?.takeIf { it >= 0 }
             val playedErr = playedIdx?.let { i -> ch0?.let { ((it.candidates.first().equity - it.candidates[i].equity) * factorOf(sp)).toFloat() } }
             val playedBest: @Composable () -> Unit = {
-                if (ch0 != null && ch0.candidates.isNotEmpty()) {
+                if (settings.showPlayedBest && ch0 != null && ch0.candidates.isNotEmpty()) {
                     val best = ch0.candidates.first()
                     val pc = playedIdx?.let { ch0.candidates[it] }
                     com.boldblot.backgammonplyground.ui.components.PlayedBestBar(
@@ -1175,7 +1199,11 @@ fun PositionDetailScreen(
                     }
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { board(Modifier.aspectRatio(1.38f)) }
+                        com.boldblot.backgammonplyground.ui.board.BoardWithPlayers(
+                            top = topStrip, bottom = bottomStrip,
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            capture = capture, showStrips = true, board = board,
+                        )
                         navRow()
                     }
                 }
@@ -1183,7 +1211,11 @@ fun PositionDetailScreen(
                 // Portrait: everything under the board scrolls together.
                 Column(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
                     topRow()
-                    board(Modifier.fillMaxWidth().aspectRatio(1.38f))
+                    com.boldblot.backgammonplyground.ui.board.BoardWithPlayers(
+                        top = topStrip, bottom = bottomStrip,
+                        modifier = Modifier.fillMaxWidth(),
+                        capture = capture, showStrips = true, board = board,
+                    )
                     if (temp.isOpen) TempMapPanel(temp, settings, Modifier.weight(1f).fillMaxWidth())
                     else Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                         playedBest(); navRow(); viewChips(); details()
@@ -1647,15 +1679,19 @@ private fun QuizContent(st: QuizState, vm: QuizViewModel, header: (@Composable (
         }
         right?.let { addAll(arrowsFor(side, it, ArrowColors.best)) }
         val played = r.move
-        if (played != null && (right == null || p.board.applyMove(Player.HUMAN, played) != p.board.applyMove(Player.HUMAN, right))) {
-            addAll(arrowsFor(side, played, ArrowColors.forSeverity(r.severity.takeIf { it != Severity.NONE } ?: Severity.INACCURACY)))
+        if (played != null) {
+            val playedBoard = p.board.applyMoveOrNull(Player.HUMAN, played)
+            val rightBoard = right?.let { p.board.applyMoveOrNull(Player.HUMAN, it) }
+            if (right == null || playedBoard != rightBoard) {
+                addAll(arrowsFor(side, played, ArrowColors.forSeverity(r.severity.takeIf { it != Severity.NONE } ?: Severity.INACCURACY)))
+            }
         }
     }
     val interactive = r == null && !st.busy && p.dice != null
     val diceOrder = if (past != null) p.dice?.highFirst ?: emptyList() else st.diceOrder
     val board: @Composable (Modifier) -> Unit = { m ->
         val decider = when {
-            afterMove != null -> p.board.applyMove(Player.HUMAN, afterMove)
+            afterMove != null -> p.board.applyMoveOrNull(Player.HUMAN, afterMove) ?: p.board
             r != null -> p.board
             else -> st.board
         }
@@ -1663,7 +1699,7 @@ private fun QuizContent(st: QuizState, vm: QuizViewModel, header: (@Composable (
         val shown = if (top) com.boldblot.backgammonplyground.core.Board.fromSides(IntArray(25) { decider.count(Player.CPU, it) }, IntArray(25) { decider.count(Player.HUMAN, it) }) else decider
         val cube = p.setup.cube.let { c -> if (top && c.owner != -1) c.copy(owner = Player.other(c.owner)) else c }
         BoardView(
-            board = shown, modifier = m.then(capture.modifier), colors = colors, mirrored = st.settings.mirrorBoard != (past?.flipped ?: st.flipped),
+            board = shown, modifier = m, colors = colors, mirrored = st.settings.mirrorBoard != (past?.flipped ?: st.flipped),
             dice = listOfNotNull(p.dice?.takeIf { afterMove == null }?.let { DiceView(side, diceOrder, if (r != null) diceOrder.map { 0f } else st.diceDim, error = st.diceError) }),
             cube = cube, cubeOffered = p.doubled,
             crawford = p.setup.crawford, crawfordSign = st.settings.crawfordSign,
@@ -1759,6 +1795,32 @@ private fun QuizContent(st: QuizState, vm: QuizViewModel, header: (@Composable (
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
         )
     }
+    val quizBottomName = if (sp.id in st.theirs) "Opponent" else st.settings.playerName.ifBlank { "Player" }
+    val quizTopName = if (sp.id in st.theirs) st.settings.playerName.ifBlank { "Player" } else "Opponent"
+    val quizTopStrip = com.boldblot.backgammonplyground.ui.board.playerStripInfo(
+        name = if (top) quizBottomName else quizTopName,
+        score = p.setup.score.getOrElse(if (top) Player.HUMAN else Player.CPU) { 0 },
+        oppScore = p.setup.score.getOrElse(if (top) Player.CPU else Player.HUMAN) { 0 },
+        matchLength = p.setup.matchLength,
+        scoreAway = st.settings.scoreAway,
+        crawford = p.setup.crawford,
+        checker = colors.cpu,
+        rim = colors.cpuRim,
+        onRoll = top,
+        detail = sp.entity.source.ifBlank { "Quiz" },
+    )
+    val quizBottomStrip = com.boldblot.backgammonplyground.ui.board.playerStripInfo(
+        name = if (top) quizTopName else quizBottomName,
+        score = p.setup.score.getOrElse(if (top) Player.CPU else Player.HUMAN) { 0 },
+        oppScore = p.setup.score.getOrElse(if (top) Player.HUMAN else Player.CPU) { 0 },
+        matchLength = p.setup.matchLength,
+        scoreAway = st.settings.scoreAway,
+        crawford = p.setup.crawford,
+        checker = colors.human,
+        rim = colors.humanRim,
+        onRoll = !top,
+        detail = if (p.setup.matchLength == 0) "Unlimited" else "${p.setup.matchLength}-point match",
+    )
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (maxWidth > maxHeight) {
             Row(Modifier.fillMaxSize().padding(6.dp)) {
@@ -1767,11 +1829,19 @@ private fun QuizContent(st: QuizState, vm: QuizViewModel, header: (@Composable (
                     panel(true)
                 }
                 Spacer(Modifier.width(8.dp))
-                Box(Modifier.weight(1.4f).fillMaxHeight(), contentAlignment = Alignment.Center) { board(Modifier.aspectRatio(1.38f)) }
+                com.boldblot.backgammonplyground.ui.board.BoardWithPlayers(
+                    top = quizTopStrip, bottom = quizBottomStrip,
+                    modifier = Modifier.weight(1.4f).fillMaxHeight(),
+                    capture = capture, showStrips = true, board = board,
+                )
             }
         } else {
             Column(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
-                board(Modifier.fillMaxWidth().aspectRatio(1.38f))
+                com.boldblot.backgammonplyground.ui.board.BoardWithPlayers(
+                    top = quizTopStrip, bottom = quizBottomStrip,
+                    modifier = Modifier.fillMaxWidth(),
+                    capture = capture, showStrips = true, board = board,
+                )
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 6.dp)) { panel(false) }
             }
         }
@@ -1799,8 +1869,8 @@ private fun QuizResultCard(
     colors: com.boldblot.backgammonplyground.ui.board.BoardColors = boardColorsFor(st.settings),
 ) {
     val p = sp.position
-    var filing by remember { mutableStateOf(false) }
-    var puttingBack by remember { mutableStateOf(false) }
+    var filing by remember(sp.id) { mutableStateOf(false) }
+    var puttingBack by remember(sp.id) { mutableStateOf(false) }
     if (puttingBack) {
         PutBackDialog(1, onDismiss = { puttingBack = false }) { reset -> puttingBack = false; vm.toggleLearned(reset) }
     }
@@ -1813,7 +1883,7 @@ private fun QuizResultCard(
             vm.moveToFolders(sp.id, ids)
         }
     }
-    val answerIndex = r.move?.let { m -> r.analysis.checker?.candidates?.indexOfFirst { p.board.applyMove(Player.HUMAN, it.move) == p.board.applyMove(Player.HUMAN, m) }?.takeIf { it >= 0 } }
+    val answerIndex = candidateIndexFor(p.board, r.analysis.checker?.candidates.orEmpty(), r.move)
     Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             // The verdict, then the actions and Next. The verdict takes what is left after them, so it never squeezes Next.
@@ -1825,7 +1895,7 @@ private fun QuizResultCard(
                     )
                 }
                 val icon = Modifier.size(40.dp)
-                var sharing by remember { mutableStateOf(false) }
+                var sharing by remember(sp.id) { mutableStateOf(false) }
                 Box {
                     IconButton(onClick = { sharing = true }, icon) { Icon(Icons.Default.Share, "Share") }
                     DropdownMenu(expanded = sharing, onDismissRequest = { sharing = false }) {
@@ -1935,19 +2005,21 @@ private fun QuizResultCard(
                 }
             }
             // Every answer given to it before, with how often; a tap shows that play on the board and in the list.
-            val earlier by produceState<List<Pair<com.boldblot.backgammonplyground.data.QuizAnswerEntity, MyAnswer?>>>(emptyList(), sp.id, r) {
-                value = if (st.detached && st.setQuiz) emptyList() else vm.app.positions.answersOf(sp.id)
+            val earlier by produceState<Pair<Long, List<Pair<com.boldblot.backgammonplyground.data.QuizAnswerEntity, MyAnswer?>>>?>(null, sp.id, r) {
+                val rows = if (!shouldLoadEarlierAnswers(sp.id, st.detached, st.setQuiz)) emptyList() else vm.app.positions.answersOf(sp.id)
+                illegalAnswerLogs(sp.id, p, rows).forEach { com.boldblot.backgammonplyground.AppLog.w(it) }
+                value = sp.id to rows
             }
-            if (earlier.isNotEmpty()) {
-                val groups = earlier.groupBy { (_, a) -> a?.let { if (it.timedOut) answerText(p, it) else decisionText(p, it.move, it.cube) } }
+            val groups = answerGroups(p, sp.id, earlier)
+            if (groups.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                     Text("Your answers:", style = MaterialTheme.typography.labelMedium)
                     for ((text, list) in groups.entries.sortedByDescending { it.value.size }) {
                         val a = list.first().second
                         val v = runCatching { QuizVerdict.valueOf(list.last().first.verdict) }.getOrDefault(QuizVerdict.NEUTRAL)
-                        val idx = a?.move?.let { m -> r.analysis.checker?.candidates?.indexOfFirst { p.board.applyMove(Player.HUMAN, it.move) == p.board.applyMove(Player.HUMAN, m) }?.takeIf { it >= 0 } }
+                        val idx = candidateIndexFor(p.board, r.analysis.checker?.candidates.orEmpty(), a?.move)
                         androidx.compose.material3.AssistChip(
-                            onClick = { idx?.let { vm.selectCandidate(it) } }, enabled = text != null,
+                            onClick = { idx?.let { vm.selectCandidate(it) } }, enabled = text != null && idx != null,
                             label = { Text((text ?: "earlier (not recorded)") + " ×${list.size}", style = MaterialTheme.typography.labelMedium, color = if (text != null) verdictColor(v) else MaterialTheme.colorScheme.onSurfaceVariant) },
                             modifier = Modifier.height(30.dp),
                         )
@@ -1987,7 +2059,7 @@ private fun QuizResultCard(
             }
             // What was played in the game, as a chip: a tap shows that play on the board and in the list.
             if (r.played != null) {
-                val gameIndex = sp.played?.move?.let { m -> r.analysis.checker?.candidates?.indexOfFirst { p.board.applyMove(Player.HUMAN, it.move) == p.board.applyMove(Player.HUMAN, m) }?.takeIf { it >= 0 } }
+                val gameIndex = candidateIndexFor(p.board, r.analysis.checker?.candidates.orEmpty(), sp.played?.move)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("In the game: ", style = MaterialTheme.typography.bodyMedium)
                     androidx.compose.material3.AssistChip(
@@ -2003,9 +2075,9 @@ private fun QuizResultCard(
             if (checker != null && playedMove != null) {
                 // The played and best plays as in the match review: a tap shows that play on the board and in the list.
                 com.boldblot.backgammonplyground.ui.components.PlayedBestBar(
-                    playedText = com.boldblot.backgammonplyground.core.MoveNotation.format(p.board, Player.HUMAN, playedMove),
+                    playedText = decisionText(p, playedMove, null),
                     playedError = r.error / r.factor, playedSeverity = r.severity,
-                    bestText = com.boldblot.backgammonplyground.core.MoveNotation.format(p.board, Player.HUMAN, checker.candidates.first().move),
+                    bestText = decisionText(p, checker.candidates.first().move, null),
                     bestEquity = checker.candidates.first().equity,
                     onPlayed = { answerIndex?.let { vm.selectCandidate(it) } },
                     onBest = { vm.selectCandidate(0) },
@@ -2024,7 +2096,7 @@ private fun QuizResultCard(
                 Text("Equity: yours ${eq(r.equity)}, best ${eq(r.bestEquity)}", style = MaterialTheme.typography.labelMedium)
             }
             // The analysis behind the verdict, and another one at other depths or with another engine.
-            var asking by remember { mutableStateOf(false) }
+            var asking by remember(sp.id) { mutableStateOf(false) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "Analysis: ${r.analysis.shownLabel.ifBlank { UNKNOWN_ENGINE }}",

@@ -7,6 +7,28 @@
   grades you change and the answer times.
 - Fast T-Roller (Settings → Advanced engine settings, off by default) is checked on cube decisions only, and only on the PC and the
   Galaxy S25 so far. On other phones it may be slower or faster than the figures here.
+- Player profiles are new and not reviewed on a phone yet: the Players page and the name strips above and below the board
+  may need layout fixes. The desktop app does not show profiles yet; it keeps them when it syncs and hands them back.
+
+## 0.11.12 — 2026-12-20 (build 157, internal test)
+
+- **Player profiles (Statistics → Players).** Every name in your matches is a player: you, the computer and the players
+  of imported and watched matches. A profile groups names (aliases, such as a site name and a short one), marks which one is
+  you, and shows that player's statistics and a rating worked out over all the matches with every player together (the
+  FIBS formula; your own stored rating is unchanged). Profiles sync with the desktop. Matches now keep the date they were
+  played. Import picks you as the player by default when one of the names is yours.
+- **Names on the board.** Slim strips above and below the board show each player's name, the score (or points away) and who
+  is on roll, in play, review, My positions and the quiz; shared pictures get fuller strips. "You" is replaced by your name. The
+  Played/Best buttons are now a setting (Settings → Display, "Show Played/Best buttons", off by default; the quiz result keeps them).
+- **Statistics by experience:** Last 100 XP and Last 500 XP periods, and the PR chart can show a rolling PR over the last
+  50, 100, 200 or 500 XP as well as per match. Unlimited sessions are not counted in XP.
+- **Training: a custom feedback level** with its own error threshold (a slider in mEq).
+- **Positions kept:** Unlimited and a custom number (100 or more).
+- **Landscape:** the Match Library's controls move to a side rail, the cube information window shows both players side by
+  side, and the new autofilter menu is wider and scrolls, with selected chips filled.
+- The depth estimate compares Unlimited with 4-ply too. Sync with desktop links to the desktop download page.
+- **Fixed: a crash in the quiz result card** ("Your answers") after going back to an earlier card, and in game-quiz cards,
+  which could show another position's answers. An answer that cannot be shown is now skipped and logged instead.
 
 ## 0.11.11 — 2026-12-19 (build 156, internal test)
 

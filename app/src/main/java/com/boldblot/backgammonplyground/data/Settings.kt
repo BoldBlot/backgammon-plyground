@@ -29,6 +29,7 @@ enum class FeedbackLevel(val label: String, val minSeverity: Severity?) {
     BLUNDERS("Blunders only", Severity.BLUNDER),
     ERRORS("Errors and blunders", Severity.ERROR),
     ALL("Any non-best move", Severity.INACCURACY),
+    CUSTOM("Custom", null),
 }
 
 /** When and how the player learns about a mistake. */
@@ -540,8 +541,12 @@ data class Settings(
     val librarySort: LibrarySort = LibrarySort.NEWEST,
     /** The game quiz's choices as last started ([com.boldblot.backgammonplyground.ui.positions.GameQuizSpec.encode], without the match). */
     val gameQuiz: String = "",
+    /** Minimum weighted equity error for [FeedbackLevel.CUSTOM] (default 0.050 = 50 mEq). */
+    val feedbackCustomError: Float = 0.05f,
     /** Match scores in My positions, the quiz and exports as "2-away, 3-away" instead of the score and the match length. */
     val scoreAway: Boolean = false,
+    /** Show the Played/Best action bar in games, reviews, New errors and My positions (quiz results always show it). */
+    val showPlayedBest: Boolean = false,
     /** The game screen has arrows to look at (and mark) the positions of earlier turns. */
     val pastPositions: Boolean = true,
     /** Learning tools: the Temperature map's depth (XG plies 1-3) and the equity swing that makes a joker. */
@@ -567,6 +572,9 @@ data class Settings(
     /** When [myLabels] and [customBoards] last changed, so that sync keeps the newer lists (0 = not since sync came). */
     val syncLabelsAt: Long = 0,
     val syncBoardsAt: Long = 0,
+    /** Stored player profiles as JSON ([com.boldblot.backgammonplyground.core.Profiles]), and when they last changed here. */
+    val playerProfilesJson: String = "[]",
+    val syncProfilesAt: Long = 0,
     /** The blunder list's filter (label keys). */
     val blunderFilter: Set<String> = emptySet(),
     /** The filter of the folders of My positions (one for all of them) and of Learned, kept between visits. */
@@ -954,6 +962,8 @@ class SettingsStore(private val context: Context) {
         val librarySort = stringPreferencesKey("library_sort")
         val gameQuiz = stringPreferencesKey("game_quiz")
         val scoreAway = booleanPreferencesKey("score_away")
+        val showPlayedBest = booleanPreferencesKey("show_played_best")
+        val feedbackCustomError = floatPreferencesKey("feedback_custom_error")
         val tempDepth = intPreferencesKey("temp_depth")
         val tempJoker = floatPreferencesKey("temp_joker")
         val tempNumbers = booleanPreferencesKey("temp_numbers")
@@ -969,6 +979,8 @@ class SettingsStore(private val context: Context) {
         val syncDeviceId = stringPreferencesKey("sync_device_id")
         val syncLabelsAt = androidx.datastore.preferences.core.longPreferencesKey("sync_labels_at")
         val syncBoardsAt = androidx.datastore.preferences.core.longPreferencesKey("sync_boards_at")
+        val playerProfiles = stringPreferencesKey("player_profiles")
+        val syncProfilesAt = androidx.datastore.preferences.core.longPreferencesKey("sync_profiles_at")
         val blunderFilter = stringPreferencesKey("blunder_filter")
         val positionsFilter = stringPreferencesKey("positions_filter")
         val learnedFilter = stringPreferencesKey("learned_filter")
@@ -1164,6 +1176,8 @@ class SettingsStore(private val context: Context) {
             librarySort = p.enum(Keys.librarySort, d.librarySort),
             gameQuiz = p[Keys.gameQuiz] ?: d.gameQuiz,
             scoreAway = p[Keys.scoreAway] ?: d.scoreAway,
+            showPlayedBest = p[Keys.showPlayedBest] ?: d.showPlayedBest,
+            feedbackCustomError = (p[Keys.feedbackCustomError] ?: d.feedbackCustomError).coerceIn(0.005f, 0.3f),
             tempDepth = (p[Keys.tempDepth] ?: d.tempDepth).coerceIn(1, 3),
             tempJoker = p[Keys.tempJoker] ?: d.tempJoker,
             tempNumbers = p[Keys.tempNumbers] ?: d.tempNumbers,
@@ -1179,6 +1193,8 @@ class SettingsStore(private val context: Context) {
             syncDeviceId = p[Keys.syncDeviceId] ?: d.syncDeviceId,
             syncLabelsAt = p[Keys.syncLabelsAt] ?: d.syncLabelsAt,
             syncBoardsAt = p[Keys.syncBoardsAt] ?: d.syncBoardsAt,
+            playerProfilesJson = p[Keys.playerProfiles] ?: d.playerProfilesJson,
+            syncProfilesAt = p[Keys.syncProfilesAt] ?: d.syncProfilesAt,
             blunderFilter = lines(p[Keys.blunderFilter]).toSet(),
             positionsFilter = lines(p[Keys.positionsFilter]).toSet(),
             learnedFilter = lines(p[Keys.learnedFilter]).toSet(),
@@ -1201,7 +1217,27 @@ class SettingsStore(private val context: Context) {
         var s = new
         if (s.myLabels != old.myLabels && s.syncLabelsAt == old.syncLabelsAt) s = s.copy(syncLabelsAt = System.currentTimeMillis())
         if (s.customBoards != old.customBoards && s.syncBoardsAt == old.syncBoardsAt) s = s.copy(syncBoardsAt = System.currentTimeMillis())
+        if (s.playerProfilesJson != old.playerProfilesJson && s.syncProfilesAt == old.syncProfilesAt) s = s.copy(syncProfilesAt = System.currentTimeMillis())
         return s
+    }
+
+    /** Writes synced preferences without stamping local edit times (so a merge never looks like a fresh edit). */
+    suspend fun saveSyncedPrefs(
+        labels: List<String>,
+        labelsAt: Long,
+        boards: List<CustomBoard?>,
+        boardsAt: Long,
+        profilesJson: String,
+        profilesAt: Long,
+    ) {
+        context.dataStore.edit { p ->
+            p[Keys.myLabels] = labels.joinToString("\n")
+            p[Keys.syncLabelsAt] = labelsAt
+            p[Keys.customBoards] = AppJson.encodeToString(boards)
+            p[Keys.syncBoardsAt] = boardsAt
+            p[Keys.playerProfiles] = profilesJson
+            p[Keys.syncProfilesAt] = profilesAt
+        }
     }
 
     suspend fun update(transform: (Settings) -> Settings) {
@@ -1370,6 +1406,8 @@ class SettingsStore(private val context: Context) {
             p[Keys.librarySort] = s.librarySort.name
             p[Keys.gameQuiz] = s.gameQuiz
             p[Keys.scoreAway] = s.scoreAway
+            p[Keys.showPlayedBest] = s.showPlayedBest
+            p[Keys.feedbackCustomError] = s.feedbackCustomError
             p[Keys.tempDepth] = s.tempDepth
             p[Keys.tempJoker] = s.tempJoker
             p[Keys.tempNumbers] = s.tempNumbers
@@ -1385,6 +1423,8 @@ class SettingsStore(private val context: Context) {
             p[Keys.syncDeviceId] = s.syncDeviceId
             p[Keys.syncLabelsAt] = s.syncLabelsAt
             p[Keys.syncBoardsAt] = s.syncBoardsAt
+            p[Keys.playerProfiles] = s.playerProfilesJson
+            p[Keys.syncProfilesAt] = s.syncProfilesAt
             p[Keys.blunderFilter] = s.blunderFilter.joinToString("\n")
             p[Keys.positionsFilter] = s.positionsFilter.joinToString("\n")
             p[Keys.learnedFilter] = s.learnedFilter.joinToString("\n")
@@ -1409,7 +1449,9 @@ fun settingsReport(s: Settings): String {
     var start = 0
     fun field(end: Int) {
         val f = text.substring(start, end).trim()
-        if (f.isNotEmpty() && !f.startsWith("playerName=")) out.append(f.replaceFirst("=", " = ")).append('\n')
+        if (f.isNotEmpty() && !f.startsWith("playerName=") && !f.startsWith("playerProfilesJson=") && !f.startsWith("syncProfilesAt=")) {
+            out.append(f.replaceFirst("=", " = ")).append('\n')
+        }
     }
     for (i in text.indices) {
         when (text[i]) {

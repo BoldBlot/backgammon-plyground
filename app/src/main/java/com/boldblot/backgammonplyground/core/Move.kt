@@ -47,10 +47,12 @@ object MoveNotation {
 
     /** An illegal play as written, in the order played; '*' where it lands on the opponent's checkers. */
     fun formatLoose(board: Board, player: Int, steps: List<LooseStep>): String {
-        var b = board
+        var b: Board? = board
         return steps.joinToString(" ") { s ->
-            val hit = s.to != OFF && b.count(Player.other(player), 23 - s.to) > 0
-            b = b.applyLooseStep(player, s)
+            val cur = b
+            val valid = cur != null && s.from in 0..BAR && s.to in OFF until BAR && cur.count(player, s.from) > 0
+            val hit = valid && s.to != OFF && cur.count(Player.other(player), 23 - s.to) > 0
+            b = if (valid) cur.applyLooseStep(player, s) else null
             "${pointName(s.from)}/${pointName(s.to)}" + if (hit) "*" else ""
         }
     }

@@ -32,16 +32,31 @@ class AppSyncHost(
 
     override suspend fun prefs(): Prefs {
         val s = now()
-        return Prefs(s.myLabels, s.syncLabelsAt, s.customBoards.map { b -> b?.let { AppJson.encodeToString(CustomBoard.serializer(), it) } }, s.syncBoardsAt)
+        val profiles = com.boldblot.backgammonplyground.core.Profiles.decode(s.playerProfilesJson)
+            .map { com.boldblot.backgammonplyground.core.Profiles.encodeOne(it) }
+        return Prefs(
+            s.myLabels,
+            s.syncLabelsAt,
+            s.customBoards.map { b -> b?.let { AppJson.encodeToString(CustomBoard.serializer(), it) } },
+            s.syncBoardsAt,
+            profiles,
+            s.syncProfilesAt,
+        )
     }
 
     override suspend fun savePrefs(prefs: Prefs) {
         val boards = List(CUSTOM_SLOTS) { i ->
             prefs.boards.getOrNull(i)?.let { runCatching { AppJson.decodeFromString(CustomBoard.serializer(), it) }.getOrNull() }
         }
-        settings.update {
-            it.copy(myLabels = prefs.labels, syncLabelsAt = prefs.labelsAt, customBoards = boards, syncBoardsAt = prefs.boardsAt)
-        }
+        val profiles = prefs.profiles.mapNotNull { com.boldblot.backgammonplyground.core.Profiles.decodeOne(it) }
+        settings.saveSyncedPrefs(
+            labels = prefs.labels,
+            labelsAt = prefs.labelsAt,
+            boards = boards,
+            boardsAt = prefs.boardsAt,
+            profilesJson = com.boldblot.backgammonplyground.core.Profiles.encode(profiles),
+            profilesAt = prefs.profilesAt,
+        )
     }
 
     override suspend fun libraryMax(): Int = now().libraryMax

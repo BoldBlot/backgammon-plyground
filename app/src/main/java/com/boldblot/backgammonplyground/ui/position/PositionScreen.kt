@@ -292,12 +292,41 @@ fun PositionIdImportDialog(onDismiss: () -> Unit, read: (String) -> String?) {
 
 @Composable
 private fun EditorBoard(st: PositionState, vm: PositionViewModel, colors: BoardColors, capture: com.boldblot.backgammonplyground.ui.review.BoardCapture, modifier: Modifier, study: StudyBoard? = null) {
+    val topStrip = com.boldblot.backgammonplyground.ui.board.playerStripInfo(
+        name = "Player 2",
+        score = st.score[Player.CPU],
+        oppScore = st.score[Player.HUMAN],
+        matchLength = st.matchLength,
+        scoreAway = st.settings.scoreAway,
+        crawford = st.isCrawford,
+        checker = colors.cpu,
+        rim = colors.cpuRim,
+        onRoll = st.onRoll == Player.CPU,
+        detail = if (st.matchLength == 0) "Unlimited" else "${st.matchLength}-point match",
+    )
+    val bottomStrip = com.boldblot.backgammonplyground.ui.board.playerStripInfo(
+        name = "Player 1",
+        score = st.score[Player.HUMAN],
+        oppScore = st.score[Player.CPU],
+        matchLength = st.matchLength,
+        scoreAway = st.settings.scoreAway,
+        crawford = st.isCrawford,
+        checker = colors.human,
+        rim = colors.humanRim,
+        onRoll = st.onRoll == Player.HUMAN,
+        detail = if (st.matchLength == 0) "Unlimited" else "${st.matchLength}-point match",
+    )
     if (study != null) {
-        BoardView(
-            board = study.board, modifier = modifier.then(capture.modifier), colors = colors, mirrored = st.settings.mirrorBoard,
-            dice = listOfNotNull(study.dice), cube = study.cube, crawford = study.crawford, crawfordSign = st.settings.crawfordSign,
-            dmp = study.dmp, pips = listOf(study.board.pipCount(Player.HUMAN), study.board.pipCount(Player.CPU)),
-        )
+        com.boldblot.backgammonplyground.ui.board.BoardWithPlayers(
+            top = topStrip, bottom = bottomStrip, modifier = modifier,
+            capture = capture, showStrips = false,
+        ) { m ->
+            BoardView(
+                board = study.board, modifier = m, colors = colors, mirrored = st.settings.mirrorBoard,
+                dice = listOfNotNull(study.dice), cube = study.cube, crawford = study.crawford, crawfordSign = st.settings.crawfordSign,
+                dmp = study.dmp, pips = listOf(study.board.pipCount(Player.HUMAN), study.board.pipCount(Player.CPU)),
+            )
+        }
         return
     }
     val a = st.checker
@@ -314,20 +343,25 @@ private fun EditorBoard(st: PositionState, vm: PositionViewModel, colors: BoardC
     val board = st.shownBoard
     // The cube decision is made on the board (chips over it, outside the shared picture); nothing is shown below it.
     Box(modifier) {
-    BoardView(
-        board = board, modifier = Modifier.fillMaxSize().then(capture.modifier), colors = colors, mirrored = st.settings.mirrorBoard,
-        dice = if (st.hasDice) listOf(DiceView(st.onRoll, listOf(st.dice[0]!!, st.dice[1]!!).sortedDescending())) else emptyList(),
-        cube = if (st.isCrawford) com.boldblot.backgammonplyground.core.CubeState() else st.cube,
-        cubeOffered = st.isOffered,
-        pips = listOf(board.pipCount(Player.HUMAN), board.pipCount(Player.CPU)),
-        arrows = if (entering) emptyList() else arrows,
-        movable = if (entering) st.entry?.movable(st.steps).orEmpty() else emptySet(),
-        onTap = if (entering) vm::tapPlay else null,
-        onDrag = if (entering) vm::dragPlay else null,
-        dragPlayer = st.onRoll,
-        onEditTap = if (st.playMode) null else { target, slot, barPlayer -> if (target == BAR) vm.tapBar(barPlayer, slot) else vm.tapPoint(target, slot) },
-        onEditSwipe = if (st.playMode) null else { target, delta, barPlayer -> if (target == BAR) vm.swipeBar(barPlayer, delta) else vm.swipePoint(target, delta) },
-    )
+    com.boldblot.backgammonplyground.ui.board.BoardWithPlayers(
+        top = topStrip, bottom = bottomStrip, modifier = Modifier.fillMaxSize(),
+        capture = capture, showStrips = false,
+    ) { m ->
+        BoardView(
+            board = board, modifier = m, colors = colors, mirrored = st.settings.mirrorBoard,
+            dice = if (st.hasDice) listOf(DiceView(st.onRoll, listOf(st.dice[0]!!, st.dice[1]!!).sortedDescending())) else emptyList(),
+            cube = if (st.isCrawford) com.boldblot.backgammonplyground.core.CubeState() else st.cube,
+            cubeOffered = st.isOffered,
+            pips = listOf(board.pipCount(Player.HUMAN), board.pipCount(Player.CPU)),
+            arrows = if (entering) emptyList() else arrows,
+            movable = if (entering) st.entry?.movable(st.steps).orEmpty() else emptySet(),
+            onTap = if (entering) vm::tapPlay else null,
+            onDrag = if (entering) vm::dragPlay else null,
+            dragPlayer = st.onRoll,
+            onEditTap = if (st.playMode) null else { target, slot, barPlayer -> if (target == BAR) vm.tapBar(barPlayer, slot) else vm.tapPoint(target, slot) },
+            onEditSwipe = if (st.playMode) null else { target, delta, barPlayer -> if (target == BAR) vm.swipeBar(barPlayer, delta) else vm.swipePoint(target, delta) },
+        )
+    }
     if (st.playMode && st.entry == null) CubeChips(st, vm, Modifier.align(Alignment.Center))
     }
 }
@@ -466,7 +500,7 @@ private fun Controls(st: PositionState, vm: PositionViewModel, colors: BoardColo
         if (st.playMode) DecisionRow(st, vm) else PlacementRow(st, vm, colors)
         Labelled("On roll") {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                listOf(Player.HUMAN to "You", Player.CPU to "Opponent").forEachIndexed { i, (p, label) ->
+                listOf(Player.HUMAN to "Player 1", Player.CPU to "Player 2").forEachIndexed { i, (p, label) ->
                     SegmentedButton(selected = st.onRoll == p, onClick = { vm.setOnRoll(p) }, shape = SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
                 }
             }
@@ -497,8 +531,8 @@ private fun Controls(st: PositionState, vm: PositionViewModel, colors: BoardColo
                 }
                 if (st.matchLength > 0) {
                     FlowRow(verticalArrangement = Arrangement.Center, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ScoreStepper("You", st.score[0], st.matchLength) { vm.setScore(Player.HUMAN, it) }
-                        ScoreStepper("Opponent", st.score[1], st.matchLength) { vm.setScore(Player.CPU, it) }
+                        ScoreStepper("Player 1", st.score[0], st.matchLength) { vm.setScore(Player.HUMAN, it) }
+                        ScoreStepper("Player 2", st.score[1], st.matchLength) { vm.setScore(Player.CPU, it) }
                     }
                     if (st.crawfordPossible) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -516,7 +550,7 @@ private fun Controls(st: PositionState, vm: PositionViewModel, colors: BoardColo
                     Spacer(Modifier.width(8.dp))
                     if (st.cube.value > 1) {
                         SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-                            listOf(Player.HUMAN to "Yours", Player.CPU to "Opponent's").forEachIndexed { i, (p, label) ->
+                            listOf(Player.HUMAN to "Player 1's", Player.CPU to "Player 2's").forEachIndexed { i, (p, label) ->
                                 SegmentedButton(selected = st.cube.owner == p, onClick = { vm.setCube(st.cube.value, p) },
                                     shape = SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
                             }

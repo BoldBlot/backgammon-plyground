@@ -36,8 +36,12 @@ val AppJson = Json {
 
 enum class MatchTypeFilter(val label: String) { ALL("All"), MATCHES("Matches"), MONEY("Unlimited") }
 
-enum class PeriodFilter(val label: String, val days: Int?) {
-    ALL("All time", null), DAYS_30("30 days", 30), DAYS_7("7 days", 7)
+enum class PeriodFilter(val label: String, val days: Int?, val xp: Int? = null) {
+    ALL("All time", null),
+    DAYS_30("30 days", 30),
+    DAYS_7("7 days", 7),
+    LAST_100_XP("Last 100 XP", null, xp = 100),
+    LAST_500_XP("Last 500 XP", null, xp = 500),
 }
 
 data class StatsFilter(
@@ -46,7 +50,14 @@ data class StatsFilter(
 )
 
 /** PR of one finished match / session: total, checker play and cube (null without such decisions). */
-data class PrPoint(val time: Long, val pr: Double, val checkerPr: Double?, val cubePr: Double?, val length: Int)
+data class PrPoint(
+    val time: Long,
+    val pr: Double,
+    val checkerPr: Double?,
+    val cubePr: Double?,
+    val length: Int,
+    val totals: PerformanceTotals? = null,
+)
 
 data class StatsReport(
     val matchesPlayed: Int,
@@ -518,6 +529,7 @@ class Repository(private val db: AppDatabase) {
                 humanScore = im.score[0], cpuScore = im.score[1], winner = im.winner,
                 status = if (im.rules.isMoney || im.winner != null) MatchStatus.FINISHED else MatchStatus.ABANDONED,
                 games = im.games.size, inStats = false, imported = true, blundersBoth = blundersBoth,
+                playedAt = im.startedAt,
             ),
         )
         val keys = im.games.map { g ->
@@ -639,57 +651,26 @@ class Repository(private val db: AppDatabase) {
     suspend fun stats(filter: StatsFilter): StatsReport {
         val since = filter.period.days?.let { System.currentTimeMillis() - it * 86_400_000L }
         val matches = dao.allMatches().associateBy { it.id }
+        val xpIds = filter.period.xp?.let { xp ->
+            matchesInLastXp(matches.values.filter { it.inStats }, xp)
+        }
         fun included(m: MatchEntity): Boolean {
             if (!m.inStats) return false
             if (filter.type == MatchTypeFilter.MATCHES && m.length == 0) return false
             if (filter.type == MatchTypeFilter.MONEY && m.length != 0) return false
+            if (xpIds != null && m.id !in xpIds) return false
             return true
         }
 
-        var gamesPlayed = 0
-        var gamesWon = 0
-        var gammonsWon = 0
-        var gammonsLost = 0
-        var bgWon = 0
-        var bgLost = 0
-        var moneyGames = 0
-        var moneyWon = 0
-        var moneyLost = 0
-        var human = PerformanceTotals()
-        var cpu = PerformanceTotals()
-        var humanDice = DiceTotals()
-        var cpuDice = DiceTotals()
-        var adjustedMatchGames = 0
-        var adjustedMatchSum = 0.0
-        var adjustedMoneyGames = 0
-        var adjustedMoneySum = 0.0
-
-        for (g in dao.allGameSummaries()) {
-            val m = matches[g.matchId] ?: continue
-            if (!included(m)) continue
-            if (since != null && g.finishedAt < since) continue
-            val s = runCatching { AppJson.decodeFromString<GameSummary>(g.summary) }.getOrNull() ?: continue
-            gamesPlayed++
-            val won = s.result.winner == Player.HUMAN
-            if (won) gamesWon++
-            when (s.result.type) {
-                WinType.GAMMON -> if (won) gammonsWon++ else gammonsLost++
-                WinType.BACKGAMMON -> if (won) bgWon++ else bgLost++
-                WinType.SINGLE -> Unit
-            }
-            if (m.length == 0) {
-                moneyGames++
-                if (won) moneyWon += s.result.points else moneyLost += s.result.points
-            }
-            s.luckAdjusted?.let {
-                if (m.length == 0) { adjustedMoneyGames++; adjustedMoneySum += it }
-                else { adjustedMatchGames++; adjustedMatchSum += it }
-            }
-            human += s.performance[0]
-            cpu += s.performance[1]
-            humanDice += s.dice[0]
-            cpuDice += s.dice[1]
-        }
+        val summaries = dao.allGameSummaries()
+        val agg = aggregateStats(
+            matches = matches,
+            summaries = summaries,
+            included = ::included,
+            sideOf = { Player.HUMAN },
+            since = since,
+            usePlayedAt = false,
+        )
 
         val finished = matches.values.filter {
             it.status == MatchStatus.FINISHED && included(it) && (since == null || (it.finishedAt ?: 0) >= since)
@@ -698,7 +679,7 @@ class Repository(private val db: AppDatabase) {
         val prHistory = finished.mapNotNull { m ->
             val p = m.humanPerformance?.let { runCatching { AppJson.decodeFromString<PerformanceTotals>(it) }.getOrNull() }
             val pr = p?.pr ?: return@mapNotNull null
-            PrPoint(m.finishedAt ?: m.startedAt, pr, p.checkerPr, p.cubePr, m.length)
+            PrPoint(m.finishedAt ?: m.startedAt, pr, p.checkerPr, p.cubePr, m.length, totals = p)
         }
 
         val rated = dao.ratedMatchesChronological().filter { it.eloAfter != null }
@@ -707,19 +688,162 @@ class Repository(private val db: AppDatabase) {
         return StatsReport(
             matchesPlayed = realMatches.size,
             matchesWon = realMatches.count { it.winner == Player.HUMAN },
-            gamesPlayed = gamesPlayed, gamesWon = gamesWon,
-            gammonsWon = gammonsWon, gammonsLost = gammonsLost,
-            backgammonsWon = bgWon, backgammonsLost = bgLost,
-            moneyGames = moneyGames, moneyPointsWon = moneyWon, moneyPointsLost = moneyLost,
-            human = human, cpu = cpu, humanDice = humanDice, cpuDice = cpuDice,
+            gamesPlayed = agg.gamesPlayed, gamesWon = agg.gamesWon,
+            gammonsWon = agg.gammonsWon, gammonsLost = agg.gammonsLost,
+            backgammonsWon = agg.backgammonsWon, backgammonsLost = agg.backgammonsLost,
+            moneyGames = agg.moneyGames, moneyPointsWon = agg.moneyPointsWon, moneyPointsLost = agg.moneyPointsLost,
+            human = agg.player, cpu = agg.opponent, humanDice = agg.playerDice, cpuDice = agg.opponentDice,
             elo = eloHistory.lastOrNull()?.second ?: Elo.START,
             eloHistory = eloHistory,
             experience = rated.sumOf { it.length },
             prHistory = prHistory,
-            adjustedMatchGames = adjustedMatchGames, adjustedMatchSum = adjustedMatchSum,
-            adjustedMoneyGames = adjustedMoneyGames, adjustedMoneySum = adjustedMoneySum,
+            adjustedMatchGames = agg.adjustedMatchGames, adjustedMatchSum = agg.adjustedMatchSum,
+            adjustedMoneyGames = agg.adjustedMoneyGames, adjustedMoneySum = agg.adjustedMoneySum,
         )
     }
+
+    /** Raw match and game summary rows for player profile statistics and rating replay. */
+    suspend fun profileRawData(): Triple<List<MatchEntity>, List<GameEntity>, Pair<Double, Int>> {
+        val matches = dao.allMatches()
+        val summaries = dao.allGameSummaries()
+        val rated = dao.ratedMatchesChronological().filter { it.eloAfter != null }
+        val elo = rated.lastOrNull()?.eloAfter ?: Elo.START
+        val exp = rated.sumOf { it.length }
+        return Triple(matches, summaries, elo to exp)
+    }
+}
+
+/** Aggregated game totals from a chosen player side (0 = human fields, 1 = cpu fields). */
+data class AggregatedStats(
+    val gamesPlayed: Int = 0,
+    val gamesWon: Int = 0,
+    val gammonsWon: Int = 0,
+    val gammonsLost: Int = 0,
+    val backgammonsWon: Int = 0,
+    val backgammonsLost: Int = 0,
+    val moneyGames: Int = 0,
+    val moneyPointsWon: Int = 0,
+    val moneyPointsLost: Int = 0,
+    val player: PerformanceTotals = PerformanceTotals(),
+    val opponent: PerformanceTotals = PerformanceTotals(),
+    val playerDice: DiceTotals = DiceTotals(),
+    val opponentDice: DiceTotals = DiceTotals(),
+    val adjustedMatchGames: Int = 0,
+    val adjustedMatchSum: Double = 0.0,
+    val adjustedMoneyGames: Int = 0,
+    val adjustedMoneySum: Double = 0.0,
+)
+
+/** Shared aggregation over game summaries for either side (used by global Statistics and player profiles). */
+fun aggregateStats(
+    matches: Map<Long, MatchEntity>,
+    summaries: List<GameEntity>,
+    included: (MatchEntity) -> Boolean,
+    sideOf: (MatchEntity) -> Int?,
+    since: Long? = null,
+    usePlayedAt: Boolean = false,
+): AggregatedStats {
+    var gamesPlayed = 0
+    var gamesWon = 0
+    var gammonsWon = 0
+    var gammonsLost = 0
+    var bgWon = 0
+    var bgLost = 0
+    var moneyGames = 0
+    var moneyWon = 0
+    var moneyLost = 0
+    var player = PerformanceTotals()
+    var opponent = PerformanceTotals()
+    var playerDice = DiceTotals()
+    var opponentDice = DiceTotals()
+    var adjustedMatchGames = 0
+    var adjustedMatchSum = 0.0
+    var adjustedMoneyGames = 0
+    var adjustedMoneySum = 0.0
+
+    for (g in summaries) {
+        val m = matches[g.matchId] ?: continue
+        if (!included(m)) continue
+        val side = sideOf(m) ?: continue
+        val time = if (usePlayedAt) (m.finishedAt ?: m.startedAt) else g.finishedAt
+        if (since != null && time < since) continue
+        val s = runCatching { AppJson.decodeFromString<GameSummary>(g.summary) }.getOrNull() ?: continue
+        val opp = Player.other(side)
+        gamesPlayed++
+        val won = s.result.winner == side
+        if (won) gamesWon++
+        when (s.result.type) {
+            WinType.GAMMON -> if (won) gammonsWon++ else gammonsLost++
+            WinType.BACKGAMMON -> if (won) bgWon++ else bgLost++
+            WinType.SINGLE -> Unit
+        }
+        if (m.length == 0) {
+            moneyGames++
+            if (won) moneyWon += s.result.points else moneyLost += s.result.points
+        }
+        s.luckAdjusted?.let { raw ->
+            val v = if (side == Player.HUMAN) raw else -raw
+            if (m.length == 0) { adjustedMoneyGames++; adjustedMoneySum += v }
+            else { adjustedMatchGames++; adjustedMatchSum += v }
+        }
+        player += s.performance[side]
+        opponent += s.performance[opp]
+        playerDice += s.dice[side]
+        opponentDice += s.dice[opp]
+    }
+    return AggregatedStats(
+        gamesPlayed = gamesPlayed, gamesWon = gamesWon,
+        gammonsWon = gammonsWon, gammonsLost = gammonsLost,
+        backgammonsWon = bgWon, backgammonsLost = bgLost,
+        moneyGames = moneyGames, moneyPointsWon = moneyWon, moneyPointsLost = moneyLost,
+        player = player, opponent = opponent, playerDice = playerDice, opponentDice = opponentDice,
+        adjustedMatchGames = adjustedMatchGames, adjustedMatchSum = adjustedMatchSum,
+        adjustedMoneyGames = adjustedMoneyGames, adjustedMoneySum = adjustedMoneySum,
+    )
+}
+
+/**
+ * Most recent finished matches (unlimited sessions skipped) whose match lengths sum to at least [xp].
+ */
+fun matchesInLastXp(matches: Collection<MatchEntity>, xp: Int, timeOf: (MatchEntity) -> Long = { it.finishedAt ?: it.startedAt }): Set<Long> {
+    if (xp <= 0) return matches.filter { it.status == MatchStatus.FINISHED && it.length > 0 }.mapTo(HashSet()) { it.id }
+    val sorted = matches.filter { it.status == MatchStatus.FINISHED && it.length > 0 }
+        .sortedWith(compareByDescending<MatchEntity> { timeOf(it) }.thenByDescending { it.id })
+    val keep = HashSet<Long>()
+    var total = 0
+    for (m in sorted) {
+        keep += m.id
+        total += m.length
+        if (total >= xp) break
+    }
+    return keep
+}
+
+/**
+ * Decision-weighted rolling PR over the last [windowXp] match points up to each match (unlimited sessions skipped).
+ * [kind] selects Total (0), Checker (1), or Cube (2).
+ */
+fun rollingXpPr(points: List<PrPoint>, windowXp: Int, kind: Int = 0): List<Pair<Long, Double>> {
+    val matches = points.filter { it.length > 0 && it.totals != null }
+    val out = ArrayList<Pair<Long, Double>>(matches.size)
+    for (i in matches.indices) {
+        var xp = 0
+        var error = 0.0
+        var decisions = 0
+        for (j in i downTo 0) {
+            val pt = matches[j]
+            val t = pt.totals ?: continue
+            when (kind) {
+                1 -> { error += t.checkerError; decisions += t.checkerDecisions }
+                2 -> { error += t.cubeError; decisions += t.cubeDecisions }
+                else -> { error += t.totalError; decisions += t.decisions }
+            }
+            xp += pt.length
+            if (xp >= windowXp) break
+        }
+        if (decisions > 0) out += matches[i].time to (XgRules.PR_SCALE * error / decisions)
+    }
+    return out
 }
 
 /** The oldest finished matches of [all] that go to bring the Match Library down to [max] (none while it is within the limit). */

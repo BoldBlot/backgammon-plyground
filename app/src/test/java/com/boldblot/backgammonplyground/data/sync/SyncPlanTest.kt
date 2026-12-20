@@ -96,4 +96,44 @@ class SyncPlanTest {
         assertNull(SyncLink.parse("https://example.com"))
         assertNull(SyncLink.parse(link.encode().replace("192.168.1.5", "example.com")))
     }
+
+    @Test
+    fun profilePrefsMergeByIdAndRespectTimestampsAndSingleMe() {
+        val p1 = com.boldblot.backgammonplyground.core.Profiles.encodeOne(
+            com.boldblot.backgammonplyground.core.PlayerProfile("a", "Alice", aliases = listOf("ali"), isMe = true),
+        )
+        val p1Newer = com.boldblot.backgammonplyground.core.Profiles.encodeOne(
+            com.boldblot.backgammonplyground.core.PlayerProfile("a", "Alice B", aliases = listOf("ali"), isMe = false),
+        )
+        val p2 = com.boldblot.backgammonplyground.core.Profiles.encodeOne(
+            com.boldblot.backgammonplyground.core.PlayerProfile("b", "Bob", isMe = true),
+        )
+        val pTomb = com.boldblot.backgammonplyground.core.Profiles.encodeOne(
+            com.boldblot.backgammonplyground.core.PlayerProfile("a", "", aliases = emptyList(), isMe = false),
+        )
+
+        // Old peer without profile fields keeps local list.
+        val oldPeer = SyncPlan.prefs(Prefs(profiles = listOf(p1), profilesAt = 10_000), Prefs(), 0)
+        assertEquals(1, oldPeer.profiles.size)
+
+        // Two peers with different profiles keep both, single isMe from newer side.
+        val both = SyncPlan.prefs(Prefs(profiles = listOf(p1), profilesAt = 10_000), Prefs(profiles = listOf(p2), profilesAt = 20_000), 0)
+        val decodedBoth = both.profiles.mapNotNull { com.boldblot.backgammonplyground.core.Profiles.decodeOne(it) }.associateBy { it.id }
+        assertEquals(setOf("a", "b"), decodedBoth.keys)
+        assertFalse(decodedBoth["a"]!!.isMe)
+        assertTrue(decodedBoth["b"]!!.isMe)
+
+        // Same id edited on both: newer wins.
+        val newerWins = SyncPlan.prefs(Prefs(profiles = listOf(p1), profilesAt = 10_000), Prefs(profiles = listOf(p1Newer), profilesAt = 20_000), 0)
+        assertEquals("Alice B", com.boldblot.backgammonplyground.core.Profiles.decodeOne(newerWins.profiles.single())!!.name)
+
+        // First sync with both at 0: union.
+        val union = SyncPlan.prefs(Prefs(profiles = listOf(p1), profilesAt = 0), Prefs(profiles = listOf(p2), profilesAt = 0), 0)
+        assertEquals(2, union.profiles.size)
+        assertEquals(0L, union.profilesAt)
+
+        // Newer tombstone beats older live entry.
+        val tomb = SyncPlan.prefs(Prefs(profiles = listOf(p1), profilesAt = 10_000), Prefs(profiles = listOf(pTomb), profilesAt = 20_000), 0)
+        assertTrue(com.boldblot.backgammonplyground.core.Profiles.decodeOne(tomb.profiles.single())!!.isRemoved)
+    }
 }

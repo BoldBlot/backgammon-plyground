@@ -215,7 +215,12 @@ fun GameScreen(
         // In portrait below the board (where the screen is free), in landscape over it.
         val portrait = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
         st.diceRequest?.let { r ->
-            ManualDicePicker(r, vm::answerDice, if (portrait) Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp) else Modifier.align(Alignment.Center))
+            ManualDicePicker(
+                r, vm::answerDice,
+                if (portrait) Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp) else Modifier.align(Alignment.Center),
+                humanName = st.settings.playerName.ifBlank { "Player" },
+                cpuName = st.match?.let { com.boldblot.backgammonplyground.core.Opponent.displayName(it.opponentKey).ifBlank { "Computer" } } ?: "Computer",
+            )
         }
         // Under the end-of-game summary: if its dialog window is ever lost, this brings it back.
         if (st.gameOver != null) {
@@ -281,7 +286,13 @@ fun GameScreen(
  * and ✓ to roll them. The player's own roll can be cancelled (to double instead).
  */
 @Composable
-private fun ManualDicePicker(r: DiceRequest, onDone: (Pair<Int, Int>?) -> Unit, modifier: Modifier) {
+private fun ManualDicePicker(
+    r: DiceRequest,
+    onDone: (Pair<Int, Int>?) -> Unit,
+    modifier: Modifier,
+    humanName: String = "Player",
+    cpuName: String = "Computer",
+) {
     var first by remember(r) { mutableStateOf<Int?>(null) }
     var second by remember(r) { mutableStateOf<Int?>(null) }
     val ok = first != null && second != null && !(r.opening && first == second && !r.tieDoubles)
@@ -290,15 +301,15 @@ private fun ManualDicePicker(r: DiceRequest, onDone: (Pair<Int, Int>?) -> Unit, 
             Text(
                 when {
                     r.opening -> "Opening roll"
-                    r.player == Player.HUMAN -> "Your roll"
-                    else -> "Computer's roll"
+                    r.player == Player.HUMAN -> "$humanName's roll"
+                    else -> "$cpuName's roll"
                 },
                 style = MaterialTheme.typography.titleSmall,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 listOf(first to { v: Int -> first = v }, second to { v: Int -> second = v }).forEachIndexed { i, (picked, pick) ->
                     Column(Modifier.padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (r.opening) Text(if (i == 0) "You" else "Computer", style = MaterialTheme.typography.labelSmall)
+                        if (r.opening) Text(if (i == 0) humanName else cpuName, style = MaterialTheme.typography.labelSmall)
                         (1..6).forEach { v -> PickDie(v, picked == v) { pick(v) } }
                     }
                 }
@@ -616,7 +627,12 @@ private fun GameContent(
                     Spacer(Modifier.width(gap))
                 }
                 Box(Modifier.width(boardWidth).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                    BoardArea(st, m, vm, Modifier.fillMaxWidth().aspectRatio(BOARD_ASPECT), capture, askState, onBoardMoveButtons = st.settings.onBoardMoveButtons, study = temp.board())
+                    val colors = boardColorsFor(st.settings)
+                    val (topStrip, bottomStrip) = gameStrips(st, m, colors)
+                    Column(Modifier.width(boardWidth), horizontalAlignment = Alignment.CenterHorizontally) {
+                        BoardArea(st, m, vm, Modifier.fillMaxWidth().aspectRatio(BOARD_ASPECT), capture, askState, onBoardMoveButtons = st.settings.onBoardMoveButtons, study = temp.board())
+                        com.boldblot.backgammonplyground.ui.board.HiddenFullStrips(topStrip, bottomStrip, capture, boardWidth)
+                    }
                 }
                 if (railRight) {
                     Spacer(Modifier.width(gap))
@@ -641,9 +657,12 @@ private fun GameContent(
                     }
                 }
                 Column(Modifier.padding(horizontal = 6.dp)) {
-                    PlayerStrip(st, m, Player.CPU)
+                    val colors = boardColorsFor(st.settings)
+                    val (topStrip, bottomStrip) = gameStrips(st, m, colors)
+                    com.boldblot.backgammonplyground.ui.board.PlayerBand(topStrip, isTop = true, full = false, Modifier.fillMaxWidth())
                     BoardArea(st, m, vm, Modifier.fillMaxWidth().aspectRatio(BOARD_ASPECT), capture, askState, study = temp.board())
-                    PlayerStrip(st, m, Player.HUMAN)
+                    com.boldblot.backgammonplyground.ui.board.PlayerBand(bottomStrip, isTop = false, full = false, Modifier.fillMaxWidth())
+                    com.boldblot.backgammonplyground.ui.board.HiddenFullStrips(topStrip, bottomStrip, capture, this@BoxWithConstraints.maxWidth - 12.dp)
                     if (!temp.isOpen) Meter(st, vm, twoLines = false)
                 }
                 if (temp.isOpen) {
@@ -730,10 +749,44 @@ private fun StatusText(st: GameUiState) {
 }
 
 @Composable
+private fun gameStrips(st: GameUiState, m: MatchState, colors: BoardColors): Pair<com.boldblot.backgammonplyground.ui.board.PlayerStripInfo, com.boldblot.backgammonplyground.ui.board.PlayerStripInfo> {
+    val g = m.game
+    val humanName = st.settings.playerName.ifBlank { "Player" }
+    val cpuName = com.boldblot.backgammonplyground.core.Opponent.displayName(m.opponentKey).ifBlank { "Computer" }
+    val cpuDetail = "vs $cpuName"
+    val top = com.boldblot.backgammonplyground.ui.board.playerStripInfo(
+        name = cpuName,
+        score = m.score[Player.CPU],
+        oppScore = m.score[Player.HUMAN],
+        matchLength = m.rules.length,
+        scoreAway = st.settings.scoreAway,
+        crawford = g.crawford,
+        checker = colors.cpu,
+        rim = colors.cpuRim,
+        onRoll = toAct(m, Player.CPU),
+        detail = cpuDetail,
+    )
+    val bottom = com.boldblot.backgammonplyground.ui.board.playerStripInfo(
+        name = humanName,
+        score = m.score[Player.HUMAN],
+        oppScore = m.score[Player.CPU],
+        matchLength = m.rules.length,
+        scoreAway = st.settings.scoreAway,
+        crawford = g.crawford,
+        checker = colors.human,
+        rim = colors.humanRim,
+        onRoll = toAct(m, Player.HUMAN),
+        detail = if (m.rules.isMoney) "Unlimited" else "${m.rules.length}-point match",
+    )
+    return top to bottom
+}
+
+@Composable
 private fun PlayerCard(st: GameUiState, m: MatchState, player: Int) {
     val colors = boardColorsFor(st.settings)
     val toAct = toAct(m, player)
-    val name = if (player == Player.HUMAN) "You" else "Computer"
+    val name = if (player == Player.HUMAN) st.settings.playerName.ifBlank { "Player" }
+    else com.boldblot.backgammonplyground.core.Opponent.displayName(m.opponentKey).ifBlank { "Computer" }
     val bg = if (toAct) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer
     Column(
         Modifier.fillMaxWidth().background(bg, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
@@ -741,7 +794,7 @@ private fun PlayerCard(st: GameUiState, m: MatchState, player: Int) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(14.dp).background(if (player == Player.HUMAN) colors.human else colors.cpu, RoundedCornerShape(7.dp)))
             Spacer(Modifier.width(6.dp))
-            Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = if (toAct) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
+            Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = if (toAct) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(scoreText(m, player, st.settings.scoreAway), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
     }
@@ -1475,8 +1528,10 @@ private fun Meter(st: GameUiState, vm: GameViewModel, twoLines: Boolean) {
     ) {
         com.boldblot.backgammonplyground.ui.components.ChancesBar(p, colors.human, colors.cpu)
         if (mode == MeterMode.BAR_AND_NUMBERS || st.meterNumbers) {
-            val you = "You ${pct(win)} (G ${pct(p[1])}, B ${pct(p[2])})"
-            val cpu = "Computer ${pct(lose)} (G ${pct(p[3])}, B ${pct(p[4])})"
+            val playerName = st.settings.playerName.ifBlank { "Player" }
+            val cpuName = st.match?.let { com.boldblot.backgammonplyground.core.Opponent.displayName(it.opponentKey).ifBlank { "Computer" } } ?: "Computer"
+            val you = "$playerName ${pct(win)} (G ${pct(p[1])}, B ${pct(p[2])})"
+            val cpu = "$cpuName ${pct(lose)} (G ${pct(p[3])}, B ${pct(p[4])})"
             val style = MaterialTheme.typography.labelSmall
             if (twoLines) {
                 Text(you, style = style, modifier = Modifier.padding(top = 2.dp))
@@ -1528,7 +1583,7 @@ private fun FeedbackCard(st: GameUiState, m: MatchState, vm: GameViewModel) {
                             (played?.let { arrowsFor(Player.HUMAN, it.move, ArrowColors.forSeverity(fb.severity)) } ?: emptyList()),
                         -1,
                     )
-                    if (played != null && best != null) {
+                    if (st.settings.showPlayedBest && played != null && best != null) {
                         PlayedBestBar(
                             playedText = MoveNotation.format(d.board, Player.HUMAN, played.move),
                             playedError = fb.weightedError / factor, playedSeverity = fb.severity,
@@ -1612,22 +1667,24 @@ private fun GameOverDialog(
     onBack: () -> Unit, onQuiz: ((Long) -> Unit)?, onEndSession: () -> Unit,
 ) {
     val won = info.result.winner == Player.HUMAN
+    val uiState by vm.state.collectAsState()
+    val playerLabel = uiState.settings.playerName.ifBlank { "Player" }
+    val cpuShort = uiState.match?.let { com.boldblot.backgammonplyground.core.Opponent.displayName(it.opponentKey).ifBlank { "Computer" } } ?: "Computer"
     val kind = when (info.result.type) {
         WinType.SINGLE -> if (info.result.byPass) "by a pass" else "a single game"
         WinType.GAMMON -> "a gammon"
         WinType.BACKGAMMON -> "a backgammon"
     }
     val title = when {
-        info.matchOver -> if (info.matchWinner == Player.HUMAN) "You win the match!" else "Computer wins the match"
-        won -> "You win $kind"
-        else -> "Computer wins $kind"
+        info.matchOver -> if (info.matchWinner == Player.HUMAN) "$playerLabel wins the match!" else "$cpuShort wins the match"
+        won -> "$playerLabel wins $kind"
+        else -> "$cpuShort wins $kind"
     }
-    val subtitle = (if (info.matchOver) "Last game: ${if (won) "you" else "computer"}" else if (won) "You" else "Computer") +
+    val subtitle = (if (info.matchOver) "Last game: ${if (won) playerLabel else cpuShort}" else if (won) playerLabel else cpuShort) +
         " +${info.result.points} point${if (info.result.points > 1) "s" else ""}" +
-        (if (info.result.resigned) "  (${if (won) "computer" else "you"} resigned)" else "") +
-        " · " + (if (info.isMoney) "session" else "score") + ": you ${info.score[0]}, computer ${info.score[1]}"
+        (if (info.result.resigned) "  (${if (won) cpuShort else playerLabel} resigned)" else "") +
+        " · " + (if (info.isMoney) "session" else "score") + ": $playerLabel ${info.score[0]}, $cpuShort ${info.score[1]}"
 
-    val uiState by vm.state.collectAsState()
     val colors: BoardColors = boardColorsFor(uiState.settings)
     val railRight = uiState.settings.railRight
 
@@ -1692,7 +1749,7 @@ private fun GameOverDialog(
         val effectiveStartWithMatch = if (savedMode == -1) startWithMatch else (savedMode == 1 && allowMatchSwitch)
         val effectiveGameNumber = savedGame.takeIf { n -> a.games.any { it.gameNumber == n } } ?: info.gameNumber
         val effectiveView = SummaryViewKind.entries.getOrElse(savedViewOrdinal) { SummaryViewKind.SUMMARY }
-        val youLabel = uiState.settings.chosenName ?: "You"
+        val youLabel = uiState.settings.playerName.ifBlank { "Player" }
         val cpuLabel = opponentName ?: "Computer"
         val winnerName = info.matchWinner?.let { if (it == Player.HUMAN) youLabel else cpuLabel }
         val reviewIsMistakes = info.afterMatch && (info.mistakes > 0 || analysisLeft > 0)

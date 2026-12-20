@@ -913,9 +913,13 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
 
     /** Whether the practice prompt opens for [fb] now (not in [TrainingMode.AFTER_GAME]). */
     private fun shouldShow(fb: Feedback?): Boolean {
-        if (settings.trainingMode == TrainingMode.AFTER_GAME) return false
-        val threshold = settings.feedback.minSeverity
-        return fb != null && threshold != null && fb.severity.atLeast(threshold)
+        if (settings.trainingMode == TrainingMode.AFTER_GAME || fb == null) return false
+        return if (settings.feedback == com.boldblot.backgammonplyground.data.FeedbackLevel.CUSTOM) {
+            fb.weightedError >= settings.feedbackCustomError - 0.0001f
+        } else {
+            val threshold = settings.feedback.minSeverity
+            threshold != null && fb.severity.atLeast(threshold)
+        }
     }
 
     /** A decision being tried again: the position before it, its first try and the tries since. */
