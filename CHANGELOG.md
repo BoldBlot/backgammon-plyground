@@ -7,7 +7,6 @@
   grades you change and the answer times.
 - Fast T-Roller (Settings → Advanced engine settings, off by default) is checked on cube decisions only, and only on the PC and the
   Galaxy S25 so far. On other phones it may be slower or faster than the figures here.
-- The desktop app does not show player profiles yet; it keeps them when it syncs and hands them back.
 
 ## 0.11.17 — 2026-12-20 (build 162)
 
