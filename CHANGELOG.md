@@ -7,9 +7,7 @@
   grades you change and the answer times.
 - Fast T-Roller (Settings → Advanced engine settings, off by default) is checked on cube decisions only, and only on the PC and the
   Galaxy S25 so far. On other phones it may be slower or faster than the figures here.
-- Player profiles are new and not reviewed on a phone yet: the Players page and the name strips above and below the board
-  may need layout fixes.
-- The new popup layout (0.11.15, 0.11.16) is not checked on a phone yet, in particular with the keyboard open in landscape. The desktop app does not show profiles yet; it keeps them when it syncs and hands them back.
+- The desktop app does not show player profiles yet; it keeps them when it syncs and hands them back.
 
 ## 0.11.17 — 2026-12-20 (build 162)
 
