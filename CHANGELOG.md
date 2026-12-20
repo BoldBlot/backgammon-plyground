@@ -8,7 +8,17 @@
 - Fast T-Roller (Settings → Advanced engine settings, off by default) is checked on cube decisions only, and only on the PC and the
   Galaxy S25 so far. On other phones it may be slower or faster than the figures here.
 - Player profiles are new and not reviewed on a phone yet: the Players page and the name strips above and below the board
-  may need layout fixes. The desktop app does not show profiles yet; it keeps them when it syncs and hands them back.
+  may need layout fixes.
+- The new popup layout (0.11.15) is not checked on a phone yet, in particular with the keyboard open in landscape. The desktop app does not show profiles yet; it keeps them when it syncs and hands them back.
+
+## 0.11.15 — 2026-12-20 (build 160, internal test)
+
+- **Option and filter popups use the whole screen in landscape.** The Match Library filter, New autofilter, Analyze again, folders and
+  labels pickers, Export/Import positions, My answer, Quiz this set, set details, Edit profile, Save to a set, the colour picker,
+  "Stop at" and the match import dialogs share one frame: in landscape it fills the width, the title row is short and carries the
+  buttons (the confirming one filled), the options are laid out in two columns or with the label beside its chips, and a scrollbar
+  shows when they do not fit. In portrait the buttons sit in a row at the bottom. The options and what the buttons do are unchanged;
+  "Clear all" in the Match Library filter is greyed out when no filter is set.
 
 ## 0.11.14 — 2026-12-20 (build 159, internal test)
 

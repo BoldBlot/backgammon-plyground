@@ -17,12 +17,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +35,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import com.boldblot.backgammonplyground.AppLog
+import com.boldblot.backgammonplyground.ui.components.AdaptiveOptionDialog
+import com.boldblot.backgammonplyground.ui.components.DialogAction
+import com.boldblot.backgammonplyground.ui.components.DialogTwoColumn
+import androidx.compose.ui.platform.LocalFocusManager
 import com.boldblot.backgammonplyground.data.DivePalette
 import com.boldblot.backgammonplyground.data.GridFill
 import com.boldblot.backgammonplyground.data.Settings
@@ -141,27 +143,41 @@ private val PickerColours = listOf(
 private fun ColourDialog(title: String, current: Color, onDismiss: () -> Unit, onPick: (Color) -> Unit) {
     var hex by remember { mutableStateOf("%06X".format(current.toArgb() and 0xFFFFFF)) }
     val typed = hex.trim().removePrefix("#").takeIf { it.length == 6 }?.toLongOrNull(16)?.let { Color((it or 0xFF000000L).toInt()) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val focus = LocalFocusManager.current
+    AdaptiveOptionDialog(
+        title = title,
+        onDismiss = onDismiss,
+        secondary = DialogAction("Cancel", onClick = onDismiss),
+        primary = DialogAction("Use", enabled = typed != null, onClick = { typed?.let(onPick) }),
+    ) { isLandscape ->
+        DialogTwoColumn(
+            isLandscape = isLandscape,
+            leftWeight = 1.4f,
+            rightWeight = 0.8f,
+            left = {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = if (isLandscape) 0.dp else 10.dp),
+                ) {
                     for (c in PickerColours) Box(
                         Modifier.size(36.dp).background(c, CircleShape)
                             .border(if (c == (typed ?: current)) 3.dp else 1.dp, if (c == (typed ?: current)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape)
-                            .clickable { hex = "%06X".format(c.toArgb() and 0xFFFFFF) },
+                            .clickable {
+                                focus.clearFocus()
+                                hex = "%06X".format(c.toArgb() and 0xFFFFFF)
+                            },
                     )
                 }
+            },
+            right = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(hex, { hex = it.take(7) }, label = { Text("Hex, RRGGBB") }, singleLine = true, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(10.dp))
                     Box(Modifier.size(width = 48.dp, height = 36.dp).background(typed ?: current, RoundedCornerShape(6.dp)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp)))
                 }
                 Spacer(Modifier.height(2.dp))
-            }
-        },
-        confirmButton = { TextButton(enabled = typed != null, onClick = { typed?.let(onPick) }) { Text("Use") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+            },
+        )
+    }
 }

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -212,31 +211,53 @@ internal fun trendStyle(key: String): Pair<String, Color>? = when (Labels.auto(k
 @Composable
 fun LabelsDialog(keys: List<String>, initial: Set<String>, onDismiss: () -> Unit, onDone: (Set<String>) -> Unit) {
     var chosen by remember { mutableStateOf(initial) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Labels") },
-        text = {
-            val scroll = rememberScrollState()
-            Column(Modifier.heightIn(max = 460.dp).scrollbar(scroll).verticalScroll(scroll).padding(end = 8.dp)) {
-                // The quiz sets the trend, grade and FSRS state labels: they are not ticked by hand.
-                keys.filterNot { Labels.isQuizDerived(it) }.groupBy { Labels.group(it) }.forEach { (group, inGroup) ->
-                    Text(
-                        group.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                    inGroup.forEach { k ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable { chosen = if (k in chosen) chosen - k else chosen + k },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(checked = k in chosen, onCheckedChange = null, modifier = Modifier.padding(8.dp))
-                            Text(Labels.title(k))
-                        }
+    // The quiz sets the trend, grade and FSRS state labels: they are not ticked by hand.
+    val groups = remember(keys) {
+        keys.filterNot { Labels.isQuizDerived(it) }.groupBy { Labels.group(it) }.entries.toList()
+    }
+    @Composable
+    fun GroupBlock(group: com.boldblot.backgammonplyground.core.LabelGroup, inGroup: List<String>) {
+        Text(
+            group.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        inGroup.forEach { k ->
+            Row(
+                Modifier.fillMaxWidth().clickable { chosen = if (k in chosen) chosen - k else chosen + k },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = k in chosen, onCheckedChange = null, modifier = Modifier.padding(8.dp))
+                Text(Labels.title(k))
+            }
+        }
+    }
+    AdaptiveOptionDialog(
+        title = "Labels",
+        onDismiss = onDismiss,
+        secondary = DialogAction("Cancel", onClick = onDismiss),
+        primary = DialogAction("OK", onClick = { onDone(chosen) }),
+    ) { isLandscape ->
+        if (isLandscape && groups.size > 1) {
+            val colCount = if (groups.size >= 3) 3 else 2
+            val columns = remember(groups, colCount) {
+                val buckets = List(colCount) { mutableListOf<Map.Entry<com.boldblot.backgammonplyground.core.LabelGroup, List<String>>>() }
+                val heights = IntArray(colCount)
+                groups.forEach { entry ->
+                    val idx = heights.indices.minByOrNull { heights[it] } ?: 0
+                    buckets[idx].add(entry)
+                    heights[idx] += entry.value.size + 1
+                }
+                buckets
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                columns.forEach { bucket ->
+                    Column(Modifier.weight(1f)) {
+                        bucket.forEach { (group, inGroup) -> GroupBlock(group, inGroup) }
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = { onDone(chosen) }) { Text("OK") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+        } else {
+            groups.forEach { (group, inGroup) -> GroupBlock(group, inGroup) }
+        }
+    }
 }

@@ -13,7 +13,10 @@ import com.boldblot.backgammonplyground.ui.learning.decisionContext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.GridOn
+import com.boldblot.backgammonplyground.ui.components.AdaptiveOptionDialog
 import com.boldblot.backgammonplyground.ui.components.CubeSituation
+import com.boldblot.backgammonplyground.ui.components.DialogAction
+import com.boldblot.backgammonplyground.ui.components.LabeledChipGroup
 import com.boldblot.backgammonplyground.engine.Waiting
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -812,24 +815,20 @@ private fun GamePicker(st: ReviewState, vm: ReviewViewModel) {
 @Composable
 private fun ReviewStopsDialog(s: Settings, onChange: (ReviewStopLevel, ReviewStopPlayer, ReviewStopType) -> Unit, onDismiss: () -> Unit) {
     @Composable
-    fun <T> Choice(title: String, all: List<T>, selected: T, label: (T) -> String, pick: (T) -> Unit) {
-        Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    fun <T> Choice(isLandscape: Boolean, title: String, all: List<T>, selected: T, label: (T) -> String, pick: (T) -> Unit) {
+        LabeledChipGroup(isLandscape, title, labelWidth = 96.dp) {
             for (v in all) FilterChip(selected = v == selected, onClick = { pick(v) }, label = { Text(label(v)) })
         }
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Previous/Next stop at") },
-        text = {
-            Column {
-                Choice("Decisions that are at least", ReviewStopLevel.entries, s.reviewStopLevel, { it.label }) { onChange(it, s.reviewStopPlayer, s.reviewStopType) }
-                Choice("Made by", ReviewStopPlayer.entries, s.reviewStopPlayer, { it.label }) { onChange(s.reviewStopLevel, it, s.reviewStopType) }
-                Choice("Of the kind", ReviewStopType.entries, s.reviewStopType, { it.label }) { onChange(s.reviewStopLevel, s.reviewStopPlayer, it) }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
-    )
+    AdaptiveOptionDialog(
+        title = "Previous/Next stop at",
+        onDismiss = onDismiss,
+        primary = DialogAction("OK", onClick = onDismiss),
+    ) { isLandscape ->
+        Choice(isLandscape, "Decisions that are at least", ReviewStopLevel.entries, s.reviewStopLevel, { it.label }) { onChange(it, s.reviewStopPlayer, s.reviewStopType) }
+        Choice(isLandscape, "Made by", ReviewStopPlayer.entries, s.reviewStopPlayer, { it.label }) { onChange(s.reviewStopLevel, it, s.reviewStopType) }
+        Choice(isLandscape, "Of the kind", ReviewStopType.entries, s.reviewStopType, { it.label }) { onChange(s.reviewStopLevel, s.reviewStopPlayer, it) }
+    }
 }
 
 /** The ⋮ menu: Analyze again, and for a match from an .xg file, Restore original analysis (once analyzed again). */

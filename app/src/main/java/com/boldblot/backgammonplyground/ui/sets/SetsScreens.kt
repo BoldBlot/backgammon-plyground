@@ -53,6 +53,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import com.boldblot.backgammonplyground.ui.components.AdaptiveOptionDialog
+import com.boldblot.backgammonplyground.ui.components.DialogAction
+import com.boldblot.backgammonplyground.ui.components.DialogTwoColumn
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.boldblot.backgammonplyground.PendingSet
@@ -209,21 +213,55 @@ fun SetImportDialog(app: PlyGroundApp, pending: PendingSet, onDismiss: () -> Uni
             com.boldblot.backgammonplyground.AppLog.i("Import set: swapped players to put me profile at the bottom")
         }
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("New set") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                val n = preview.items.size
-                Text(
-                    "$n position${if (n == 1) "" else "s"}" + (if (preview.withPlayed > 0) ", ${preview.withPlayed} with the move played" else "") + ", in the order given" +
-                        (if (preview.skipped > 0) " (${preview.skipped} line${if (preview.skipped == 1) "" else "s"} could not be read)" else "") +
-                        ". A set is not part of My positions, and its quiz answers are not in the statistics.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                if (n == 0) Text(SET_IMPORT_FORMATS, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    val focus = LocalFocusManager.current
+    AdaptiveOptionDialog(
+        title = "New set",
+        onDismiss = onDismiss,
+        secondary = DialogAction("Cancel", onClick = onDismiss),
+        primary = DialogAction("Create", enabled = preview.items.isNotEmpty()) {
+            scope.launch {
+                val match = fromMatch && length != null
+                val id = app.sets.create(name, preview.items, match, bottom, top, length ?: 0)
+                if (analyze) app.setAnalysis.add(id, app.sets.positionIds(id))
+                onCreated(id)
+            }
+        },
+    ) { isLandscape ->
+        val n = preview.items.size
+        Text(
+            "$n position${if (n == 1) "" else "s"}" + (if (preview.withPlayed > 0) ", ${preview.withPlayed} with the move played" else "") + ", in the order given" +
+                (if (preview.skipped > 0) " (${preview.skipped} line${if (preview.skipped == 1) "" else "s"} could not be read)" else "") +
+                ". A set is not part of My positions, and its quiz answers are not in the statistics.",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(bottom = 6.dp),
+        )
+        if (n == 0) Text(SET_IMPORT_FORMATS, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(bottom = 6.dp))
+        DialogTwoColumn(
+            isLandscape = isLandscape,
+            leftWeight = 1.1f,
+            rightWeight = 0.9f,
+            left = {
                 OutlinedTextField(name, { name = it.take(60) }, singleLine = true, label = { Text("Name") }, modifier = Modifier.fillMaxWidth())
-                Row(Modifier.fillMaxWidth().clickable(enabled = length != null) { fromMatch = !fromMatch }, verticalAlignment = Alignment.CenterVertically) {
+                if (fromMatch && length != null) {
+                    if (isLandscape) {
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(bottom, { bottom = it.take(40) }, singleLine = true, label = { Text("Player at the bottom") }, modifier = Modifier.weight(1f))
+                            OutlinedTextField(top, { top = it.take(40) }, singleLine = true, label = { Text("Player at the top") }, modifier = Modifier.weight(1f))
+                        }
+                    } else {
+                        OutlinedTextField(bottom, { bottom = it.take(40) }, singleLine = true, label = { Text("Player at the bottom") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                        OutlinedTextField(top, { top = it.take(40) }, singleLine = true, label = { Text("Player at the top") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                    }
+                }
+            },
+            right = {
+                Row(
+                    Modifier.fillMaxWidth().clickable(enabled = length != null) {
+                        focus.clearFocus()
+                        fromMatch = !fromMatch
+                    }.padding(top = if (isLandscape) 0.dp else 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Column(Modifier.weight(1f)) {
                         Text("From one match", style = MaterialTheme.typography.titleSmall)
                         Text(
@@ -235,13 +273,15 @@ fun SetImportDialog(app: PlyGroundApp, pending: PendingSet, onDismiss: () -> Uni
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Switch(checked = fromMatch && length != null, onCheckedChange = { fromMatch = it }, enabled = length != null)
+                    Switch(checked = fromMatch && length != null, onCheckedChange = { focus.clearFocus(); fromMatch = it }, enabled = length != null)
                 }
-                if (fromMatch && length != null) {
-                    OutlinedTextField(bottom, { bottom = it.take(40) }, singleLine = true, label = { Text("Player at the bottom") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(top, { top = it.take(40) }, singleLine = true, label = { Text("Player at the top") }, modifier = Modifier.fillMaxWidth())
-                }
-                Row(Modifier.fillMaxWidth().clickable { analyze = !analyze }, verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        focus.clearFocus()
+                        analyze = !analyze
+                    }.padding(top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Column(Modifier.weight(1f)) {
                         Text("Analyze the positions", style = MaterialTheme.typography.titleSmall)
                         Text(
@@ -249,22 +289,11 @@ fun SetImportDialog(app: PlyGroundApp, pending: PendingSet, onDismiss: () -> Uni
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Switch(checked = analyze, onCheckedChange = { analyze = it })
+                    Switch(checked = analyze, onCheckedChange = { focus.clearFocus(); analyze = it })
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = preview.items.isNotEmpty(), onClick = {
-                scope.launch {
-                    val match = fromMatch && length != null
-                    val id = app.sets.create(name, preview.items, match, bottom, top, length ?: 0)
-                    if (analyze) app.setAnalysis.add(id, app.sets.positionIds(id))
-                    onCreated(id)
-                }
-            }) { Text("Create") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+            },
+        )
+    }
 }
 
 /**
@@ -462,18 +491,24 @@ private fun SetQuizDialog(size: Int, next: Int, lastCount: Int, onDismiss: () ->
     var count by remember { mutableStateOf(lastCount) }
     var start by remember { mutableStateOf(next) }
     val n = if (count <= 0 || count >= size) size else count
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Quiz this set") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+    AdaptiveOptionDialog(
+        title = "Quiz this set",
+        onDismiss = onDismiss,
+        secondary = DialogAction("Cancel", onClick = onDismiss),
+        primary = DialogAction("Start", onClick = { onStart(shuffle, friend, if (n >= size) 0 else n, if (shuffle) 0 else start) }),
+    ) { isLandscape ->
+        DialogTwoColumn(
+            isLandscape = isLandscape,
+            left = {
                 Row(Modifier.fillMaxWidth().clickable { shuffle = false }, verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(!shuffle, { shuffle = false }); Text("In the set's order")
                 }
                 Row(Modifier.fillMaxWidth().clickable { shuffle = true }, verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(shuffle, { shuffle = true }); Text("Shuffled")
                 }
-                Text("How many", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+            },
+            right = {
+                Text("How many", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = if (isLandscape) 0.dp else 8.dp))
                 androidx.compose.foundation.layout.FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -506,11 +541,9 @@ private fun SetQuizDialog(size: Int, next: Int, lastCount: Int, onDismiss: () ->
                     }
                     Switch(checked = friend, onCheckedChange = { friend = it })
                 }
-            }
-        },
-        confirmButton = { TextButton(onClick = { onStart(shuffle, friend, if (n >= size) 0 else n, if (shuffle) 0 else start) }) { Text("Start") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+            },
+        )
+    }
 }
 
 /** A set's name, and whether it is from one match with whose names. */
@@ -521,15 +554,52 @@ private fun SetDetailsDialog(s: PositionSetEntity, length: Int?, onDismiss: () -
     var bottom by remember { mutableStateOf(s.bottomName) }
     var top by remember { mutableStateOf(s.topName) }
     val canMatch = s.fromMatch || length != null
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Name and players") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(name, { name = it.take(60) }, singleLine = true, label = { Text("Name") }, modifier = Modifier.fillMaxWidth())
-                Row(Modifier.fillMaxWidth().clickable(enabled = canMatch) { fromMatch = !fromMatch }, verticalAlignment = Alignment.CenterVertically) {
+    val focus = LocalFocusManager.current
+    AdaptiveOptionDialog(
+        title = "Name and players",
+        onDismiss = onDismiss,
+        secondary = DialogAction("Cancel", onClick = onDismiss),
+        primary = DialogAction("Save") {
+            onSave(
+                s.copy(
+                    name = name.trim().ifBlank { s.name }, fromMatch = fromMatch,
+                    bottomName = if (fromMatch) bottom.trim() else "", topName = if (fromMatch) top.trim() else "",
+                    matchLength = if (fromMatch) (length ?: s.matchLength) else 0,
+                ),
+            )
+        },
+    ) { isLandscape ->
+        if (isLandscape) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedTextField(name, { name = it.take(60) }, singleLine = true, label = { Text("Name") }, modifier = Modifier.weight(1.4f))
+                Row(
+                    Modifier.weight(0.6f).clickable(enabled = canMatch) {
+                        focus.clearFocus()
+                        fromMatch = !fromMatch
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text("From one match", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                    Switch(checked = fromMatch, onCheckedChange = { fromMatch = it }, enabled = canMatch)
+                    Switch(checked = fromMatch, onCheckedChange = { focus.clearFocus(); fromMatch = it }, enabled = canMatch)
+                }
+            }
+            if (!canMatch) Text("The positions have different match lengths.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+            if (fromMatch) {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(bottom, { bottom = it.take(40) }, singleLine = true, label = { Text("Player at the bottom") }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(top, { top = it.take(40) }, singleLine = true, label = { Text("Player at the top") }, modifier = Modifier.weight(1f))
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(name, { name = it.take(60) }, singleLine = true, label = { Text("Name") }, modifier = Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth().clickable(enabled = canMatch) { focus.clearFocus(); fromMatch = !fromMatch }, verticalAlignment = Alignment.CenterVertically) {
+                    Text("From one match", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Switch(checked = fromMatch, onCheckedChange = { focus.clearFocus(); fromMatch = it }, enabled = canMatch)
                 }
                 if (!canMatch) Text("The positions have different match lengths.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (fromMatch) {
@@ -537,18 +607,6 @@ private fun SetDetailsDialog(s: PositionSetEntity, length: Int?, onDismiss: () -
                     OutlinedTextField(top, { top = it.take(40) }, singleLine = true, label = { Text("Player at the top") }, modifier = Modifier.fillMaxWidth())
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                onSave(
-                    s.copy(
-                        name = name.trim().ifBlank { s.name }, fromMatch = fromMatch,
-                        bottomName = if (fromMatch) bottom.trim() else "", topName = if (fromMatch) top.trim() else "",
-                        matchLength = if (fromMatch) (length ?: s.matchLength) else 0,
-                    ),
-                )
-            }) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+        }
+    }
 }

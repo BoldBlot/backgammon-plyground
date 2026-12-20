@@ -9,7 +9,11 @@ import com.boldblot.backgammonplyground.ui.learning.afterScene
 import com.boldblot.backgammonplyground.ui.learning.beforeScene
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.boldblot.backgammonplyground.ui.components.AdaptiveOptionDialog
 import com.boldblot.backgammonplyground.ui.components.CubeSituation
+import com.boldblot.backgammonplyground.ui.components.DialogAction
+import com.boldblot.backgammonplyground.ui.components.DialogTwoColumn
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.ui.graphics.Color
 import com.boldblot.backgammonplyground.data.QuizVerdict
@@ -458,29 +462,42 @@ private fun NameDialog(title: String, initial: String, onDone: (String?) -> Unit
 @Composable
 private fun ExportDialog(categories: List<CategoryCount>, uncategorized: Int, onDismiss: () -> Unit, onExport: (List<Long>) -> Unit) {
     var chosen by remember { mutableStateOf(categories.filter { it.count > 0 }.map { it.id }.toSet()) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Export positions") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(
-                    "A text file with the positions, one XGID per line (no analysis, notes or answers). Share it by " +
-                        "Bluetooth, Quick Share, email or any other app; PlyGround, XG and other programs read it.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                categories.filter { it.count > 0 }.forEach { c ->
-                    CheckRow("${c.name} (${c.count})", c.id in chosen) { chosen = if (c.id in chosen) chosen - c.id else chosen + c.id }
-                }
-                if (uncategorized > 0) {
-                    CheckRow("No folder ($uncategorized)", UNCATEGORIZED in chosen) {
-                        chosen = if (UNCATEGORIZED in chosen) chosen - UNCATEGORIZED else chosen + UNCATEGORIZED
+    val items = remember(categories, uncategorized) {
+        buildList {
+            if (uncategorized > 0) add(UNCATEGORIZED to "No folder ($uncategorized)")
+            categories.filter { it.count > 0 }.forEach { c -> add(c.id to "${c.name} (${c.count})") }
+        }
+    }
+    AdaptiveOptionDialog(
+        title = "Export positions",
+        onDismiss = onDismiss,
+        secondary = DialogAction("Cancel", onClick = onDismiss),
+        primary = DialogAction("Export", enabled = chosen.isNotEmpty(), onClick = { onExport(chosen.toList()) }),
+    ) { isLandscape ->
+        Text(
+            "A text file with the positions, one XGID per line (no analysis, notes or answers). Share it by " +
+                "Bluetooth, Quick Share, email or any other app; PlyGround, XG and other programs read it.",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(bottom = 6.dp),
+        )
+        if (isLandscape && items.size > 1) {
+            val cols = if (items.size >= 3) 3 else 2
+            items.chunked(cols).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { (id, label) ->
+                        Box(Modifier.weight(1f)) {
+                            CheckRow(label, id in chosen) { chosen = if (id in chosen) chosen - id else chosen + id }
+                        }
                     }
+                    repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = { onExport(chosen.toList()) }, enabled = chosen.isNotEmpty()) { Text("Export") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+        } else {
+            items.forEach { (id, label) ->
+                CheckRow(label, id in chosen) { chosen = if (id in chosen) chosen - id else chosen + id }
+            }
+        }
+    }
 }
 
 @Composable
@@ -492,43 +509,44 @@ private fun ImportDialog(
 ) {
     var chosen by remember { mutableStateOf(preview.categories.toSet()) }
     var other by remember { mutableStateOf("Imported") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Import positions") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(
-                    "${preview.positions.size} position${if (preview.positions.size == 1) "" else "s"}" +
-                        (if (preview.skipped > 0) " (${preview.skipped} line${if (preview.skipped == 1) "" else "s"} could not be read)" else "") +
-                        ". Positions you already have are not added again.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                if (preview.categories.isNotEmpty()) {
-                    Text("Folders to import:", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-                    preview.categories.forEach { c ->
-                        val n = preview.positions.count { c in it.categories }
-                        CheckRow("$c ($n)", c in chosen) { chosen = if (c in chosen) chosen - c else chosen + c }
+    val focus = LocalFocusManager.current
+    val nonEmpty = preview.positions.isNotEmpty()
+    AdaptiveOptionDialog(
+        title = "Import positions",
+        onDismiss = onDismiss,
+        tertiary = if (onAsSet != null) DialogAction("Cancel", onClick = onDismiss) else null,
+        secondary = if (onAsSet != null) DialogAction("Make a set", enabled = nonEmpty, onClick = onAsSet) else DialogAction("Cancel", onClick = onDismiss),
+        primary = DialogAction("Import", enabled = nonEmpty, onClick = { onImport(chosen, other.takeIf { it.isNotBlank() }) }),
+    ) { isLandscape ->
+        val left: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
+            Text(
+                "${preview.positions.size} position${if (preview.positions.size == 1) "" else "s"}" +
+                    (if (preview.skipped > 0) " (${preview.skipped} line${if (preview.skipped == 1) "" else "s"} could not be read)" else "") +
+                    ". Positions you already have are not added again.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (preview.categories.isNotEmpty()) {
+                Text("Folders to import:", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                preview.categories.forEach { c ->
+                    val n = preview.positions.count { c in it.categories }
+                    CheckRow("$c ($n)", c in chosen) {
+                        focus.clearFocus()
+                        chosen = if (c in chosen) chosen - c else chosen + c
                     }
                 }
-                if (preview.uncategorized > 0) {
-                    OutlinedTextField(
-                        value = other, onValueChange = { other = it.take(40) }, singleLine = true,
-                        label = { Text("Folder for the ${preview.uncategorized} without one") },
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    )
-                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { onImport(chosen, other.takeIf { it.isNotBlank() }) }, enabled = preview.positions.isNotEmpty()) { Text("Import") }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-                if (onAsSet != null) TextButton(onClick = onAsSet, enabled = preview.positions.isNotEmpty()) { Text("Make a set") }
+        }
+        val right: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
+            if (preview.uncategorized > 0) {
+                OutlinedTextField(
+                    value = other, onValueChange = { other = it.take(40) }, singleLine = true,
+                    label = { Text("Folder for the ${preview.uncategorized} without one") },
+                    modifier = Modifier.fillMaxWidth().padding(top = if (isLandscape) 0.dp else 8.dp),
+                )
             }
-        },
-    )
+        }
+        if (preview.uncategorized > 0) DialogTwoColumn(isLandscape, left = left, right = right) else left()
+    }
 }
 
 @Composable
@@ -1321,13 +1339,22 @@ private fun AnswerDialog(
     }
     var pickedMove by remember { mutableStateOf(current?.move) }
     var pickedCube by remember { mutableStateOf(current?.takeIf { it.cube != null }) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            val scroll = rememberScrollState()
-            Column(Modifier.heightIn(max = 420.dp).scrollbar(scroll).verticalScroll(scroll).padding(end = 8.dp)) {
-                Text(help, style = MaterialTheme.typography.bodySmall)
+    AdaptiveOptionDialog(
+        title = title,
+        onDismiss = onDismiss,
+        tertiary = if (current != null) DialogAction("Cancel", onClick = onDismiss) else null,
+        secondary = if (current != null) DialogAction(clearLabel, onClick = { onSet(null) }) else DialogAction("Cancel", onClick = onDismiss),
+        primary = DialogAction(
+            "Set",
+            enabled = pickedMove != null || pickedCube != null,
+            onClick = { onSet(if (p.dice != null) pickedMove?.let { MyAnswer(move = it) } else pickedCube) },
+        ),
+    ) { isLandscape ->
+        DialogTwoColumn(
+            isLandscape = isLandscape,
+            leftWeight = 1.3f,
+            rightWeight = 0.9f,
+            left = {
                 if (p.dice != null) {
                     plays.forEachIndexed { i, m ->
                         val picked = pickedMove?.let { p.board.applyMove(Player.HUMAN, it) == p.board.applyMove(Player.HUMAN, m) } == true
@@ -1349,21 +1376,17 @@ private fun AnswerDialog(
                         }
                     }
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onSet(if (p.dice != null) pickedMove?.let { MyAnswer(move = it) } else pickedCube) },
-                enabled = pickedMove != null || pickedCube != null,
-            ) { Text("Set") }
-        },
-        dismissButton = {
-            Row {
-                if (current != null) TextButton(onClick = { onSet(null) }) { Text(clearLabel) }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-            }
-        },
-    )
+            },
+            right = {
+                Text(
+                    help,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = if (isLandscape) 4.dp else 8.dp),
+                )
+            },
+        )
+    }
 }
 
 /**
@@ -1378,6 +1401,7 @@ private fun CategoriesDialog(
     onDismiss: () -> Unit, onDone: (Set<Long>, String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
     var cats by remember { mutableStateOf<List<CategoryCount>>(emptyList()) }
     var chosen by remember { mutableStateOf(initial ?: emptySet()) }
     var newName by remember { mutableStateOf("") }
@@ -1386,14 +1410,54 @@ private fun CategoriesDialog(
         cats = app.positions.categories()
         if (positionId != null) chosen = app.positions.categoriesOf(positionId).toSet()
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            val scroll = rememberScrollState()
-            Column(Modifier.heightIn(max = 460.dp).scrollbar(scroll).verticalScroll(scroll).padding(end = 8.dp)) {
-                cats.filter { it.id != exclude }.forEach { c -> CheckRow(c.name, c.id in chosen) { chosen = if (c.id in chosen) chosen - c.id else chosen + c.id } }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+    val visibleCats = remember(cats, exclude) { cats.filter { it.id != exclude } }
+    AdaptiveOptionDialog(
+        title = title,
+        onDismiss = onDismiss,
+        secondary = DialogAction("Cancel", onClick = onDismiss),
+        primary = DialogAction(if (withNote) "Save" else "OK") {
+            // A name typed but not added with + is a folder wanted too.
+            val n = newName.trim()
+            if (n.isEmpty()) onDone(chosen, note) else scope.launch {
+                val id = app.positions.categories().firstOrNull { it.name.equals(n, ignoreCase = true) }?.id ?: app.positions.createCategory(n)
+                newName = ""
+                onDone(chosen + id, note)
+            }
+        },
+    ) { isLandscape ->
+        DialogTwoColumn(
+            isLandscape = isLandscape,
+            leftWeight = 1.1f,
+            rightWeight = 0.9f,
+            left = {
+                if (isLandscape && visibleCats.size > 1) {
+                    visibleCats.chunked(2).forEach { pair ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pair.forEach { c ->
+                                Box(Modifier.weight(1f)) {
+                                    CheckRow(c.name, c.id in chosen) {
+                                        focus.clearFocus()
+                                        chosen = if (c.id in chosen) chosen - c.id else chosen + c.id
+                                    }
+                                }
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                } else {
+                    visibleCats.forEach { c ->
+                        CheckRow(c.name, c.id in chosen) {
+                            focus.clearFocus()
+                            chosen = if (c.id in chosen) chosen - c.id else chosen + c.id
+                        }
+                    }
+                }
+            },
+            right = {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = if (isLandscape) 0.dp else 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     OutlinedTextField(
                         value = newName, onValueChange = { newName = it.take(40) }, singleLine = true,
                         label = { Text("New folder") }, modifier = Modifier.weight(1f),
@@ -1414,21 +1478,9 @@ private fun CategoriesDialog(
                         label = { Text("Note (optional)") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     )
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                // A name typed but not added with + is a folder wanted too.
-                val n = newName.trim()
-                if (n.isEmpty()) onDone(chosen, note) else scope.launch {
-                    val id = app.positions.categories().firstOrNull { it.name.equals(n, ignoreCase = true) }?.id ?: app.positions.createCategory(n)
-                    newName = ""
-                    onDone(chosen + id, note)
-                }
-            }) { Text(if (withNote) "Save" else "OK") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+            },
+        )
+    }
 }
 
 /**

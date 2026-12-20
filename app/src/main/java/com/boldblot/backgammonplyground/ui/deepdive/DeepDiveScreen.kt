@@ -53,6 +53,10 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.graphics.asAndroidBitmap
 import kotlinx.coroutines.launch
+import com.boldblot.backgammonplyground.ui.components.AdaptiveOptionDialog
+import com.boldblot.backgammonplyground.ui.components.DialogAction
+import com.boldblot.backgammonplyground.ui.components.DialogTwoColumn
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -1350,31 +1354,44 @@ private fun SaveDialog(st: DeepDiveState, onDismiss: () -> Unit, onSave: (String
     var name by remember { mutableStateOf("Deep dive: ${st.firstText} (${st.dims.joinToString(" × ") { it.mode.label.lowercase() }})") }
     var which by remember { mutableStateOf(DeepDiveViewModel.Which.ALL) }
     val notBest = st.versions.indices.count { !st.firstBest(it) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Save to a set") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val focus = LocalFocusManager.current
+    AdaptiveOptionDialog(
+        title = "Save to a set",
+        onDismiss = onDismiss,
+        secondary = DialogAction("Cancel", onClick = onDismiss),
+        primary = DialogAction("Save", onClick = { onSave(name, which) }),
+    ) { isLandscape ->
+        DialogTwoColumn(
+            isLandscape = isLandscape,
+            left = {
                 OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Text("A new set in the Match Library, with the analyses.", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "A new set in the Match Library, with the analyses.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            },
+            right = {
                 for ((w, label) in listOf(
                     DeepDiveViewModel.Which.ALL to "All ${st.versions.size} versions",
                     DeepDiveViewModel.Which.NOT_BEST to "Where ${st.firstText} is not best ($notBest)",
                     DeepDiveViewModel.Which.SHOWN to "Only the one shown",
                 )) {
                     Row(
-                        Modifier.fillMaxWidth().selectable(which == w, role = Role.RadioButton) { which = w },
+                        Modifier.fillMaxWidth().selectable(which == w, role = Role.RadioButton) {
+                            focus.clearFocus()
+                            which = w
+                        },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(selected = which == w, onClick = null, modifier = Modifier.padding(8.dp).size(20.dp))
                         Text(label, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-            }
-        },
-        confirmButton = { TextButton(onClick = { onSave(name, which) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+            },
+        )
+    }
 }
 
 

@@ -1,6 +1,10 @@
 package com.boldblot.backgammonplyground.ui.home
 
+import com.boldblot.backgammonplyground.ui.components.AdaptiveOptionDialog
+import com.boldblot.backgammonplyground.ui.components.DialogAction
 import com.boldblot.backgammonplyground.ui.components.GAME_SEARCH_NOTE
+import com.boldblot.backgammonplyground.ui.components.LabeledChipGroup
+import androidx.compose.ui.platform.LocalFocusManager
 import com.boldblot.backgammonplyground.ui.components.scrollbar
 import com.boldblot.backgammonplyground.ui.components.CubeDepthPicker
 import com.boldblot.backgammonplyground.ui.components.CheckerDepthPicker
@@ -14,6 +18,7 @@ import com.boldblot.backgammonplyground.core.NewErrors
 import com.boldblot.backgammonplyground.AppLog
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Checkbox
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Settings
@@ -2049,51 +2054,115 @@ private fun NewAutofilterDialog(s: Settings, onDismiss: () -> Unit, onAdd: (name
     var level by remember { mutableStateOf(AutofilterLevel.ANY) }
     var picked by remember { mutableStateOf(emptySet<String>()) }
     val filter = level.keys + picked
-    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
-    val landscape = cfg.screenWidthDp > cfg.screenHeightDp
-    val scroll = rememberScrollState()
+    val focus = LocalFocusManager.current
     val chipColors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
         selectedContainerColor = MaterialTheme.colorScheme.primary,
         selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
     )
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = !landscape),
-        modifier = if (landscape) Modifier.fillMaxWidth(0.95f) else Modifier,
-        title = { Text("New autofilter") },
-        text = {
-            Column(Modifier.scrollbar(scroll).verticalScroll(scroll).padding(end = 6.dp)) {
+    val groups = remember(s.labelKeys) {
+        s.labelKeys.filter { Labels.group(it) != LabelGroup.SIZE && !Labels.isQuizDerived(it) }.groupBy { Labels.group(it) }.entries.toList()
+    }
+    @Composable
+    fun GroupCard(g: LabelGroup, keys: List<String>, boxed: Boolean) {
+        val body: @Composable () -> Unit = {
+            Text(g.title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                keys.forEach { k ->
+                    FilterChip(
+                        selected = k in picked, colors = chipColors, label = { Text(Labels.title(k)) },
+                        onClick = {
+                            focus.clearFocus()
+                            picked = if (k in picked) picked - k else picked + k
+                        },
+                    )
+                }
+            }
+        }
+        if (boxed) {
+            Surface(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                tonalElevation = 1.dp,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            ) {
+                Column(Modifier.padding(horizontal = 9.dp, vertical = 7.dp)) { body() }
+            }
+        } else {
+            Column(Modifier.padding(top = 8.dp)) { body() }
+        }
+    }
+    AdaptiveOptionDialog(
+        title = "New autofilter",
+        onDismiss = onDismiss,
+        secondary = DialogAction("Cancel", onClick = onDismiss),
+        primary = DialogAction("Add", enabled = name.isNotBlank(), onClick = { onAdd(name.trim(), filter) }),
+    ) { isLandscape ->
+        if (isLandscape) {
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 OutlinedTextField(
                     value = name, onValueChange = { name = it.replace("\n", "").take(40) }, singleLine = true,
-                    label = { Text("Folder name") }, modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Folder name") }, modifier = Modifier.weight(1f),
                 )
-                Text("Error level", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LabeledChipGroup(isLandscape = true, label = "Error level", labelWidth = 74.dp, modifier = Modifier.weight(1.4f)) {
                     AutofilterLevel.entries.forEach { l ->
-                        FilterChip(selected = level == l, onClick = { level = l }, colors = chipColors, label = { Text(l.label) })
+                        FilterChip(
+                            selected = level == l,
+                            onClick = {
+                                focus.clearFocus()
+                                level = l
+                            },
+                            colors = chipColors,
+                            label = { Text(l.label) },
+                        )
                     }
                 }
-                s.labelKeys.filter { Labels.group(it) != LabelGroup.SIZE && !Labels.isQuizDerived(it) }.groupBy { Labels.group(it) }.forEach { (g, keys) ->
-                    Text(g.title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        keys.forEach { k ->
-                            FilterChip(
-                                selected = k in picked, colors = chipColors, label = { Text(Labels.title(k)) },
-                                onClick = { picked = if (k in picked) picked - k else picked + k },
-                            )
-                        }
-                    }
-                }
-                Text(
-                    "Takes: ${autofilterText(filter)}. Only errors that reach New errors count (Add to New errors, above).",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp),
-                )
             }
-        },
-        confirmButton = { TextButton(onClick = { onAdd(name.trim(), filter) }, enabled = name.isNotBlank()) { Text("Add") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-
+            if (groups.isNotEmpty()) {
+                val left = mutableListOf<Map.Entry<LabelGroup, List<String>>>()
+                val right = mutableListOf<Map.Entry<LabelGroup, List<String>>>()
+                var lh = 0
+                var rh = 0
+                groups.forEach { entry ->
+                    if (lh <= rh) {
+                        left.add(entry); lh += entry.value.size + 1
+                    } else {
+                        right.add(entry); rh += entry.value.size + 1
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f)) { left.forEach { (g, keys) -> GroupCard(g, keys, boxed = true) } }
+                    Column(Modifier.weight(1f)) { right.forEach { (g, keys) -> GroupCard(g, keys, boxed = true) } }
+                }
+            }
+        } else {
+            OutlinedTextField(
+                value = name, onValueChange = { name = it.replace("\n", "").take(40) }, singleLine = true,
+                label = { Text("Folder name") }, modifier = Modifier.fillMaxWidth(),
+            )
+            LabeledChipGroup(isLandscape = false, label = "Error level") {
+                AutofilterLevel.entries.forEach { l ->
+                    FilterChip(
+                        selected = level == l,
+                        onClick = {
+                            focus.clearFocus()
+                            level = l
+                        },
+                        colors = chipColors,
+                        label = { Text(l.label) },
+                    )
+                }
+            }
+            groups.forEach { (g, keys) -> GroupCard(g, keys, boxed = false) }
+        }
+        Text(
+            "Takes: ${autofilterText(filter)}. Only errors that reach New errors count (Add to New errors, above).",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp),
+        )
+    }
 }
 
 @Composable

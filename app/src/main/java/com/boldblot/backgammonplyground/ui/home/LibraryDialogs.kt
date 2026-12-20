@@ -16,6 +16,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.boldblot.backgammonplyground.ui.components.AdaptiveOptionDialog
+import com.boldblot.backgammonplyground.ui.components.DialogAction
+import com.boldblot.backgammonplyground.ui.components.DialogTwoColumn
+import com.boldblot.backgammonplyground.ui.components.LabeledChipGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,11 +73,15 @@ fun MatchImportDialog(
     var you by remember(match) { mutableIntStateOf(defaultYou) }
     var both by remember(match) { mutableStateOf(false) }
     val r = match.rules
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Import match") },
-        text = {
-            Column {
+    AdaptiveOptionDialog(
+        title = "Import match",
+        onDismiss = onDismiss,
+        secondary = DialogAction("Cancel", onClick = onDismiss),
+        primary = DialogAction("Import", onClick = { onImport(you, both) }),
+    ) { isLandscape ->
+        DialogTwoColumn(
+            isLandscape = isLandscape,
+            left = {
                 fileName?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
                 Text(
                     (if (r.isMoney) "Unlimited session" else "${r.length}-point match") +
@@ -89,6 +97,8 @@ fun MatchImportDialog(
                         Text(name)
                     }
                 }
+            },
+            right = {
                 ErrorChoice(watched = you < 0, both = both) { both = it }
                 Text(
                     (if (analyzed) "The match comes with the analysis in the .xg file (eXtreme Gammon); decisions the file has none for " +
@@ -100,11 +110,9 @@ fun MatchImportDialog(
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 12.dp),
                 )
-            }
-        },
-        confirmButton = { TextButton(onClick = { onImport(you, both) }) { Text("Import") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+            },
+        )
+    }
 }
 
 /**
@@ -189,24 +197,19 @@ fun AddErrorsDialog(app: PlyGroundApp, errors: List<SavedBlunder>, onDismiss: ()
             }
         }
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add $n error${if (n == 1) "" else "s"} to My positions") },
-        text = {
-            Text(
-                "Sort them into the Checker ($checker) and Cube ($cube) folders, or add them to no folder? " +
-                    "Missing folders are made. Positions already there are skipped; each one keeps its labels. " +
-                    "Added errors leave New errors.",
-            )
-        },
-        confirmButton = {
-            Row {
-                TextButton(onClick = { add(split = false) }) { Text("No folder") }
-                TextButton(onClick = { add(split = true) }) { Text("Checker and Cube") }
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    AdaptiveOptionDialog(
+        title = "Add $n error${if (n == 1) "" else "s"} to My positions",
+        onDismiss = onDismiss,
+        tertiary = DialogAction("Cancel", onClick = onDismiss),
+        secondary = DialogAction("No folder", onClick = { add(split = false) }),
+        primary = DialogAction("Checker and Cube", onClick = { add(split = true) }),
+    ) { _ ->
+        Text(
+            "Sort them into the Checker ($checker) and Cube ($cube) folders, or add them to no folder? " +
+                "Missing folders are made. Positions already there are skipped; each one keeps its labels. " +
+                "Added errors leave New errors.",
+        )
+    }
 }
 
 /**
@@ -224,36 +227,51 @@ fun LibraryFilterDialog(
     fun set(n: com.boldblot.backgammonplyground.data.LibraryFilter) { f = n; onChange(n) }
     val lengths = remember(all) { all.map { it.length }.filter { it > 0 }.distinct().sorted() }
     val opponents = remember(all) { all.map { com.boldblot.backgammonplyground.core.Opponent.name(it.cpuLevel) }.distinct().sorted() }
+    val matched = remember(all, f) {
+        com.boldblot.backgammonplyground.data.LibraryView.list(all, f, com.boldblot.backgammonplyground.data.LibrarySort.NEWEST).size
+    }
+    fun <T> Set<T>.toggled(o: T): Set<T> = if (o in this) this - o else this + o
     @Composable
-    fun <T> Group(title: String, options: List<T>, ticked: Set<T>, name: (T) -> String, onToggle: (T) -> Unit) {
+    fun <T> Group(isLandscape: Boolean, title: String, options: List<T>, ticked: Set<T>, name: (T) -> String, onToggle: (T) -> Unit) {
         if (options.isEmpty()) return
-        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        LabeledChipGroup(isLandscape, title) {
             options.forEach { o -> FilterChip(selected = o in ticked, onClick = { onToggle(o) }, label = { Text(name(o)) }) }
         }
     }
-    fun <T> Set<T>.toggled(o: T): Set<T> = if (o in this) this - o else this + o
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Filter") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(
-                    "${com.boldblot.backgammonplyground.data.LibraryView.list(all, f, com.boldblot.backgammonplyground.data.LibrarySort.NEWEST).size} of ${all.size} matches. " +
-                        "Within a group any of the ticked, across groups all of them.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Group("Result", com.boldblot.backgammonplyground.data.LibraryOutcome.entries, f.outcomes, { it.label }) { set(f.copy(outcomes = f.outcomes.toggled(it))) }
-                Group("Kind", com.boldblot.backgammonplyground.data.LibraryKind.entries, f.kinds, { it.label }) { set(f.copy(kinds = f.kinds.toggled(it))) }
-                Group("Match length", lengths, f.lengths, { "$it-pt" }) { set(f.copy(lengths = f.lengths.toggled(it))) }
-                Group("My PR grade", com.boldblot.backgammonplyground.data.LibraryView.GRADES, f.grades, { it }) { set(f.copy(grades = f.grades.toggled(it))) }
-                Group("Opponent", opponents, f.opponents, com.boldblot.backgammonplyground.core.Opponent::shown) { set(f.copy(opponents = f.opponents.toggled(it))) }
-                Group("Favourites", listOf(true), if (f.favourites) setOf(true) else emptySet(), { "★ Favourites only" }) { set(f.copy(favourites = !f.favourites)) }
-                Group("Analysis", listOf(true, false), setOfNotNull(f.analyzed), { if (it) "Analyzed" else "Not analyzed" }) { set(f.copy(analyzed = if (f.analyzed == it) null else it)) }
-                Group("Played", com.boldblot.backgammonplyground.data.LibraryPeriod.entries.toList(), setOf(f.period), { it.label }) { set(f.copy(period = it)) }
-            }
+    AdaptiveOptionDialog(
+        title = "Filter",
+        onDismiss = onDismiss,
+        headerExtra = {
+            Text(
+                "$matched of ${all.size} matches",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 4.dp),
+            )
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-        dismissButton = { TextButton(onClick = { set(com.boldblot.backgammonplyground.data.LibraryFilter.NONE) }) { Text("Clear all") } },
-    )
+        secondary = DialogAction("Clear all", enabled = f.active) { set(com.boldblot.backgammonplyground.data.LibraryFilter.NONE) },
+        primary = DialogAction("Done", onClick = onDismiss),
+    ) { isLandscape ->
+        DialogTwoColumn(
+            isLandscape = isLandscape,
+            left = {
+                Group(isLandscape, "Result", com.boldblot.backgammonplyground.data.LibraryOutcome.entries, f.outcomes, { it.label }) { set(f.copy(outcomes = f.outcomes.toggled(it))) }
+                Group(isLandscape, "Kind", com.boldblot.backgammonplyground.data.LibraryKind.entries, f.kinds, { it.label }) { set(f.copy(kinds = f.kinds.toggled(it))) }
+                Group(isLandscape, "Match length", lengths, f.lengths, { "$it-pt" }) { set(f.copy(lengths = f.lengths.toggled(it))) }
+                Group(isLandscape, "My PR grade", com.boldblot.backgammonplyground.data.LibraryView.GRADES, f.grades, { it }) { set(f.copy(grades = f.grades.toggled(it))) }
+            },
+            right = {
+                Group(isLandscape, "Opponent", opponents, f.opponents, com.boldblot.backgammonplyground.core.Opponent::shown) { set(f.copy(opponents = f.opponents.toggled(it))) }
+                Group(isLandscape, "Favourites", listOf(true), if (f.favourites) setOf(true) else emptySet(), { "★ Favourites only" }) { set(f.copy(favourites = !f.favourites)) }
+                Group(isLandscape, "Analysis", listOf(true, false), setOfNotNull(f.analyzed), { if (it) "Analyzed" else "Not analyzed" }) { set(f.copy(analyzed = if (f.analyzed == it) null else it)) }
+                Group(isLandscape, "Played", com.boldblot.backgammonplyground.data.LibraryPeriod.entries.toList(), setOf(f.period), { it.label }) { set(f.copy(period = it)) }
+            },
+        )
+        Text(
+            "Within a group any of the ticked, across groups all of them.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
 }

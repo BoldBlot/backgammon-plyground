@@ -28,6 +28,10 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Merge
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.platform.LocalFocusManager
+import com.boldblot.backgammonplyground.ui.components.AdaptiveOptionDialog
+import com.boldblot.backgammonplyground.ui.components.DialogAction
+import com.boldblot.backgammonplyground.ui.components.DialogTwoColumn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
@@ -634,112 +638,131 @@ private fun ProfileEditDialog(
         allProfiles.filter { it.id != profile.id }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Edit profile") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it.take(40) },
-                    label = { Text("Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (profile.aliases.isNotEmpty()) {
-                    Text("Aliases", style = MaterialTheme.typography.labelMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        profile.aliases.forEach { alias ->
-                            InputChip(
-                                selected = false,
-                                onClick = {
-                                    val next = Profiles.removeAlias(stored, profile.id, alias)
-                                    onSave(next, "Profiles: removed alias from ${profile.id} (remaining=${next.firstOrNull { it.id == profile.id }?.aliases?.size ?: 0})")
-                                },
-                                label = { Text(alias) },
-                                trailingIcon = { Icon(Icons.Default.Close, "Remove alias", Modifier.size(16.dp)) },
-                            )
-                        }
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    val focus = LocalFocusManager.current
+    AdaptiveOptionDialog(
+        title = "Edit profile",
+        onDismiss = onDismiss,
+        secondary = DialogAction("Cancel", onClick = onDismiss),
+        primary = DialogAction(
+            "Save",
+            enabled = name.isNotBlank(),
+            onClick = {
+                val next = Profiles.rename(stored, profile.id, name, profile.name)
+                onSave(next, "Profiles: renamed ${profile.id} (stored=${next.size})")
+            },
+        ),
+    ) { isLandscape ->
+        DialogTwoColumn(
+            isLandscape = isLandscape,
+            left = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        value = aliasInput,
-                        onValueChange = { aliasInput = it.take(40) },
-                        label = { Text("Add alias") },
+                        value = name,
+                        onValueChange = { name = it.take(40) },
+                        label = { Text("Name") },
                         singleLine = true,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                    IconButton(
-                        enabled = aliasInput.isNotBlank(),
-                        onClick = {
-                            val next = Profiles.addAlias(stored, profile.id, aliasInput, profile.name)
-                            onSave(next, "Profiles: added alias to ${profile.id} (count=${next.size})")
-                        },
-                    ) { Icon(Icons.Default.Add, "Add alias") }
-                }
-                if (availableNames.isNotEmpty()) {
-                    Text("From library:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        availableNames.take(12).forEach { libName ->
-                            AssistChip(
-                                onClick = {
-                                    val next = Profiles.addAlias(stored, profile.id, libName, profile.name)
-                                    onSave(next, "Profiles: added library alias to ${profile.id} (count=${next.size})")
-                                },
-                                label = { Text(libName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            )
+                    if (profile.aliases.isNotEmpty()) {
+                        Text("Aliases", style = MaterialTheme.typography.labelMedium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            profile.aliases.forEach { alias ->
+                                InputChip(
+                                    selected = false,
+                                    onClick = {
+                                        focus.clearFocus()
+                                        val next = Profiles.removeAlias(stored, profile.id, alias)
+                                        onSave(next, "Profiles: removed alias from ${profile.id} (remaining=${next.firstOrNull { it.id == profile.id }?.aliases?.size ?: 0})")
+                                    },
+                                    label = { Text(alias) },
+                                    trailingIcon = { Icon(Icons.Default.Close, "Remove alias", Modifier.size(16.dp)) },
+                                )
+                            }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = aliasInput,
+                            onValueChange = { aliasInput = it.take(40) },
+                            label = { Text("Add alias") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            enabled = aliasInput.isNotBlank(),
+                            onClick = {
+                                val next = Profiles.addAlias(stored, profile.id, aliasInput, profile.name)
+                                onSave(next, "Profiles: added alias to ${profile.id} (count=${next.size})")
+                            },
+                        ) { Icon(Icons.Default.Add, "Add alias") }
+                    }
+                    if (availableNames.isNotEmpty()) {
+                        Text("From library:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            availableNames.take(12).forEach { libName ->
+                                AssistChip(
+                                    onClick = {
+                                        focus.clearFocus()
+                                        val next = Profiles.addAlias(stored, profile.id, libName, profile.name)
+                                        onSave(next, "Profiles: added library alias to ${profile.id} (count=${next.size})")
+                                    },
+                                    label = { Text(libName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                )
+                            }
                         }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!profile.isMe) OutlinedButton(
-                        onClick = {
-                            val next = Profiles.setMe(stored, profile.id, profile.name)
-                            onSave(next, "Profiles: marked ${profile.id} as me")
-                        },
-                    ) { Text("This is me") }
-                    if (mergeTargets.isNotEmpty()) OutlinedButton(onClick = { merging = !merging }) {
-                        Icon(Icons.Default.Merge, null, Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Merge…")
+            },
+            right = {
+                Column(
+                    Modifier.padding(top = if (isLandscape) 0.dp else 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!profile.isMe) OutlinedButton(
+                            onClick = {
+                                focus.clearFocus()
+                                val next = Profiles.setMe(stored, profile.id, profile.name)
+                                onSave(next, "Profiles: marked ${profile.id} as me")
+                            },
+                        ) { Text("This is me") }
+                        if (mergeTargets.isNotEmpty()) OutlinedButton(onClick = {
+                            focus.clearFocus()
+                            merging = !merging
+                        }) {
+                            Icon(Icons.Default.Merge, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Merge…")
+                        }
                     }
-                }
-                if (merging) {
-                    Text("Merge another profile into this one:", style = MaterialTheme.typography.labelSmall)
-                    mergeTargets.forEach { other ->
+                    if (merging) {
+                        Text("Merge another profile into this one:", style = MaterialTheme.typography.labelSmall)
+                        mergeTargets.forEach { other ->
+                            TextButton(
+                                onClick = {
+                                    focus.clearFocus()
+                                    val next = Profiles.merge(stored, profile.id, profile.name, other)
+                                    onSave(next, "Profiles: merged ${other.id} into ${profile.id} (stored=${next.size})")
+                                },
+                            ) { Text(other.name) }
+                        }
+                    }
+                    if (stored.any { it.id == profile.id && !it.isRemoved }) {
                         TextButton(
                             onClick = {
-                                val next = Profiles.merge(stored, profile.id, profile.name, other)
-                                onSave(next, "Profiles: merged ${other.id} into ${profile.id} (stored=${next.size})")
+                                focus.clearFocus()
+                                val next = Profiles.remove(stored, profile.id)
+                                onSave(next, "Profiles: removed ${profile.id} (tombstone, stored=${next.size})")
+                                onRemoved()
                             },
-                        ) { Text(other.name) }
+                        ) {
+                            Icon(Icons.Default.Delete, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Remove profile", color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
-                if (stored.any { it.id == profile.id && !it.isRemoved }) {
-                    TextButton(
-                        onClick = {
-                            val next = Profiles.remove(stored, profile.id)
-                            onSave(next, "Profiles: removed ${profile.id} (tombstone, stored=${next.size})")
-                            onRemoved()
-                        },
-                    ) {
-                        Icon(Icons.Default.Delete, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Remove profile", color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = name.isNotBlank(),
-                onClick = {
-                    val next = Profiles.rename(stored, profile.id, name, profile.name)
-                    onSave(next, "Profiles: renamed ${profile.id} (stored=${next.size})")
-                },
-            ) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+            },
+        )
+    }
 }
