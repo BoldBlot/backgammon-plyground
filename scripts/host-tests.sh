@@ -11,6 +11,8 @@ cmake -S "$ROOT/engine" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/nu
 cmake --build "$BUILD"
 # The search's speed-ups give the plain code's results bit for bit (about 40 s).
 "$BUILD/ptd_check" "$ROOT/app/src/main/assets/puretd"
+# Persistent worker pool keeps priority classes separate.
+BUILD_DIR="$BUILD/pool-prio-check" sh "$ROOT/engine/puretd/pool_prio_check.sh" "$ROOT/app/src/main/assets/puretd"
 # The GPU parity tests run when GPU_TESTS=1, or when the GPU code, the C engine or the games search changed since the
 # last release (or there is none); otherwise they are skipped (about 30 s).
 GPU="${GPU_TESTS:-}"

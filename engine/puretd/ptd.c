@@ -2,8 +2,12 @@
  * ptd.c -- PureTD network evaluation and search (see ptd.h).
  * Copyright (C) 2026 Bold Blot
  */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include "ptd.h"
 
+#include <errno.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -11,7 +15,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
 #include <time.h>
+#include <unistd.h>
 
 #define MAX_LAYERS 8
 #define ROWS 16            /* rows per block of the reference forward pass */
@@ -574,14 +581,27 @@ static void *worker(void *arg) {
     return NULL;
 }
 
-/* Persistent workers (switch PTDF_POOL): parked on a condition variable between calls, each with its own scratch. */
-static struct {
+/* Persistent workers (switch PTDF_POOL): one pool per priority class (0: nice <= 0, 1: nice > 0 background),
+ * parked on a condition variable between calls with their own scratch, inheriting the caller's nice and cgroup. */
+typedef struct {
     pthread_mutex_t call, mu;            /* call: one parallel job at a time; mu guards the rest */
     pthread_cond_t wake, done;
     pthread_t th[32];
     int started, gen, want, running;     /* workers started, job generation, workers wanted, workers still inside the job */
     pool *job;
-} G = {.call = PTHREAD_MUTEX_INITIALIZER, .mu = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER, .done = PTHREAD_COND_INITIALIZER};
+} worker_pool;
+
+static worker_pool G[2] = {
+    {.call = PTHREAD_MUTEX_INITIALIZER, .mu = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER, .done = PTHREAD_COND_INITIALIZER},
+    {.call = PTHREAD_MUTEX_INITIALIZER, .mu = PTHREAD_MUTEX_INITIALIZER, .wake = PTHREAD_COND_INITIALIZER, .done = PTHREAD_COND_INITIALIZER},
+};
+
+static int pool_class(void) {
+    errno = 0;
+    int nice = getpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid));
+    if (errno) return 0;
+    return nice > 0;
+}
 
 static void run_tasks(pool *p, scratch *sc) {
     for (int t; (t = atomic_fetch_add(&p->next, 1)) < p->n_tasks;) {
@@ -591,41 +611,45 @@ static void run_tasks(pool *p, scratch *sc) {
 }
 
 static void *pool_worker(void *arg) {
-    int me = (int)(intptr_t)arg, seen = 0;
+    int id = (int)(intptr_t)arg;
+    worker_pool *g = &G[id >> 8];
+    int me = id & 0xff, seen = 0;
     scratch *sc = tls_scratch();
-    pthread_mutex_lock(&G.mu);
+    pthread_mutex_lock(&g->mu);
     for (;;) {
-        while (G.gen == seen || me >= G.want) {
-            if (G.gen != seen) seen = G.gen;       /* a job that does not need this worker */
-            pthread_cond_wait(&G.wake, &G.mu);
+        while (g->gen == seen || me >= g->want) {
+            if (g->gen != seen) seen = g->gen;       /* a job that does not need this worker */
+            pthread_cond_wait(&g->wake, &g->mu);
         }
-        seen = G.gen;
-        pool *p = G.job;
-        pthread_mutex_unlock(&G.mu);
+        seen = g->gen;
+        pool *p = g->job;
+        pthread_mutex_unlock(&g->mu);
         run_tasks(p, sc);
-        pthread_mutex_lock(&G.mu);
-        if (--G.running == 0) pthread_cond_signal(&G.done);
+        pthread_mutex_lock(&g->mu);
+        if (--g->running == 0) pthread_cond_signal(&g->done);
     }
     return NULL;
 }
 
 static int run_pool_persistent(pool *p, int n) {
-    if (pthread_mutex_trylock(&G.call)) return 0;   /* busy with another caller's job: spawn threads instead */
-    pthread_mutex_lock(&G.mu);
-    while (G.started < n - 1) {
+    int cls = pool_class();
+    worker_pool *g = &G[cls];
+    if (pthread_mutex_trylock(&g->call)) return 0;   /* busy with another caller's job: spawn threads instead */
+    pthread_mutex_lock(&g->mu);
+    while (g->started < n - 1) {
         pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setstacksize(&at, 1 << 20);
-        pthread_create(&G.th[G.started], &at, pool_worker, (void *)(intptr_t)G.started);
+        pthread_create(&g->th[g->started], &at, pool_worker, (void *)(intptr_t)((cls << 8) | g->started));
         pthread_attr_destroy(&at);
-        G.started++;
+        g->started++;
     }
-    G.job = p; G.want = n - 1; G.running = n - 1; G.gen++;
-    pthread_cond_broadcast(&G.wake);
-    pthread_mutex_unlock(&G.mu);
+    g->job = p; g->want = n - 1; g->running = n - 1; g->gen++;
+    pthread_cond_broadcast(&g->wake);
+    pthread_mutex_unlock(&g->mu);
     run_tasks(p, tls_scratch());
-    pthread_mutex_lock(&G.mu);
-    while (G.running > 0) pthread_cond_wait(&G.done, &G.mu);
-    pthread_mutex_unlock(&G.mu);
-    pthread_mutex_unlock(&G.call);
+    pthread_mutex_lock(&g->mu);
+    while (g->running > 0) pthread_cond_wait(&g->done, &g->mu);
+    pthread_mutex_unlock(&g->mu);
+    pthread_mutex_unlock(&g->call);
     return 1;
 }
 

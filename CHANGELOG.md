@@ -11,6 +11,13 @@
   may need layout fixes.
 - The new popup layout (0.11.15, 0.11.16) is not checked on a phone yet, in particular with the keyboard open in landscape. The desktop app does not show profiles yet; it keeps them when it syncs and hands them back.
 
+## 0.11.17 — 2026-12-20 (build 162, internal test)
+
+- **Fixed: analysis threads could run at the wrong priority.** PureTD's helper threads kept the priority of whichever search started
+  them first: after background analysis, a search you asked for could run most of its threads at background priority (slower), and
+  after a search you asked for, background analysis could run at full priority (stutter, heat). Foreground and background work now
+  each have their own helper threads. Results are unchanged.
+
 ## 0.11.16 — 2026-12-20 (build 161, internal test)
 
 - **Fixed: some popups and menus closed when the phone was turned** (the folder and put-back dialogs under a quiz answer, Deep dive's
