@@ -48,8 +48,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +78,9 @@ fun FolderScaffold(
     content: @Composable (Modifier) -> Unit,
 ) {
     val landscape = isLandscape()
+    // Keep options (sort/filter menus and ID dialog) alive when moving between portrait and landscape.
+    val currentOptions by rememberUpdatedState(options)
+    val optionsContent = remember { movableContentOf { currentOptions?.invoke() } }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -100,7 +105,7 @@ fun FolderScaffold(
                 if (options != null) FlowRow(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically,
-                ) { options() }
+                ) { optionsContent() }
                 content(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp))
             }
         } else {
@@ -110,7 +115,7 @@ fun FolderScaffold(
                         Modifier.width(190.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        options?.invoke()
+                        if (options != null) optionsContent()
                         if (options != null && actions != null) HorizontalDivider(Modifier.padding(vertical = 6.dp))
                         actions?.invoke()
                     }

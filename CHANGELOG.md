@@ -9,7 +9,15 @@
   Galaxy S25 so far. On other phones it may be slower or faster than the figures here.
 - Player profiles are new and not reviewed on a phone yet: the Players page and the name strips above and below the board
   may need layout fixes.
-- The new popup layout (0.11.15) is not checked on a phone yet, in particular with the keyboard open in landscape. The desktop app does not show profiles yet; it keeps them when it syncs and hands them back.
+- The new popup layout (0.11.15, 0.11.16) is not checked on a phone yet, in particular with the keyboard open in landscape. The desktop app does not show profiles yet; it keeps them when it syncs and hands them back.
+
+## 0.11.16 — 2026-12-20 (build 161, internal test)
+
+- **Fixed: some popups and menus closed when the phone was turned** (the folder and put-back dialogs under a quiz answer, Deep dive's
+  analysis, legend and More menus, the Filter, Sort and ID popups on the folder pages). They now stay open.
+- **The Filter button on the folder pages (My positions and the others) opens the new popup** instead of a long menu: every
+  group as a row of chips, two columns in landscape, Clear and Done in the title row. Changes apply as you tap, as before. "Add an ID…"
+  opens the ID popup in the same style.
 
 ## 0.11.15 — 2026-12-20 (build 160, internal test)
 

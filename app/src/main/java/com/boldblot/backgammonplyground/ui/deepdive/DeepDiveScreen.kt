@@ -166,6 +166,12 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit, onSettings: () -> 
     var saving by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     var leaveAfterSave by remember { mutableStateOf(false) }
+    // Hoisted above the orientation branch so menus and dialogs stay open across rotation.
+    var topMenu by remember { mutableStateOf(false) }
+    var legendOpen by remember { mutableStateOf<Int?>(null) }
+    var analysisOpen by remember { mutableStateOf(false) }
+    var versionSaving by remember { mutableStateOf<Int?>(null) }
+    var versionSharing by remember { mutableStateOf<Int?>(null) }
     // The chart and the grid draw through these, for Share.
     val chartCapture = com.boldblot.backgammonplyground.ui.review.rememberBoardCapture()
     val boardCapture = com.boldblot.backgammonplyground.ui.review.rememberBoardCapture()
@@ -223,6 +229,43 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit, onSettings: () -> 
             dismissButton = { TextButton(onClick = { leaving = false; vm.reset() }) { Text("Discard") } },
         )
     }
+    if (analysisOpen) {
+        val engine = st.engine
+        val checker = st.checkerDepth
+        val cube = st.cubeDepth
+        if (engine != null && checker != null && cube != null) {
+            var e by remember { mutableStateOf(engine) }
+            var c by remember { mutableStateOf(checker) }
+            var k by remember { mutableStateOf(cube) }
+            AlertDialog(
+                onDismissRequest = { analysisOpen = false },
+                title = { Text("Analysis") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        com.boldblot.backgammonplyground.ui.components.AnalysisLevelPicker(
+                            engine = e, onEngine = { e = it }, checker = c, cube = k, onChange = { a, b -> c = a; k = b },
+                            match = st.base.setup.matchLength > 0,
+                        )
+                        if (st.hasResults) Text(
+                            "The ${st.versions.size} versions are analyzed again.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                },
+                confirmButton = { TextButton(onClick = { analysisOpen = false; vm.setAnalysis(e, c, k) }) { Text(if (st.hasResults) "Analyze again" else "OK") } },
+                dismissButton = { TextButton(onClick = { analysisOpen = false }) { Text("Cancel") } },
+            )
+        }
+    }
+    versionSaving?.let { i ->
+        st.versions.getOrNull(i)?.let { v ->
+            com.boldblot.backgammonplyground.ui.positions.SaveToPositionsDialog(
+                vm.app, v.position, "Deep dive", null, null,
+                // A comparison of the followed plays only is not a full analysis: the saved position is analyzed afresh.
+                analysis = st.results.getOrNull(i)?.analysis?.takeIf { !it.label.contains("followed plays only") },
+            ) { versionSaving = null }
+        }
+    }
     androidx.compose.runtime.CompositionLocalProvider(
         LocalDiveCapture provides boardCapture,
         LocalDivePlayerName provides settings.playerName.ifBlank { "Player" },
@@ -234,27 +277,26 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit, onSettings: () -> 
                     IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                     Text("Deep dive", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     if (st.hasResults && !st.running) TextButton(onClick = { saving = true }) { Text("Save to set") }
-                    var menu by remember { mutableStateOf(false) }
                     Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
-                        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                        IconButton(onClick = { topMenu = true }) { Icon(Icons.Default.MoreVert, "More") }
+                        DropdownMenu(topMenu, onDismissRequest = { topMenu = false }) {
                             if (st.hasResults) com.boldblot.backgammonplyground.ui.review.ShareItem(
                                 if (st.secondary != null) "Share the chart (one slice)…" else "Share the chart…",
-                                onShare = { menu = false; share(chartCapture, "chart") }, onCopy = { menu = false; share(chartCapture, "chart", copy = true) },
+                                onShare = { topMenu = false; share(chartCapture, "chart") }, onCopy = { topMenu = false; share(chartCapture, "chart", copy = true) },
                                 leading = { Icon(Icons.Default.Share, null) },
                             )
                             if (st.hasResults && st.secondary != null) com.boldblot.backgammonplyground.ui.review.ShareItem(
                                 "Share the grid…",
-                                onShare = { menu = false; share(gridCapture, "grid") }, onCopy = { menu = false; share(gridCapture, "grid", copy = true) },
+                                onShare = { topMenu = false; share(gridCapture, "grid") }, onCopy = { topMenu = false; share(gridCapture, "grid", copy = true) },
                                 leading = { Icon(Icons.Default.Share, null) },
                             )
                             DropdownMenuItem(
                                 text = { Text("Edit position") }, leadingIcon = { Icon(Icons.Default.Edit, null) },
-                                onClick = { menu = false; vm.editPosition() },
+                                onClick = { topMenu = false; vm.editPosition() },
                             )
                             DropdownMenuItem(
                                 text = { Text("Settings") }, leadingIcon = { Icon(Icons.Default.Settings, null) },
-                                onClick = { menu = false; onSettings() },
+                                onClick = { topMenu = false; onSettings() },
                             )
                         }
                     }
@@ -292,7 +334,13 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit, onSettings: () -> 
                         top()
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                             LegendExtras(st, vm, Modifier.padding(bottom = 4.dp))
-                            Panel(st, vm, chartCapture, gridCapture)
+                            Panel(
+                                st, vm, chartCapture, gridCapture,
+                                onChangeAnalysis = { analysisOpen = true },
+                                onSaveVersion = { versionSaving = it },
+                                sharingVersion = versionSharing,
+                                onShareVersion = { versionSharing = it },
+                            )
                         }
                     }
                     Spacer(Modifier.width(8.dp))
@@ -301,7 +349,7 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit, onSettings: () -> 
                         modifier = Modifier.weight(1.2f).fillMaxHeight(),
                         capture = boardCapture, showStrips = true,
                         extraHeight = 44.dp,
-                        bottomExtra = { Legend(st, vm, Modifier.padding(top = 6.dp), singleRow = true) },
+                        bottomExtra = { Legend(st, vm, legendOpen, { legendOpen = it }, Modifier.padding(top = 6.dp), singleRow = true) },
                     ) { m -> DiveBoard(st, vm, colors, settings.mirrorBoard, m) }
                 }
             } else {
@@ -314,9 +362,15 @@ fun DeepDiveScreen(vm: DeepDiveViewModel, onBack: () -> Unit, onSettings: () -> 
                     ) { m -> DiveBoard(st, vm, colors, settings.mirrorBoard, m) }
                     // Everything under the board scrolls together.
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                        Legend(st, vm, Modifier.padding(vertical = 4.dp), singleRow = false)
+                        Legend(st, vm, legendOpen, { legendOpen = it }, Modifier.padding(vertical = 4.dp), singleRow = false)
                         LegendExtras(st, vm)
-                        Panel(st, vm, chartCapture, gridCapture)
+                        Panel(
+                            st, vm, chartCapture, gridCapture,
+                            onChangeAnalysis = { analysisOpen = true },
+                            onSaveVersion = { versionSaving = it },
+                            sharingVersion = versionSharing,
+                            onShareVersion = { versionSharing = it },
+                        )
                     }
                 }
             }
@@ -333,17 +387,19 @@ private val LocalDivePlayerName = androidx.compose.runtime.staticCompositionLoca
 /** The colour slots: the decisions followed. A tap opens the plays (or cube actions) to pick from. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Legend(st: DeepDiveState, vm: DeepDiveViewModel, modifier: Modifier = Modifier, singleRow: Boolean = false) {
+private fun Legend(
+    st: DeepDiveState, vm: DeepDiveViewModel, openSlot: Int?, onOpenSlot: (Int?) -> Unit,
+    modifier: Modifier = Modifier, singleRow: Boolean = false,
+) {
     val unit = LocalErrorUnit.current
     val slots = (0 until DeepDive.MAX_TRACKED).filter { k -> k == 0 || st.tracked[k] != null || st.tracked[k - 1] != null }
         .take(maxOf(1, st.options.size))
     val content: @Composable () -> Unit = {
         for (k in slots) {
             val t = st.tracked[k]
-            var open by remember { mutableStateOf(false) }
             Box {
                 Row(
-                    Modifier.border(2.dp, st.colorOf(k), RoundedCornerShape(10.dp)).clickable { open = true }.padding(horizontal = 8.dp, vertical = 5.dp),
+                    Modifier.border(2.dp, st.colorOf(k), RoundedCornerShape(10.dp)).clickable { onOpenSlot(k) }.padding(horizontal = 8.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Box(Modifier.size(12.dp).background(st.colorOf(k), CircleShape))
@@ -360,7 +416,7 @@ private fun Legend(st: DeepDiveState, vm: DeepDiveViewModel, modifier: Modifier 
                         Text(lossText(Loss.Value(x), unit), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                DropdownMenu(open, onDismissRequest = { open = false }) {
+                DropdownMenu(openSlot == k, onDismissRequest = { if (openSlot == k) onOpenSlot(null) }) {
                     for (o in st.options) DropdownMenuItem(
                         text = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -371,9 +427,9 @@ private fun Legend(st: DeepDiveState, vm: DeepDiveViewModel, modifier: Modifier 
                                 }
                             }
                         },
-                        onClick = { open = false; vm.setTracked(k, o) },
+                        onClick = { onOpenSlot(null); vm.setTracked(k, o) },
                     )
-                    if (k > 0 && t != null) DropdownMenuItem(text = { Text("Remove") }, onClick = { open = false; vm.setTracked(k, null) })
+                    if (k > 0 && t != null) DropdownMenuItem(text = { Text("Remove") }, onClick = { onOpenSlot(null); vm.setTracked(k, null) })
                 }
             }
         }
@@ -470,49 +526,33 @@ private fun DiveBoard(st: DeepDiveState, vm: DeepDiveViewModel, colors: BoardCol
 }
 
 @Composable
-private fun Panel(st: DeepDiveState, vm: DeepDiveViewModel, chartCapture: com.boldblot.backgammonplyground.ui.review.BoardCapture, gridCapture: com.boldblot.backgammonplyground.ui.review.BoardCapture) {
+private fun Panel(
+    st: DeepDiveState, vm: DeepDiveViewModel,
+    chartCapture: com.boldblot.backgammonplyground.ui.review.BoardCapture,
+    gridCapture: com.boldblot.backgammonplyground.ui.review.BoardCapture,
+    onChangeAnalysis: () -> Unit,
+    onSaveVersion: (Int) -> Unit,
+    sharingVersion: Int?,
+    onShareVersion: (Int?) -> Unit,
+) {
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        AnalysisLine(st, vm)
-        if (!st.hasResults) Setup(st, vm) else Results(st, vm, chartCapture, gridCapture)
+        AnalysisLine(st, onChangeAnalysis)
+        if (!st.hasResults) Setup(st, vm) else Results(st, vm, chartCapture, gridCapture, onSaveVersion, sharingVersion, onShareVersion)
     }
 }
 
 /** The analysis every version gets, and Change (after a run: every version analyzed again, asked first). */
 @Composable
-private fun AnalysisLine(st: DeepDiveState, vm: DeepDiveViewModel) {
+private fun AnalysisLine(st: DeepDiveState, onChange: () -> Unit) {
     val engine = st.engine ?: return
     val checker = st.checkerDepth ?: return
     val cube = st.cubeDepth ?: return
-    var open by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             "Analysis: ${engine.label} · checker ${checker.label()} · cube ${cube.label(cube = true)}",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
         )
-        TextButton(onClick = { open = true }) { Text("Change") }
-    }
-    if (open) {
-        var e by remember { mutableStateOf(engine) }
-        var c by remember { mutableStateOf(checker) }
-        var k by remember { mutableStateOf(cube) }
-        AlertDialog(
-            onDismissRequest = { open = false },
-            title = { Text("Analysis") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    com.boldblot.backgammonplyground.ui.components.AnalysisLevelPicker(
-                        engine = e, onEngine = { e = it }, checker = c, cube = k, onChange = { a, b -> c = a; k = b },
-                        match = st.base.setup.matchLength > 0,
-                    )
-                    if (st.hasResults) Text(
-                        "The ${st.versions.size} versions are analyzed again.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            },
-            confirmButton = { TextButton(onClick = { open = false; vm.setAnalysis(e, c, k) }) { Text(if (st.hasResults) "Analyze again" else "OK") } },
-            dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
-        )
+        TextButton(onClick = onChange) { Text("Change") }
     }
 }
 
@@ -691,7 +731,14 @@ private fun SlotsEditor(st: DeepDiveState, vm: DeepDiveViewModel, d: Int) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Results(st: DeepDiveState, vm: DeepDiveViewModel, chartCapture: com.boldblot.backgammonplyground.ui.review.BoardCapture, gridCapture: com.boldblot.backgammonplyground.ui.review.BoardCapture) {
+private fun Results(
+    st: DeepDiveState, vm: DeepDiveViewModel,
+    chartCapture: com.boldblot.backgammonplyground.ui.review.BoardCapture,
+    gridCapture: com.boldblot.backgammonplyground.ui.review.BoardCapture,
+    onSaveVersion: (Int) -> Unit,
+    sharingVersion: Int?,
+    onShareVersion: (Int?) -> Unit,
+) {
     val unit = LocalErrorUnit.current
     val n = st.versions.size
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -721,7 +768,7 @@ private fun Results(st: DeepDiveState, vm: DeepDiveViewModel, chartCapture: com.
         }
     }
     ViewChips(st, vm)
-    if (st.ranked) RankedBars(st, vm, unit) else LossChart(st, vm::select, unit)
+    if (st.ranked) RankedBars(st, vm, unit, onSaveVersion, sharingVersion, onShareVersion) else LossChart(st, vm::select, unit)
     if (sec != null) {
         GridOptions(st, vm)
         BestGrid(st, vm::select)
@@ -734,7 +781,7 @@ private fun Results(st: DeepDiveState, vm: DeepDiveViewModel, chartCapture: com.
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                 Column(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)) {
                     Column(Modifier.then(chartCapture.recordOnly).background(bg)) {
-                        if (st.ranked) RankedBars(st, vm, unit) else LossChart(st, vm::select, unit)
+                        if (st.ranked) RankedBars(st, vm, unit, onSaveVersion, sharingVersion, onShareVersion) else LossChart(st, vm::select, unit)
                     }
                     if (sec != null) Column(Modifier.then(gridCapture.recordOnly).background(bg)) { BestGrid(st, vm::select) }
                 }
@@ -757,7 +804,7 @@ private fun Results(st: DeepDiveState, vm: DeepDiveViewModel, chartCapture: com.
                 }
                 TrackedPills(st, i, unit)
             }
-            if (i == st.selected && st.detailsOpen) VersionDetails(st, vm, i, unit)
+            if (i == st.selected && st.detailsOpen) VersionDetails(st, vm, i, unit, onSave = { onSaveVersion(i) }, sharing = sharingVersion == i, onSharing = { onShareVersion(if (it) i else if (sharingVersion == i) null else sharingVersion) })
         }
     }
 }
@@ -776,7 +823,7 @@ private fun pctText(v: Double) = String.format(java.util.Locale.US, "%.1f%%", v 
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun VersionDetails(st: DeepDiveState, vm: DeepDiveViewModel, i: Int, unit: ErrorUnit) {
+private fun VersionDetails(st: DeepDiveState, vm: DeepDiveViewModel, i: Int, unit: ErrorUnit, onSave: () -> Unit, sharing: Boolean, onSharing: (Boolean) -> Unit) {
     val v = st.versions[i]
     val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.padding(start = 8.dp, bottom = 6.dp)) {
@@ -831,26 +878,18 @@ private fun VersionDetails(st: DeepDiveState, vm: DeepDiveViewModel, i: Int, uni
                 }
             }
             st.results.getOrNull(i)?.analysis?.cube?.let { CubeRows(st, it, v, i, unit) }
-            val app = vm.app
-            var saving by remember { mutableStateOf(false) }
-            var sharing by remember { mutableStateOf(false) }
-            if (saving) com.boldblot.backgammonplyground.ui.positions.SaveToPositionsDialog(
-                app, v.position, "Deep dive", null, null,
-                // A comparison of the followed plays only is not a full analysis: the saved position is analyzed afresh.
-                analysis = st.results.getOrNull(i)?.analysis?.takeIf { !it.label.contains("followed plays only") },
-            ) { saving = false }
             // The board shows this version (it is the one selected): its picture for Share.
             val capture = LocalDiveCapture.current
             // Save as the review's chip, Share as its icon.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.material3.AssistChip(
-                    onClick = { saving = true }, label = { Text("Save") },
+                    onClick = onSave, label = { Text("Save") },
                     leadingIcon = { Icon(Icons.Default.BookmarkAdd, null, Modifier.size(androidx.compose.material3.AssistChipDefaults.IconSize)) },
                 )
                 Box {
-                    IconButton(onClick = { sharing = true }) { Icon(Icons.Default.Share, "Share") }
-                    DropdownMenu(sharing, onDismissRequest = { sharing = false }) {
-                        if (capture != null) com.boldblot.backgammonplyground.ui.review.SharePositionItems(v.position, st.results.getOrNull(i)?.analysis, null, null, capture) { sharing = false }
+                    IconButton(onClick = { onSharing(true) }) { Icon(Icons.Default.Share, "Share") }
+                    DropdownMenu(sharing, onDismissRequest = { onSharing(false) }) {
+                        if (capture != null) com.boldblot.backgammonplyground.ui.review.SharePositionItems(v.position, st.results.getOrNull(i)?.analysis, null, null, capture) { onSharing(false) }
                     }
                 }
                 Spacer(Modifier.weight(1f))
@@ -1318,7 +1357,12 @@ private fun BestGrid(st: DeepDiveState, onSelect: (Int) -> Unit) {
 
 /** Several checkers along the chart: no natural order, so the versions ranked by the first decision's loss. */
 @Composable
-private fun RankedBars(st: DeepDiveState, vm: DeepDiveViewModel, unit: ErrorUnit) {
+private fun RankedBars(
+    st: DeepDiveState, vm: DeepDiveViewModel, unit: ErrorUnit,
+    onSaveVersion: (Int) -> Unit,
+    sharingVersion: Int?,
+    onShareVersion: (Int?) -> Unit,
+) {
     val ids = st.row.filterNotNull()
     fun first(i: Int) = st.losses.getOrNull(i)?.getOrNull(0)
     val order = ids.sortedWith(compareBy({ first(it) !is Loss.Value }, { (first(it) as? Loss.Value)?.v ?: Float.MAX_VALUE }))
@@ -1344,7 +1388,7 @@ private fun RankedBars(st: DeepDiveState, vm: DeepDiveViewModel, unit: ErrorUnit
                 }
                 TrackedPills(st, i, unit)
             }
-            if (i == st.selected && st.detailsOpen) VersionDetails(st, vm, i, unit)
+            if (i == st.selected && st.detailsOpen) VersionDetails(st, vm, i, unit, onSave = { onSaveVersion(i) }, sharing = sharingVersion == i, onSharing = { onShareVersion(if (it) i else if (sharingVersion == i) null else sharingVersion) })
         }
     }
 }

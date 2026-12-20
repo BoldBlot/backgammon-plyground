@@ -9,21 +9,16 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
+import com.boldblot.backgammonplyground.AppLog
 import com.boldblot.backgammonplyground.core.AutoLabel
 import com.boldblot.backgammonplyground.core.Labels
 import com.boldblot.backgammonplyground.core.QuizFilter
@@ -70,23 +66,27 @@ fun LabelFilterButton(
     val passing = if (count != null && on.isNotEmpty()) count(on) else null
     /** "Race (12)": the option's title and how many pass with it ticked. */
     fun title(text: String, key: String): String = if (count == null) text else "$text (${count(on + key)})"
+    fun openDialog() {
+        AppLog.i("Filter opened (${on.size} on)")
+        open = true
+    }
     // The button and, while a filter is on, Clear beside it (under it where there is no room: the landscape side column).
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box {
             if (compact && passing != null) {
-                TextButton(onClick = { open = true }) {
+                TextButton(onClick = { openDialog() }) {
                     Icon(Icons.Default.FilterList, "Filter")
                     Text(" $passing of $total")
                 }
             } else if (compact) {
-                IconButton(onClick = { open = true }) {
+                IconButton(onClick = { openDialog() }) {
                     Icon(
                         Icons.Default.FilterList, if (on.isEmpty()) "Filter" else "Filter (${on.size} on)",
                         tint = if (on.isEmpty()) LocalContentColor.current else MaterialTheme.colorScheme.primary,
                     )
                 }
             } else FilterChip(
-                selected = on.isNotEmpty(), onClick = { open = true },
+                selected = on.isNotEmpty(), onClick = { openDialog() },
                 label = {
                     Text(
                         when {
@@ -98,50 +98,89 @@ fun LabelFilterButton(
                 },
                 leadingIcon = { Icon(Icons.Default.FilterList, null) },
             )
-            val menuScroll = rememberScrollState()
-            DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.scrollbar(menuScroll), scrollState = menuScroll) {
-                if (on.isNotEmpty()) {
-                    DropdownMenuItem(text = { Text("Clear filter") }, onClick = { onChange(emptySet()); open = false })
-                    HorizontalDivider()
-                }
-                if (ids) {
-                    Text(
-                        "ID#", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp),
-                    )
-                    on.filter { Labels.isId(it) }.sorted().forEach { k ->
-                        DropdownMenuItem(
-                            text = { Text(Labels.title(k)) },
-                            leadingIcon = { Checkbox(checked = true, onCheckedChange = null) },
-                            onClick = { onChange(on - k) },
-                        )
+            if (open) {
+                val idKeys = if (ids) on.filter { Labels.isId(it) }.sorted() else emptyList()
+                val groups = buildList<Pair<Int, @Composable (Boolean) -> Unit>> {
+                    if (ids) add((idKeys.size + 1) to { isLandscape ->
+                        LabeledChipGroup(isLandscape, "ID#") {
+                            idKeys.forEach { k ->
+                                FilterChip(
+                                    selected = true,
+                                    onClick = { onChange(on - k) },
+                                    label = { Text(Labels.title(k)) },
+                                )
+                            }
+                            FilterChip(
+                                selected = false,
+                                onClick = { open = false; typing = true },
+                                label = { Text("Add an ID…") },
+                            )
+                        }
+                    })
+                    keys.groupBy { Labels.group(it) }.forEach { (group, inGroup) ->
+                        add(inGroup.size to { isLandscape ->
+                            LabeledChipGroup(isLandscape, group.title) {
+                                inGroup.forEach { k ->
+                                    FilterChip(
+                                        selected = k in on,
+                                        onClick = { onChange(if (k in on) on - k else on + k) },
+                                        label = { Text(title(Labels.title(k), k)) },
+                                    )
+                                }
+                            }
+                        })
                     }
-                    DropdownMenuItem(text = { Text("Add an ID…") }, onClick = { open = false; typing = true })
-                }
-                keys.groupBy { Labels.group(it) }.forEach { (group, inGroup) ->
-                    Text(
-                        group.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp),
-                    )
-                    inGroup.forEach { k ->
-                        DropdownMenuItem(
-                            text = { Text(title(Labels.title(k), k)) },
-                            leadingIcon = { Checkbox(checked = k in on, onCheckedChange = null) },
-                            onClick = { onChange(if (k in on) on - k else on + k) },
-                        )
+                    if (quiz) QuizFilter.entries.groupBy { it.group }.forEach { (group, inGroup) ->
+                        add(inGroup.size to { isLandscape ->
+                            LabeledChipGroup(isLandscape, group.title) {
+                                inGroup.forEach { f ->
+                                    FilterChip(
+                                        selected = f.key in on,
+                                        onClick = { onChange(if (f.key in on) on - f.key else on + f.key) },
+                                        label = { Text(title(f.title, f.key)) },
+                                    )
+                                }
+                            }
+                        })
                     }
                 }
-                if (quiz) QuizFilter.entries.groupBy { it.group }.forEach { (group, inGroup) ->
-                    Text(
-                        group.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp),
-                    )
-                    inGroup.forEach { f ->
-                        DropdownMenuItem(
-                            text = { Text(title(f.title, f.key)) },
-                            leadingIcon = { Checkbox(checked = f.key in on, onCheckedChange = null) },
-                            onClick = { onChange(if (f.key in on) on - f.key else on + f.key) },
+                AdaptiveOptionDialog(
+                    title = "Filter",
+                    onDismiss = { open = false },
+                    headerExtra = if (on.isNotEmpty()) {
+                        {
+                            Text(
+                                "${on.size} on",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(end = 4.dp),
+                            )
+                        }
+                    } else null,
+                    secondary = DialogAction("Clear", enabled = on.isNotEmpty()) { onChange(emptySet()) },
+                    primary = DialogAction("Done", onClick = { open = false }),
+                ) { isLandscape ->
+                    if (isLandscape && groups.size > 1) {
+                        val left = mutableListOf<@Composable (Boolean) -> Unit>()
+                        val right = mutableListOf<@Composable (Boolean) -> Unit>()
+                        var leftCount = 0
+                        var rightCount = 0
+                        groups.forEach { (n, block) ->
+                            if (leftCount <= rightCount) {
+                                left.add(block)
+                                leftCount += n + 1
+                            } else {
+                                right.add(block)
+                                rightCount += n + 1
+                            }
+                        }
+                        DialogTwoColumn(
+                            isLandscape = true,
+                            left = { left.forEach { it(true) } },
+                            right = { right.forEach { it(true) } },
                         )
+                    } else {
+                        groups.forEach { (_, block) -> block(isLandscape) }
                     }
                 }
             }
@@ -161,17 +200,20 @@ fun LabelFilterButton(
 private fun IdDialog(onDismiss: () -> Unit, onDone: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
     val id = text.trim().removePrefix("#").uppercase()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Show a position by its ID") },
-        text = {
-            androidx.compose.material3.OutlinedTextField(
-                value = text, onValueChange = { text = it.take(12) }, singleLine = true, label = { Text("ID, e.g. #AB012") },
-            )
-        },
-        confirmButton = { TextButton(onClick = { onDone(id) }, enabled = id.isNotEmpty()) { Text("Add") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    AdaptiveOptionDialog(
+        title = "Show a position by its ID",
+        onDismiss = onDismiss,
+        secondary = DialogAction("Cancel", onClick = onDismiss),
+        primary = DialogAction("Add", enabled = id.isNotEmpty()) { onDone(id) },
+    ) { _ ->
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it.take(12) },
+            singleLine = true,
+            label = { Text("ID, e.g. #AB012") },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }
 
 /** A position's labels as small tags. */

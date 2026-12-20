@@ -134,9 +134,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1769,7 +1771,7 @@ private fun QuizContent(st: QuizState, vm: QuizViewModel, header: (@Composable (
         )
     }
     // [wide]: landscape, beside the board (Undo and Done as chips there, as in a game).
-    val panel: @Composable (wide: Boolean) -> Unit = { wide ->
+    val panelImpl: @Composable (wide: Boolean) -> Unit = { wide ->
         if (st.timeLimitMs > 0 && r == null && past == null) TimeLeft(st.timeLeftMs, st.timeLimitMs)
         ContextText(p, deciderColors, style = MaterialTheme.typography.titleSmall)
         // A set's card: its line (number, who decides, score) is its note, shown below; here the set's name.
@@ -1853,6 +1855,9 @@ private fun QuizContent(st: QuizState, vm: QuizViewModel, header: (@Composable (
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
         )
     }
+    // Keep result-card dialogs and menus alive when the panel moves between landscape and portrait.
+    val currentPanel by rememberUpdatedState(panelImpl)
+    val panel = remember { movableContentOf { wide: Boolean -> currentPanel(wide) } }
     val quizBottomName = if (sp.id in st.theirs) "Opponent" else st.settings.playerName.ifBlank { "Player" }
     val quizTopName = if (sp.id in st.theirs) st.settings.playerName.ifBlank { "Player" } else "Opponent"
     val quizTopStrip = com.boldblot.backgammonplyground.ui.board.playerStripInfo(
