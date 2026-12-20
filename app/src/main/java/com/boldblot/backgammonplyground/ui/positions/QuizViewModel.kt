@@ -95,6 +95,8 @@ data class QuizResult(
     val timedOut: Boolean = false,
     /** When this position comes back (spaced repetition); null = not a recorded My positions answer, or the feature is off. */
     val srs: SrsLine? = null,
+    /** True when this was a repeat answer treated as practice and excluded from the round score. */
+    val practice: Boolean = false,
 ) {
     val verdict: QuizVerdict get() = if (right) QuizVerdict.RIGHT else if (neutral) QuizVerdict.NEUTRAL else QuizVerdict.WRONG
 }
@@ -103,7 +105,20 @@ data class QuizResult(
 data class SavedAnswerNote(val text: String, val error: Float)
 
 /** A card answered this round, for the arrows back through the quiz and the list at its end. */
-data class QuizCard(val position: SavedPosition, val result: QuizResult, val flipped: Boolean = false)
+data class QuizCard(val position: SavedPosition, val result: QuizResult, val flipped: Boolean = false, val token: Int = 0)
+
+/**
+ * Replaces only the history entry matching [token] with [analysis] and [result], keeping that entry's own
+ * [QuizResult.practice] flag. Other entries (including repeats of the same position) stay unchanged.
+ */
+internal fun replaceRejudgedCard(
+    history: List<QuizCard>,
+    token: Int,
+    analysis: PositionAnalysis,
+    result: QuizResult,
+): List<QuizCard> = history.map { c ->
+    if (c.token == token) c.copy(position = c.position.copy(analysis = analysis), result = result.copy(practice = c.result.practice)) else c
+}
 
 data class QuizState(
     val loading: Boolean = true,
@@ -129,10 +144,11 @@ data class QuizState(
     /** After an answer: the board with arrows, bare, or after a move; [candidate] is the play picked in the list. */
     val view: ReviewView = ReviewView.ARROWS,
     val candidate: Int? = null,
-    /** Answers given, right ones, and their total error (plain equity, without the 1-point factor). */
+    /** Answers given, right ones, neutral ones, practice repeats excluded from the score, and total error (plain equity). */
     val answered: Int = 0,
     val right: Int = 0,
     val neutral: Int = 0,
+    val repeats: Int = 0,
     val totalError: Float = 0f,
     /** Positions deleted during this round: with Delete or as learned ([learned] of them). */
     val deleted: Int = 0,
@@ -167,6 +183,8 @@ data class QuizState(
     val timedOut: Int = 0,
     /** A timed quiz whose results are not included: nothing is saved. */
     val unrecorded: Boolean = false,
+    /** Snapshot of Settings.srsCountRepeats when this round started, so mid-round changes cannot skew score/total. */
+    val countRepeats: Boolean = false,
 ) {
     /** Whether [sp] is shown as the opponent's decision, and how. */
     fun viewOf(sp: SavedPosition): TheirView? = theirView.takeIf { sp.id in theirs }
@@ -309,11 +327,14 @@ class QuizViewModel(
             val sp = latest[old.id]?.let { l -> old.copy(entity = l.entity, lastAnswer = l.lastAnswer, labels = l.labels) } ?: old
             if (turn && sp.position.doubled) sp.copy(position = turnedToDoubler(sp.position), answer = null, played = null) else sp
         }
+        cardToken++
+        val countRepeats = _state.value.settings.srsCountRepeats
         _state.update {
             QuizState(
                 loading = false, settings = it.settings, queue = list, total = list.size, finished = list.isEmpty(),
                 friend = friend, detached = detached, setQuiz = set != null, gameTitle = gameTitle, theirs = theirs, theirView = game?.theirView ?: TheirView.COLOUR,
                 timeLimitMs = spec.seconds * 1000L, unrecorded = !spec.record && !friend,
+                countRepeats = countRepeats,
             )
         }
         if (spec.seconds > 0) AppLog.i("Quiz: timed, ${spec.seconds} s per position, ${list.size} positions, results ${if (keep) "included" else "not saved"}")
@@ -474,10 +495,12 @@ class QuizViewModel(
         val st = _state.value
         val cur = st.current
         val r = st.result
+        val cardTok = cardToken
+        cardToken++
         _state.update {
             it.copy(
                 finished = true, stoppedEarly = true, queue = emptyList(), result = null, viewing = null,
-                history = if (cur != null && r != null) it.history + QuizCard(cur, r, it.flipped) else it.history,
+                history = if (cur != null && r != null) it.history + QuizCard(cur, r, it.flipped, token = cardTok) else it.history,
             )
         }
     }
@@ -701,11 +724,13 @@ class QuizViewModel(
                     )
                 }
                 counted?.let { latest[sp.id] = it }
+                val seenBeforeSave = _state.value.history.mapTo(HashSet()) { it.position.id }
+                val answerToSave = if (sp.id in seenBeforeSave) given.copy(repeat = true) else given
                 var answerId: Long? = null
-                if (counted != null) answerId = app.positions.recordAnswer(sp.id, result.verdict, result.error / factor, cube = p.dice == null, match = p.setup.matchLength > 0, answer = given, thinkMs = thinkMs, autoRating = Fsrs.autoGrade(result.verdict.name, thinkMs, s.srsRules).let { g -> if (sp.id in answeredIds) Fsrs.capForRepeat(g) else g })
+                if (counted != null) answerId = app.positions.recordAnswer(sp.id, result.verdict, result.error / factor, cube = p.dice == null, match = p.setup.matchLength > 0, answer = answerToSave, thinkMs = thinkMs, autoRating = Fsrs.autoGrade(result.verdict.name, thinkMs, s.srsRules).let { g -> if (sp.id in answeredIds) Fsrs.capForRepeat(g) else g })
                 // A game quiz's answers count in the statistics like any quiz's (its positions are not in My positions, so
                 // they carry no counts, folders or labels), unless it is a quiz for a friend.
-                else if (game != null && !game.friend) app.positions.recordAnswer(sp.id, result.verdict, result.error / factor, cube = p.dice == null, match = p.setup.matchLength > 0, answer = given)
+                else if (game != null && !game.friend) app.positions.recordAnswer(sp.id, result.verdict, result.error / factor, cube = p.dice == null, match = p.setup.matchLength > 0, answer = answerToSave)
                 // The grade and FSRS state labels follow the answer just given: on this screen and in the rest of the session.
                 val freshLabels = if (counted != null) app.positions.position(sp.id)?.labels else null
                 if (counted != null && freshLabels != null) {
@@ -736,11 +761,20 @@ class QuizViewModel(
                 val played = sp.played?.let { answerWithError(p, a, it, s.errorUnit) }
                 // When it comes back: from all its answers, this one included. A position that went to Learned is not scheduled.
                 val srs = if (answerId != null && srsNow != null && !deleted) srsLineOf(sp.id, answerId, srsNow.first, srsNow.second, s, thinkMs) else null
+                val curState = _state.value
+                val seenInRound = curState.history.mapTo(HashSet()) { it.position.id }
+                val prevScore = Relearn.RoundScore(curState.answered, curState.right, curState.neutral, curState.repeats)
+                val nextScore = Relearn.recordInScore(prevScore, seenInRound, sp.id, result.right, result.neutral, curState.countRepeats)
+                val scoreIt = nextScore.answered > prevScore.answered
+                if (!scoreIt) AppLog.i("Quiz: repeat answer to position ${sp.id} recorded as practice (not counted in round score)")
+                else if (sp.id in seenInRound) AppLog.i("Quiz: repeat answer to position ${sp.id} counted in round score")
                 _state.update {
                     it.copy(
-                        busy = false, result = result.copy(played = played, counts = counted?.let(::quizCountText), deleted = deleted, favourite = favourite, srs = srs), answered = it.answered + 1, right = it.right + if (result.right) 1 else 0, neutral = it.neutral + if (result.neutral) 1 else 0,
-                        totalError = it.totalError + result.error / factor,
-                        timedOut = it.timedOut + if (result.timedOut) 1 else 0,
+                        busy = false,
+                        result = result.copy(played = played, counts = counted?.let(::quizCountText), deleted = deleted, favourite = favourite, srs = srs, practice = !scoreIt),
+                        answered = nextScore.answered, right = nextScore.right, neutral = nextScore.neutral, repeats = nextScore.repeats,
+                        totalError = it.totalError + if (scoreIt) result.error / factor else 0f,
+                        timedOut = it.timedOut + if (scoreIt && result.timedOut) 1 else 0,
                         deleted = it.deleted + if (deleted) 1 else 0, learned = it.learned + if (deleted) 1 else 0,
                         board = p.board,
                         // The card as it is now: a repeat compares with this answer, and the list after the quiz shows its trend.
@@ -1005,28 +1039,37 @@ class QuizViewModel(
             played = sp.played?.let { answerWithError(p, a, it, s.errorUnit) },
             counts = counted?.let(::quizCountText) ?: old.counts, deleted = old.deleted, removed = old.removed,
             favourite = old.favourite, learnedByHand = old.learnedByHand, savedNote = note, srs = old.srs,
+            practice = old.practice,
         )
+        val adjust = !old.practice
         if (token != cardToken) {
-            // The quiz moved on while this ran: the position keeps its new analysis and the round its new score, and the
-            // card in the list of answered ones (and a repeat of it) is updated, but what is on the screen stays.
+            // The quiz moved on while this ran: the position keeps its new analysis and the round its new score, and
+            // only this card's entry in the history is updated (keeping its own practice flag), not what is on the screen.
+            var matched: QuizCard? = null
             _state.update {
+                val target = it.history.firstOrNull { c -> c.token == token } ?: return@update it
+                matched = target
+                val adjustScore = !target.result.practice
                 it.copy(
-                    history = it.history.map { c -> if (c.position.id == sp.id) c.copy(position = c.position.copy(analysis = a), result = result) else c },
+                    history = replaceRejudgedCard(it.history, token, a, result),
                     queue = it.queue.map { q -> if (q.id == sp.id) q.copy(analysis = a, entity = counted?.entity ?: q.entity) else q },
-                    right = it.right + (if (fresh.right) 1 else 0) - (if (old.right) 1 else 0),
-                    neutral = it.neutral + (if (fresh.neutral) 1 else 0) - (if (old.neutral) 1 else 0),
-                    totalError = it.totalError - old.error / old.factor + fresh.error / fresh.factor,
+                    right = it.right + if (adjustScore) (if (fresh.right) 1 else 0) - (if (old.right) 1 else 0) else 0,
+                    neutral = it.neutral + if (adjustScore) (if (fresh.neutral) 1 else 0) - (if (old.neutral) 1 else 0) else 0,
+                    totalError = it.totalError + if (adjustScore) fresh.error / fresh.factor - old.error / old.factor else 0f,
                 )
             }
+            val found = matched
+            if (found != null) AppLog.i("Quiz: rejudged card ${sp.id} updated in history (token $token, practice=${found.result.practice})")
+            else AppLog.i("Quiz: rejudged card ${sp.id} skipped (round moved on)")
             return
         }
         _state.update {
             it.copy(
                 reanalyzing = false, result = result.copy(srs = it.result?.srs ?: result.srs), candidate = null,
                 queue = it.queue.mapIndexed { i, q -> if (i == 0) sp.copy(analysis = a, entity = counted?.entity ?: q.entity) else q },
-                right = it.right + (if (fresh.right) 1 else 0) - (if (old.right) 1 else 0),
-                neutral = it.neutral + (if (fresh.neutral) 1 else 0) - (if (old.neutral) 1 else 0),
-                totalError = it.totalError - old.error / old.factor + fresh.error / fresh.factor,
+                right = it.right + if (adjust) (if (fresh.right) 1 else 0) - (if (old.right) 1 else 0) else 0,
+                neutral = it.neutral + if (adjust) (if (fresh.neutral) 1 else 0) - (if (old.neutral) 1 else 0) else 0,
+                totalError = it.totalError + if (adjust) fresh.error / fresh.factor - old.error / old.factor else 0f,
                 message = message + if (flipped) " The verdict changed." else "",
             )
         }
@@ -1126,8 +1169,9 @@ class QuizViewModel(
             AppLog.i("Quiz: position ${cur.id} comes back after ${minOf(Relearn.GAP, st.queue.size - 1)} cards (try ${tries + 1} of ${Relearn.MAX_TRIES})")
         }
         AppLog.i("Quiz: next after position ${cur.id}" + if (st.reanalyzing) " (analyze again still running)" else "")
+        val cardTok = cardToken
         cardToken++
-        _state.update { it.copy(queue = rest, total = if (back) it.total + 1 else it.total, result = null, finished = rest.isEmpty(), history = it.history + QuizCard(cur, r, st.flipped), viewing = null, reanalyzing = false, slow = false) }
+        _state.update { it.copy(queue = rest, total = if (back && it.countRepeats) it.total + 1 else it.total, result = null, finished = rest.isEmpty(), history = it.history + QuizCard(cur, r, st.flipped, token = cardTok), viewing = null, reanalyzing = false, slow = false) }
         if (rest.isNotEmpty()) show()
     }
 

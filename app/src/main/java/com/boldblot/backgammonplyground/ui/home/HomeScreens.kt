@@ -263,7 +263,7 @@ fun HomeScreen(
                         val scheme = MaterialTheme.colorScheme
                         val (container, content) = when (look) {
                             com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.PLAIN -> scheme.inverseSurface to scheme.inverseOnSurface
-                            com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.DUE -> scheme.error to androidx.compose.ui.graphics.Color.White
+                            com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.DUE -> com.boldblot.backgammonplyground.ui.theme.BrandRed to androidx.compose.ui.graphics.Color.White
                             com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.CLEAR -> androidx.compose.ui.graphics.Color.White to androidx.compose.ui.graphics.Color(0xFF2E7D32)
                         }
                         Button(
@@ -1540,6 +1540,12 @@ private fun FsrsQuizSettings(s: Settings, update: (f: (Settings) -> Settings) ->
     Note("Red with a white ⚡ while positions are due or new ones are left today; white with a green ⚡ when nothing is due.")
     Toggle("Show the number waiting", s.srsQuickCount, enabled = on && s.srsAlignQuick) { v -> update { it.copy(srsQuickCount = v) } }
     Note("The button shows how many positions are due or new today instead of the ⚡, and widens to fit. With nothing waiting it shows the ⚡.")
+    Header("Score")
+    Toggle("Count repeats in the score", s.srsCountRepeats) { v ->
+        AppLog.i("Setting: count repeats in the quiz score = $v")
+        update { it.copy(srsCountRepeats = v) }
+    }
+    Note("Off: only your first answer to each card counts in the quiz score and the statistics; the cards brought back are practice.")
     Header("Grading an answer")
     Note(
         "Each answer is graded Again, Hard, Good or Easy, and the grade is kept with the answer: changing the rules below affects only the " +

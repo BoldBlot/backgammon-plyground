@@ -8,6 +8,8 @@ data class QuizAnswer(
     val at: Long, val positionId: Long, val verdict: Verdict, val error: Float, val cube: Boolean, val match: Boolean,
     /** Time ran out in a timed quiz: missed, but with no play to value, so it stays out of the average errors. */
     val timedOut: Boolean = false,
+    /** A repeat of the same card within a quiz round; skipped by statistics unless repeats are counted. */
+    val repeat: Boolean = false,
 ) {
     enum class Verdict { RIGHT, NEUTRAL, WRONG }
 }
@@ -61,6 +63,10 @@ enum class QuizBucket(val label: String, val counts: List<Int>, val usual: Int) 
 object QuizStats {
     const val MIN_FOLDER = 3
     const val MISSED_SHOWN = 10
+
+    /** Answers for statistics: skips repeats in a round unless [countRepeats] is true. */
+    fun forStats(answers: List<QuizAnswer>, countRepeats: Boolean): List<QuizAnswer> =
+        if (countRepeats) answers else answers.filterNot { it.repeat }
 
     /**
      * The rolling share right over the last [window] answers of [answers] (oldest first): (index of the answer, share

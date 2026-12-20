@@ -10,6 +10,14 @@
 - Player profiles are new and not reviewed on a phone yet: the Players page and the name strips above and below the board
   may need layout fixes. The desktop app does not show profiles yet; it keeps them when it syncs and hands them back.
 
+## 0.11.14 — 2026-12-20 (build 159, internal test)
+
+- **The quiz score counts your first answer to each card.** A missed card that comes back in the round is practice: it is graded and
+  scheduled as before, but no longer added to "Right X of Y" or to the quiz statistics; the card says it is practice and the score
+  line counts the repeats. "Count repeats in the score" (Settings → FSRS Quiz, off) brings back the old count. Answers given before
+  this version are all counted, as before.
+- The quick quiz button's red (positions due) is now the same solid red as the New match button.
+
 ## 0.11.13 — 2026-12-20 (build 158, internal test)
 
 - **Fixed: sharing a position crashed** (build 157), from the quiz and elsewhere, while adding the name strips to the picture.

@@ -109,4 +109,26 @@ class QuizStatsTest {
         assertEquals(0.02, r[0].second, 1e-6)
         assertEquals(0.03, r[1].second, 1e-6)
     }
+
+    @Test fun forStats_skips_repeats_when_countRepeats_is_off() {
+        val all = listOf(
+            a(0, 1, W, err = 0.2f),
+            a(0, 1, R, err = 0f).copy(repeat = true),
+            a(0, 2, R, err = 0f),
+        )
+        val filteredOff = QuizStats.forStats(all, countRepeats = false)
+        assertEquals(2, filteredOff.size)
+        val reportOff = QuizStats.report(filteredOff, emptyList(), 0, now = t0 + 5000, zone = zone)
+        assertEquals(2, reportOff.total.answered)
+        assertEquals(1, reportOff.total.right)
+        assertEquals(1, reportOff.total.wrong)
+        assertEquals(0.1, reportOff.averageError!!, 1e-7)
+
+        val filteredOn = QuizStats.forStats(all, countRepeats = true)
+        assertEquals(3, filteredOn.size)
+        val reportOn = QuizStats.report(filteredOn, emptyList(), 0, now = t0 + 5000, zone = zone)
+        assertEquals(3, reportOn.total.answered)
+        assertEquals(2, reportOn.total.right)
+        assertEquals(1, reportOn.total.wrong)
+    }
 }

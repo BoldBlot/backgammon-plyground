@@ -86,12 +86,22 @@ fun QuizStatsBody(app: PlyGroundApp, onOpenFolder: (Long) -> Unit, onOpenLabel: 
         val active = app.positions.activeIds()
         srs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { SrsStats.report(byPosition, active, s.srsRetention, System.currentTimeMillis(), java.time.ZoneId.systemDefault(), s.srsLeechLapses) }
     }
-    LaunchedEffect(period) {
-        val all = app.positions.quizAnswers().map {
-            val timedOut = it.answer?.let { a -> runCatching { AppJson.decodeFromString<MyAnswer>(a).timedOut }.getOrNull() } == true
-            QuizAnswer(it.at, it.positionId, runCatching { QuizAnswer.Verdict.valueOf(it.verdict) }.getOrDefault(QuizAnswer.Verdict.NEUTRAL), it.error, it.cube, it.match, timedOut)
+    LaunchedEffect(period, settings?.srsCountRepeats) {
+        val countRepeats = settings?.srsCountRepeats ?: return@LaunchedEffect
+        val raw = app.positions.quizAnswers().map {
+            val parsed = it.answer?.let { a -> runCatching { AppJson.decodeFromString<MyAnswer>(a) }.getOrNull() }
+            QuizAnswer(
+                it.at, it.positionId,
+                runCatching { QuizAnswer.Verdict.valueOf(it.verdict) }.getOrDefault(QuizAnswer.Verdict.NEUTRAL),
+                it.error, it.cube, it.match,
+                timedOut = parsed?.timedOut == true,
+                repeat = parsed?.repeat == true,
+            )
         }
-        empty = all.isEmpty()
+        val all = QuizStats.forStats(raw, countRepeats)
+        val skipped = raw.size - all.size
+        if (skipped > 0) AppLog.i("Quiz statistics: skipped $skipped repeat answer${if (skipped == 1) "" else "s"} (count repeats off)")
+        empty = raw.isEmpty()
         every = all
         val since = if (period.days == 0) 0L else System.currentTimeMillis() - period.days * 86_400_000L
         val links = app.positions.folderLinks()

@@ -13,4 +13,37 @@ object Relearn {
         val at = gap.coerceIn(0, queue.size)
         return queue.take(at) + card + queue.drop(at)
     }
+
+    /** Tallied answers for one quiz round. */
+    data class RoundScore(
+        val answered: Int = 0,
+        val right: Int = 0,
+        val neutral: Int = 0,
+        val repeats: Int = 0,
+    ) {
+        val missed: Int get() = answered - right - neutral
+    }
+
+    /**
+     * Adds one answer for [positionId] to [score].
+     *
+     * When [countRepeats] is false, only the first answer to a position not yet in [seen] counts in the round score;
+     * later answers to it in the same round are recorded in [RoundScore.repeats] as practice.
+     */
+    fun recordInScore(
+        score: RoundScore,
+        seen: Set<Long>,
+        positionId: Long,
+        right: Boolean,
+        neutral: Boolean,
+        countRepeats: Boolean,
+    ): RoundScore = if (!countRepeats && positionId in seen) {
+        score.copy(repeats = score.repeats + 1)
+    } else {
+        score.copy(
+            answered = score.answered + 1,
+            right = score.right + if (right) 1 else 0,
+            neutral = score.neutral + if (neutral) 1 else 0,
+        )
+    }
 }

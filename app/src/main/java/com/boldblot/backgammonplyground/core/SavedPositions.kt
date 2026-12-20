@@ -128,6 +128,10 @@ data class MyAnswer(
     val expect: DecisionKind? = null,
     /** A timed quiz ran out before the answer (0.10.22): no play or cube action, counted as missed. */
     val timedOut: Boolean = false,
+    /** A repeat of the same card within a quiz round; omitted when false, skipped by statistics when repeats are not counted. */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val repeat: Boolean = false,
 ) {
     companion object {
         /**

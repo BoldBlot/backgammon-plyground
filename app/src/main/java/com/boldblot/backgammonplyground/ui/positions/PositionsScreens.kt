@@ -1503,7 +1503,7 @@ fun QuizScreen(vm: QuizViewModel, onBack: () -> Unit, onOpen: (Long) -> Unit = {
     val name = if (st.setQuiz) (if (st.friend) "Set quiz · friend" else "Set quiz")
         else if (st.detached) (if (st.friend) "Game quiz · friend" else "Game quiz")
         else if (st.timeLimitMs > 0) (if (st.friend) "Timed quiz · friend" else "Timed quiz") else if (st.friend) "Quiz a friend" else "Quiz"
-    val title = if (st.finished || st.total == 0) name else "$name · ${st.answered + if (st.result == null) 1 else 0}"
+    val title = if (st.finished || st.total == 0) name else "$name · ${st.history.size + 1}"
     // In landscape the title goes into the side panel, so the board has the whole height and sits in the middle.
     val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val playing = !st.loading && st.total > 0 && !st.finished
@@ -1604,13 +1604,17 @@ private fun QuizSummary(st: QuizState, vm: QuizViewModel, onBack: () -> Unit, on
             "${st.total} position${if (st.total == 1) "" else "s"}, ${st.answered} answer${if (st.answered == 1) "" else "s"}" +
                 if (st.stoppedEarly) " (finished early)." else ".",
         )
-        Text("Right: ${st.right} of ${st.answered}" + if (st.neutral > 0) " · neutral: ${st.neutral} · missed: ${st.answered - st.right - st.neutral}" else "")
+        Text(
+            "Right: ${st.right} of ${st.answered}" +
+                (if (st.neutral > 0) " · neutral: ${st.neutral} · missed: ${st.answered - st.right - st.neutral}" else "") +
+                (if (st.repeats > 0) " · ${st.repeats} repeat${if (st.repeats == 1) "" else "s"}" else ""),
+        )
         if (st.timedOut > 0) Text("Timed out: ${st.timedOut}")
         // Cards that ran out have no play to value.
         val valued = st.answered - st.timedOut
         if (valued > 0) {
             // Beside it, what the original decisions (played in the game) lost on the same cards, where known.
-            val original = st.history.mapNotNull { c -> c.position.played?.let { answerError(c.position.position, c.result.analysis, it) }?.div(factorOf(c.position.position)) }
+            val original = st.history.filter { !it.result.practice }.mapNotNull { c -> c.position.played?.let { answerError(c.position.position, c.result.analysis, it) }?.div(factorOf(c.position.position)) }
             Text(
                 "Average error: ${errWithUnit(st.totalError.toDouble() / valued, LocalErrorUnit.current)}" +
                     if (original.isNotEmpty()) " · original decisions: ${errWithUnit(original.average(), LocalErrorUnit.current)}" + (if (original.size < st.answered) " (${original.size} known)" else "") else "",
@@ -1791,7 +1795,9 @@ private fun QuizContent(st: QuizState, vm: QuizViewModel, header: (@Composable (
             )
         }
         Text(
-            "${st.queue.size - if (r != null) 1 else 0} left · right ${st.right} of ${st.answered}" + if (st.neutral > 0) " · neutral ${st.neutral}" else "",
+            "${st.queue.size - if (r != null) 1 else 0} left · right ${st.right} of ${st.answered}" +
+                (if (st.neutral > 0) " · neutral ${st.neutral}" else "") +
+                (if (!st.countRepeats && st.repeats > 0) " · ${st.repeats} repeat${if (st.repeats == 1) "" else "s"}" else ""),
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
         )
     }
@@ -1944,6 +1950,7 @@ private fun QuizResultCard(
                 )
             }
             if (r.counts != null) Text("This position: ${r.counts}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (r.practice) Text("Repeat: practice, not in the score", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             // Spaced repetition: when it comes back, and the player's say in the grade (a lucky guess, a hard one).
             r.srs?.let { line ->
                 val whenText = if (line.days == 1) "tomorrow" else "in ${line.days} days"

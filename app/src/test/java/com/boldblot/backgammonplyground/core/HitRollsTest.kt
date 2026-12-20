@@ -59,5 +59,18 @@ class HitRollsTest {
         val old = AppJson.decodeFromString<MyAnswer>("""{"move":null,"cube":"TAKE","expect":null}""")
         assertEquals(DecisionKind.TAKE, old.cube)
         assertEquals(false, old.timedOut)
+        assertEquals(false, old.repeat)
+    }
+
+    @Test fun repeat_flag_omitted_when_false_and_round_trips_when_true() {
+        val plain = MyAnswer(cube = DecisionKind.TAKE)
+        val encodedPlain = AppJson.encodeToString(plain)
+        assertEquals(false, encodedPlain.contains("repeat"))
+        assertEquals(false, AppJson.decodeFromString<MyAnswer>(encodedPlain).repeat)
+
+        val repeat = MyAnswer(cube = DecisionKind.TAKE, repeat = true)
+        val encodedRepeat = AppJson.encodeToString(repeat)
+        assertEquals(true, encodedRepeat.contains(""""repeat":true"""))
+        assertEquals(true, AppJson.decodeFromString<MyAnswer>(encodedRepeat).repeat)
     }
 }
