@@ -8,6 +8,18 @@
 - Fast T-Roller (Settings → Advanced engine settings, off by default) is checked on cube decisions only, and only on the PC and the
   Galaxy S25 so far. On other phones it may be slower or faster than the figures here.
 
+## 0.11.18 — 2026-12-21 (build 163, internal test)
+
+- **Faster fast searches (2-ply, 3-ply and 4-ply "fast")** for checker plays: the funnels keep fewer candidate plays, and the
+  4-ply stage skips the least likely branches. On the 4,600 checker positions we tested, 4-ply fast is about 2.5× faster and
+  2-ply and 3-ply fast about 1.5× faster, with the same pick on 98% to 99.6% of positions.
+- **Fast 3-ply and 4-ply cube decisions in matches are more accurate and 4-ply is faster.** They no longer go through 2-ply, whose
+  results were off in a way the 1-ply and 3-ply results are not. 4-ply fast is about 1.07× faster.
+- **Cube decisions at T-Roller 48 are about 1.4× faster** and slightly more accurate: clear decisions are settled sooner.
+- **Checker plays at T-Roller 48, 144 and 288 are about 1.27× faster:** plays that are clearly behind after a batch of 36 games stop
+  being played out.
+- Games that are the same on both sides are evaluated once, which saves a few percent at every deep depth. Results are unchanged.
+
 ## 0.11.17 — 2026-12-20 (build 162)
 
 - **Fixed: analysis threads could run at the wrong priority.** PureTD's helper threads kept the priority of whichever search started

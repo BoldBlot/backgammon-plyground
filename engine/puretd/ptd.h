@@ -51,6 +51,11 @@ typedef struct {
     /* Non-NULL and pointing at a nonzero value: the search is abandoned as soon as its workers notice
      * (the results are then meaningless and must be thrown away). */
     const volatile int *stop;
+    /* Optional selective level-3 pruning for fast 4-ply (0 / 100 = exact full tree):
+     * skip_dd skips level-3 expansion on double x double branches (2.8% weight);
+     * l3_keep_pct (1..99) expands only the top l3_keep_pct% of live level-2 nodes by weight * volatility. */
+    int skip_dd;
+    int l3_keep_pct;
 } ptd_engine;
 
 /*

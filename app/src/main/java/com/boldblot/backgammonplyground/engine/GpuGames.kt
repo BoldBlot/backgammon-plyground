@@ -208,13 +208,48 @@ internal class GpuGames(ptdHandle: Long, private val vk: Long, private val threa
     ): Pair<List<Double>, Int>? {
         val seed = seed(states, a, b, crawford, owner, v)
         val weights = gameWeights(met0, a, b, crawford)
-        val all = ArrayList<G>(states.size * games)
-        for ((j, st) in states.withIndex()) {
-            val q0 = PureTdNative.nativePostProbs(h0, st, 1, null)?.let { r -> invertProbs(List(5) { r[it] }) } ?: return null
-            val (race0, pips0) = raceAndPips(st)
-            for (g in 0 until games) all += G(g, j, st.copyOf(), q0, race0, pips0, owner, v, SplittableRandom(seed * 1_000_003L + g), firsts?.get(j), true)
+        val q0s = ArrayList<List<Float>>(states.size)
+        val rps = ArrayList<Pair<Float, Float>>(states.size)
+        for (st in states) {
+            q0s += PureTdNative.nativePostProbs(h0, st, 1, null)?.let { r -> invertProbs(List(5) { r[it] }) } ?: return null
+            rps += raceAndPips(st)
         }
         val roll = roller(seed)
+        if (states.size >= 2 && games > GamesSearch.POST_WAVE) {
+            val jobs = states.size
+            val res = Array(jobs) { DoubleArray(games) }
+            val active = BooleanArray(jobs) { true }
+            val droppedEmg = DoubleArray(jobs) { Double.NaN }
+            var doneGames = 0
+            while (doneGames < games) {
+                val activeJobs = (0 until jobs).filter { active[it] }
+                if (activeJobs.size <= 1) break
+                val hi = minOf(games, doneGames + GamesSearch.POST_WAVE)
+                val wave = ArrayList<G>(activeJobs.size * (hi - doneGames))
+                for (j in activeJobs) {
+                    val st = states[j]; val q0 = q0s[j]; val (race0, pips0) = rps[j]
+                    for (g in doneGames until hi) wave += G(g, j, st.copyOf(), q0, race0, pips0, owner, v, SplittableRandom(seed * 1_000_003L + g), firsts?.get(j), true)
+                }
+                val per = (wave.size + lanes - 1) / lanes
+                val ok = lanePool.invokeAll((0 until lanes).map { l ->
+                    Callable { laneSet[l].run(wave.subList(minOf(wave.size, l * per), minOf(wave.size, (l + 1) * per)), a, b, crawford, turns, weights, roll, mon) }
+                }).all { it.get() }
+                if (!ok) return null
+                for (x in wave) res[x.job][x.g] = x.result
+                doneGames = hi
+                if (doneGames < games && GamesSearch.prunePosts(res, active, droppedEmg, doneGames, a, b, crawford, v, met0)) break
+            }
+            val out = List(jobs) { j ->
+                if (!droppedEmg[j].isNaN()) droppedEmg[j]
+                else emg(a, b, crawford, (0 until doneGames).sumOf { res[j][it] } / doneGames, v)
+            }
+            return out to games
+        }
+        val all = ArrayList<G>(states.size * games)
+        for ((j, st) in states.withIndex()) {
+            val q0 = q0s[j]; val (race0, pips0) = rps[j]
+            for (g in 0 until games) all += G(g, j, st.copyOf(), q0, race0, pips0, owner, v, SplittableRandom(seed * 1_000_003L + g), firsts?.get(j), true)
+        }
         val per = (all.size + lanes - 1) / lanes
         val ok = lanePool.invokeAll((0 until lanes).map { l ->
             Callable { laneSet[l].run(all.subList(minOf(all.size, l * per), minOf(all.size, (l + 1) * per)), a, b, crawford, turns, weights, roll, mon) }

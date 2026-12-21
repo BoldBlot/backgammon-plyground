@@ -26,8 +26,11 @@ class MatchCubeSearch(
     private val leaves = arrayOfNulls<MatchCube>(pow21(levels).toInt())
     private val memo = HashMap<Long, Double>()
 
-    /** Points the roll at [idx] won (1-3), or 0; anything else (a tree a stopped search left unfilled) reads as 0. */
-    private fun pts(level: Int, idx: Long): Int = tree[(offsets[level] + idx).toInt()].toInt().takeIf { it in 0..3 } ?: 0
+    /** Raw pts entry: -1 = pruned early (eval as leaf using slot idx * 21^(levels - level)), 1..3 = points won, 0 = live. */
+    private fun rawPts(level: Int, idx: Long): Int = tree[(offsets[level] + idx).toInt()].toInt()
+
+    /** Points the roll at [idx] won (1-3), or 0; anything else (a tree a stopped search left unfilled, or -1 pruned) reads as 0. */
+    private fun pts(level: Int, idx: Long): Int = rawPts(level, idx).takeIf { it in 0..3 } ?: 0
 
     /** Needs (side on roll, opponent) at a node of [level]: the root's side is on roll at even levels. */
     private fun needs(level: Int) = if (level % 2 == 0) a to b else b to a
@@ -61,9 +64,23 @@ class MatchCubeSearch(
         return if (minOf(dt, dp) > nd) minOf(dt, dp) else nd
     }
 
+    /** Leaf evaluation for a node pruned early at [level] whose data was stored in leaf [slot]. */
+    private fun leafPruned(slot: Int, level: Int, owner: CubeView, v: Int): Double {
+        val (me, them) = needs(level)
+        val o = leafStart + 7 * slot
+        val probs = List(5) { tree[o + it] }
+        val pips = tree[o + 6].toDouble()
+        val x = if (tree[o + 5] == 0f) 0.68 else (0.55 + 0.00125 * pips).coerceIn(0.6, 0.7)
+        val mc = MatchCube(met, probs, me, them, crawford, x)
+        if (!canDouble(owner, v, me)) return mc.cubeful(owner, v)
+        val (nd, dt, dp) = mc.decision(owner, v)
+        return if (minOf(dt, dp) > nd) minOf(dt, dp) else nd
+    }
+
     /** MWC of the side on roll at node [idx] of [level] (0 = the root), its cube decision included. */
     private fun value(level: Int, idx: Long, owner: CubeView, v: Int): Double {
         if (level == levels) return leaf(idx, owner, v)
+        if (level > 0 && rawPts(level, idx) == -1) return leafPruned((idx * pow21(levels - level)).toInt(), level, owner, v)
         val key = ((idx * levels + level) * 3 + owner.ordinal) * 64 + Integer.numberOfTrailingZeros(v)
         memo[key]?.let { return it }
         val need = needs(level).first
@@ -112,6 +129,10 @@ class MatchCubeSearch(
 
     private fun nodeProbs(level: Int, idx: Long): DoubleArray {
         if (level == levels) { val o = leafStart + 7 * idx.toInt(); return DoubleArray(5) { tree[o + it].toDouble() } }
+        if (level > 0 && rawPts(level, idx) == -1) {
+            val o = leafStart + 7 * (idx * pow21(levels - level)).toInt()
+            return DoubleArray(5) { tree[o + it].toDouble() }
+        }
         val acc = DoubleArray(5)
         for (r in 0 until 21) {
             val c = idx * 21 + r

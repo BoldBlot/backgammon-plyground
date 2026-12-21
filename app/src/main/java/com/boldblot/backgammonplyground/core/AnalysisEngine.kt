@@ -179,7 +179,7 @@ enum class GameSearch(
 
     companion object {
         /** A cube decision [plies] settles by this much (normalized equity) is not played out. */
-        const val CUBE_CLEAR = 0.1f
+        const val CUBE_CLEAR = 0.06f
         val checker: List<GameSearch> get() = entries.filter { !it.cube }
         val cubes: List<GameSearch> get() = entries.filter { it.cube }
         fun of(code: Int): GameSearch? = entries.firstOrNull { it.code == code }

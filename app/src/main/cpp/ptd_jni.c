@@ -23,7 +23,7 @@ typedef struct {
     volatile int stop;          /* nativeSetStop: abandon this handle's running search */
 } handle;
 
-static jfloatArray cube_tree(JNIEnv *env, jlong ptr, jintArray state, jint levels, jfloatArray weights, jintArray statesOut);
+static jfloatArray cube_tree(JNIEnv *env, jlong ptr, jintArray state, jint levels, jfloatArray weights, jintArray statesOut, int skip_dd, int l3_keep_pct);
 
 static void from_state(const BoardState *s, jint *v)
 {
@@ -278,23 +278,32 @@ FN(nativePlay)(JNIEnv *env, jclass cls, jlong ptr, jintArray io, jint d1, jint d
 JNIEXPORT jfloatArray JNICALL
 FN(nativeCubeTree)(JNIEnv *env, jclass cls, jlong ptr, jintArray state, jint levels, jfloatArray weights)
 {
-    return cube_tree(env, ptr, state, levels, weights, NULL);
+    return cube_tree(env, ptr, state, levels, weights, NULL, 0, 0);
+}
+
+/* nativeCubeTree with optional selective level-3 pruning (4-ply fast). */
+JNIEXPORT jfloatArray JNICALL
+FN(nativeCubeTreeSelective)(JNIEnv *env, jclass cls, jlong ptr, jintArray state, jint levels, jfloatArray weights, jint skipDd, jint l3KeepPct)
+{
+    return cube_tree(env, ptr, state, levels, weights, NULL, skipDd, l3KeepPct);
 }
 
 /* nativeCubeTree, and in statesOut (int[29 x 21^levels]) each live leaf's position (zeros elsewhere). */
 JNIEXPORT jfloatArray JNICALL
 FN(nativeCubeTreeStates)(JNIEnv *env, jclass cls, jlong ptr, jintArray state, jint levels, jfloatArray weights, jintArray statesOut)
 {
-    return cube_tree(env, ptr, state, levels, weights, statesOut);
+    return cube_tree(env, ptr, state, levels, weights, statesOut, 0, 0);
 }
 
-static jfloatArray cube_tree(JNIEnv *env, jlong ptr, jintArray state, jint levels, jfloatArray weights, jintArray statesOut)
+static jfloatArray cube_tree(JNIEnv *env, jlong ptr, jintArray state, jint levels, jfloatArray weights, jintArray statesOut, int skip_dd, int l3_keep_pct)
 {
     handle *h = (handle *)(intptr_t)ptr;
     ptd_engine e;
     float w[10];
     if (!h || levels < 1 || levels > PTD_MAX_PLIES - 1 || (*env)->GetArrayLength(env, state) != STATE_INTS) return NULL;
     if (!with_weights(env, h, weights, &e, w)) return NULL;
+    e.skip_dd = skip_dd;
+    e.l3_keep_pct = l3_keep_pct;
     jint v[STATE_INTS];
     (*env)->GetIntArrayRegion(env, state, 0, STATE_INTS, v);
     BoardState s;

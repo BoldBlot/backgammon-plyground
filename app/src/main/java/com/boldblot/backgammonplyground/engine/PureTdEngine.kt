@@ -250,7 +250,10 @@ class PureTdEngine(
             return PostEval(postEquity(post, ctx, probs), probs)
         }
         val levels = plies - 1
-        val tree = PureTdNative.nativeCubeTree(handle, state(post, opp, 0), levels, matchWeights(ctx, opp)) ?: error("PureTD cube search failed")
+        val tree = (if (levels == 3 && selectiveL3 in 1..99)
+            PureTdNative.nativeCubeTreeSelective(handle, state(post, opp, 0), levels, matchWeights(ctx, opp), 1, selectiveL3)
+        else
+            PureTdNative.nativeCubeTree(handle, state(post, opp, 0), levels, matchWeights(ctx, opp))) ?: error("PureTD cube search failed")
         val search = MatchCubeSearch(met, tree, levels, away(ctx, opp), away(ctx, mover), ctx.crawford)
         val probs = invertProbs(search.probs())
         val mine = MatchCube(met, probs, away(ctx, mover), away(ctx, opp), ctx.crawford, cubeLife(post))
@@ -322,7 +325,9 @@ class PureTdEngine(
         val w = matchWeights(ctx, me)
         val n = MatchCubeSearch.pow21(levels).toInt()
         val states = if (b30) IntArray(29 * n) else null
-        val tree = (if (states != null) PureTdNative.nativeCubeTreeStates(handle, root, levels, w, states) else PureTdNative.nativeCubeTree(handle, root, levels, w))
+        val tree = (if (states != null) PureTdNative.nativeCubeTreeStates(handle, root, levels, w, states)
+        else if (levels == 3 && selectiveL3 in 1..99) PureTdNative.nativeCubeTreeSelective(handle, root, levels, w, 1, selectiveL3)
+        else PureTdNative.nativeCubeTree(handle, root, levels, w))
             ?: error("PureTD cube search failed")
         val plain = MatchCubeSearch(met, tree, levels, away(ctx, me), away(ctx, Player.other(me)), ctx.crawford)
         val b = states?.let { MatchCubeSearch(met, tree, levels, away(ctx, me), away(ctx, Player.other(me)), ctx.crawford, leafLives(tree, levels, it)) }

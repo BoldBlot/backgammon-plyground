@@ -35,7 +35,7 @@ object DepthAccuracy {
     fun cube(d: Depth): Loss? {
         val s = d.search
         if (s != null && GameSearch.isTRoller(s)) return when (s.games) {
-            48 -> Loss((1.05 + 1.57) / 2); 144 -> Loss((0.82 + 1.39) / 2); else -> Loss(TOP_CUBE)
+            48 -> Loss((0.97 + 1.53) / 2); 144 -> Loss((0.82 + 1.39) / 2); else -> Loss(TOP_CUBE)
         }
         if (s != null) return Loss((0.70 + 1.20) / 2, estimated = true)
         return when (d.plies) {

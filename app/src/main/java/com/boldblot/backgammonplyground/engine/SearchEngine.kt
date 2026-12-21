@@ -257,11 +257,11 @@ abstract class SearchEngine : AnalysisEngine {
         val depthOf = Depth.of(plies)
         var stopped = false
         val search = depthOf.search
-        // Fast depths (codes 24, 34, 44): a funnel without games.
+        // Fast depths (codes 24, 34, 44): tighter funnel tuned on TB8200 (adaptive min at stage 0, plus selective L3 at 44).
         val fastStages = if (search == null && depthOf.filter == MoveFilter.FAST && depthOf.plies >= 2) when (depthOf.plies) {
-            2 -> listOf(Triple(2, 0.08f, 8))
-            3 -> listOf(Triple(2, 0.16f, 16), Triple(3, 0.08f, 8))
-            else -> listOf(Triple(2, 0.16f, 16), Triple(3, 0.08f, 8), Triple(4, 0.04f, 3))
+            2 -> listOf(Triple(2, 0.06f, 5))
+            3 -> listOf(Triple(2, 0.12f, 8), Triple(3, 0.05f, 5))
+            else -> listOf(Triple(2, 0.12f, 8), Triple(3, 0.05f, 5), Triple(4, 0.025f, 3))
         } else null
         if (fastStages == null && depthOf.plies >= 2 && posts.size > 1 && !decided(probs, ctx) && !exactAtOnePly(ctx, posts) && search == null) {
             val within = depthOf.filter.within
@@ -302,8 +302,14 @@ abstract class SearchEngine : AnalysisEngine {
             for ((n, st) in stages.withIndex()) {
                 val best = alive.maxOf { eq[it] }
                 val byEq = alive.sortedByDescending { eq[it] }
-                // The first stage always takes the best few, as the plain search does: a window alone can drop the right move by a hair.
-                val keep = (byEq.filter { eq[it] >= best - st.second }.take(st.third) + (if (n == 0) byEq.take(MIN_SEARCHED) else emptyList()) +
+                // Stage 0 keeps the best few; fast funnels use an adaptive floor (3, dropping to 1 when 1-ply is clear by >0.16).
+                val effMin = if (n == 0) {
+                    if (fastStages != null) {
+                        val gap1 = if (byEq.size >= 2) eq[byEq[0]] - eq[byEq[1]] else Float.POSITIVE_INFINITY
+                        if (gap1 > FAST_ADAPTIVE_GAP) 1 else FAST_MIN_SEARCHED
+                    } else MIN_SEARCHED
+                } else 0
+                val keep = (byEq.filter { eq[it] >= best - st.second }.take(st.third) + (if (effMin > 0) byEq.take(effMin) else emptyList()) +
                     listOfNotNull(playedIdx.takeIf { it >= 0 })).distinct()
                 if (blend > 0f && st.first == 0 && !ranDeep) break
                 // Background, gate only: the plays stay at the plies searched; the games wait for a tap.
@@ -314,7 +320,9 @@ abstract class SearchEngine : AnalysisEngine {
                 val final = n == stages.lastIndex
                 val code = if (final) plies else Depth(st.first, MoveFilter.WIDE).code
                 if (st.first > 0) {
-                    val evals = deeper(board, ctx, keep.map { posts[it] }, st.first, "${st.first}-ply on ${plays(keep.size)}")
+                    selectiveL3 = if (fastStages != null && st.first == 4) FAST_CHECKER_L3_PCT else 0
+                    if (selectiveL3 > 0) AppLog.i("Fast 4-ply checkers: selective level 3 keeps $selectiveL3% on ${plays(keep.size)}")
+                    val evals = try { deeper(board, ctx, keep.map { posts[it] }, st.first, "${st.first}-ply on ${plays(keep.size)}") } finally { selectiveL3 = 0 }
                     if (evals == null) { stopped = true; break }
                     keep.forEachIndexed { j, i -> probs[i] = evals[j].probs; eq[i] = evals[j].equity; depth[i] = code }
                     // A clear decision (the second play is farther than the gap): no games. The plays keep the plies' depth.
@@ -402,6 +410,12 @@ abstract class SearchEngine : AnalysisEngine {
      */
     protected var leafLife = false
 
+    /**
+     * Selective level-3 keep percentage (1..99) for fast 4-ply match searches (0 = exact full tree).
+     * Set around the 4-ply stage of [MoveFilter.FAST] checker (50%) and cube (70%) searches.
+     */
+    protected var selectiveL3 = 0
+
     /** How close a cube decision is: |min(DT, DP) - ND| when the cube can be turned, and |DT - DP| (the take). */
     private fun margin(e: CubeEval): Float {
         val take = abs(e.doubleTake - e.doublePass)
@@ -422,12 +436,13 @@ abstract class SearchEngine : AnalysisEngine {
         if (mon?.stop != true) clearStop()
         val d = Depth.of(code)
         val match = ctx.matchLength > 0
-        // Fast (2-4 ply): the shallow stage first, deeper only while the decision is close. Matches: 2-ply, 3-ply if 2-ply is
-        // within 0.04, 4-ply if 3-ply is within 0.02. Unlimited games at 4-ply: 3-ply, then 4-ply if within 0.04.
+        // Fast (2-4 ply): matches bypass 2-ply to avoid the even-ply anomaly (1-ply, 3-ply if within 0.08, 4-ply if within 0.02);
+        // 2-ply fast stays 2-ply. Unlimited games at 4-ply: 3-ply, then 4-ply if within 0.04.
         val fast = d.search == null && d.filter == MoveFilter.FAST && d.plies >= 2
         val stages: List<Pair<Int, Float>> = when {
+            fast && d.plies == 2 -> listOf(2 to 0f)
             fast && !match && d.plies == 4 -> listOf(3 to 0.04f, 4 to 0f)
-            fast -> listOf(2 to 0.04f, 3 to 0.02f, 4 to 0f).filter { it.first <= d.plies }
+            fast -> listOf(1 to 0.08f, 3 to 0.02f, 4 to 0f).filter { it.first <= d.plies }
             // Watched, 4-ply comes after 3-ply: stopped, it still has the 3-ply decision to show.
             mon != null && d.plies == 4 -> listOf(3 to Float.POSITIVE_INFINITY, 4 to 0f)
             else -> listOf(d.plies to 0f)
@@ -440,7 +455,9 @@ abstract class SearchEngine : AnalysisEngine {
             mon?.report("Cube decision, $n-ply", 0, 0)
             // 30B on the 3-ply levels of match play (plain or fast), not on the games searches' 3-ply check.
             leafLife = match && n == 3 && d.plies == 3 && d.search == null
-            val e = try { computeCube(board, ctx, Depth(n).code) } finally { leafLife = false }
+            selectiveL3 = if (fast && match && n == 4) FAST_CUBE_L3_PCT else 0
+            if (selectiveL3 > 0) AppLog.i("Fast 4-ply cube: selective level 3 keeps $selectiveL3%")
+            val e = try { computeCube(board, ctx, Depth(n).code) } finally { leafLife = false; selectiveL3 = 0 }
             if (mon?.stop == true) { stopped = true; break }
             res = e
             at = if (n == d.plies) code else Depth(n, if (fast) MoveFilter.FAST else MoveFilter.ALL).code
@@ -542,6 +559,13 @@ abstract class SearchEngine : AnalysisEngine {
 
         /** The default of [gamesGap] (it was the error floor before build 86). */
         const val DEFAULT_GAMES_GAP = 0.005f
+
+        /** Fast checker funnel stage-0 floor (3, dropping to 1 when 1-ply #1-#2 exceeds [FAST_ADAPTIVE_GAP]). */
+        const val FAST_MIN_SEARCHED = 3
+        const val FAST_ADAPTIVE_GAP = 0.16f
+        /** Selective level-3 keep % for fast 4-ply match searches (0 = exact). */
+        const val FAST_CHECKER_L3_PCT = 50
+        const val FAST_CUBE_L3_PCT = 70
 
         /** Standard deviation of the noise added to each equity (weaker levels). */
         fun levelNoise(level: CpuLevel): Double = when (level) {

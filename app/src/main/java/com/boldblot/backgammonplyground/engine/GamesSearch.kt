@@ -1,5 +1,6 @@
 package com.boldblot.backgammonplyground.engine
 
+import com.boldblot.backgammonplyground.AppLog
 import com.boldblot.backgammonplyground.core.CubeView
 import com.boldblot.backgammonplyground.core.MatchCube
 import com.boldblot.backgammonplyground.core.MatchEquityTable
@@ -299,6 +300,62 @@ internal class GamesSearch(private val handle: Long) {
         val rp = states.map { raceAndPips(it) }
         // D: the opponent's first move of each game chosen at 2-ply, from its side (aways swapped, cube owner flipped, its weights first).
         val firsts = if (!d) null else postFirsts(states, a, b, crawford, owner, v, threads)
+        if (states.size >= 2 && games > POST_WAVE) {
+            val jobs = states.size
+            val res = Array(jobs) { DoubleArray(games) }
+            val active = BooleanArray(jobs) { true }
+            val droppedEmg = DoubleArray(jobs) { Double.NaN }
+            val doneCount = AtomicInteger(0)
+            mon?.report(WHAT, 0, games)
+            var doneGames = 0
+            while (doneGames < games && mon?.stop != true) {
+                val activeJobs = (0 until jobs).filter { active[it] }
+                if (activeJobs.size <= 1) break
+                val hi = minOf(games, doneGames + POST_WAVE)
+                val next = AtomicInteger(doneGames)
+                val ok = BooleanArray(hi - doneGames)
+                val n = threads.coerceIn(1, hi - doneGames)
+                val tasks = (0 until n).map { k ->
+                    Callable {
+                        workerInit?.invoke()
+                        while (true) {
+                            val g = next.getAndIncrement()
+                            if (g >= hi || mon?.stop == true) break
+                            var good = true
+                            for (job in activeJobs) {
+                                val vl = set.game(k, g, states[job], qs[job], rp[job].first, rp[job].second, owner, v, true, firsts?.get(job))
+                                if (vl.isNaN()) { good = false; break }
+                                res[job][g] = vl
+                            }
+                            if (good) {
+                                ok[g - doneGames] = true
+                                mon?.report(WHAT, doneCount.incrementAndGet(), games)
+                            }
+                        }
+                    }
+                }
+                requireNotNull(pool).invokeAll(tasks).forEach { it.get() }
+                if (mon?.stop == true || !ok.all { it }) {
+                    // Stopped mid-wave: return partial results over completed prefix if enough games finished.
+                    var prefix = doneGames
+                    while (prefix < hi && ok[prefix - doneGames]) prefix++
+                    if (prefix < minOf(MIN_GAMES, games)) return null
+                    val out = List(jobs) { j ->
+                        if (!droppedEmg[j].isNaN()) droppedEmg[j]
+                        else emg(a, b, crawford, (0 until prefix).sumOf { res[j][it] } / prefix, v)
+                    }
+                    return out to prefix
+                }
+                doneGames = hi
+                if (doneGames < games && prunePosts(res, active, droppedEmg, doneGames, a, b, crawford, v, mets[0])) break
+            }
+            if (doneGames < minOf(MIN_GAMES, games)) return null
+            val out = List(jobs) { j ->
+                if (!droppedEmg[j].isNaN()) droppedEmg[j]
+                else emg(a, b, crawford, (0 until doneGames).sumOf { res[j][it] } / doneGames, v)
+            }
+            return out to games // complete answer (stopped early by paired JSD rule)
+        }
         val r = play(states.size, games, threads, mon, workerInit) { k, job, g -> set.game(k, g, states[job], qs[job], rp[job].first, rp[job].second, owner, v, true, firsts?.get(job)) }
         val n = r[0].size
         if (n < minOf(MIN_GAMES, games)) return null
@@ -421,6 +478,44 @@ internal class GamesSearch(private val handle: Long) {
         const val FAST_Z = 3.5
         const val STOP_FIRST = 72
         const val STOP_STEP = 36
+        /** Checker T-Roller paired JSD early stopping: checked after each 36-game stratified wave (shared by CPU & GPU paths). */
+        const val POST_JSD_Z = 2.5
+        const val POST_WAVE = 36
+        const val POST_MIN_GAP = 0.002
+
+        /**
+         * Drops active checker candidates whose paired difference to the current wave leader exceeds [POST_JSD_Z] standard
+         * errors and [POST_MIN_GAP] EMG across the first [m] common-dice games. Returns true when at most one candidate remains.
+         */
+        fun prunePosts(
+            res: Array<DoubleArray>, active: BooleanArray, droppedEmg: DoubleArray, m: Int,
+            a: Int, b: Int, crawford: Boolean, v: Int, met: MatchEquityTable,
+        ): Boolean {
+            val activeJobs = active.indices.filter { active[it] }
+            if (activeJobs.size <= 1) return true
+            val win = met.after(a, b, crawford, v, 0); val lose = met.after(a, b, crawford, 0, v)
+            val scale = (win - lose) / 2.0
+            fun toEmg(mwc: Double) = if (win - lose < 1e-12) 0.0 else (2 * mwc - (win + lose)) / (win - lose)
+            val means = DoubleArray(active.size)
+            for (j in activeJobs) {
+                var s = 0.0; for (i in 0 until m) s += res[j][i]
+                means[j] = s / m
+            }
+            val best = activeJobs.maxBy { means[it] }
+            for (j in activeJobs) {
+                if (j == best) continue
+                val md = means[best] - means[j]
+                var s2 = 0.0
+                for (i in 0 until m) { val d = (res[best][i] - res[j][i]) - md; s2 += d * d }
+                val seD = sqrt(s2 / m / (m - 1))
+                if (md > POST_JSD_Z * seD && (scale <= 1e-12 || md > POST_MIN_GAP * scale)) {
+                    active[j] = false
+                    droppedEmg[j] = toEmg(means[j])
+                    AppLog.i("Checker games: play ${j + 1} dropped after $m games (gap ${"%.4f".format(md)}, ${active.count { it }} left)")
+                }
+            }
+            return active.count { it } <= 1
+        }
 
         /**
          * The cube decision of the first [m] games (r0: No double, r1: Double/take, match-winning chance of ours) is clear: No double against

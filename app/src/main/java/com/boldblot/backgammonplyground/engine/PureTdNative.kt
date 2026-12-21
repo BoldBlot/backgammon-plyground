@@ -31,6 +31,8 @@ object PureTdNative {
      * won at every node (level 1 first), then 7 floats per leaf (on-roll probabilities, race, average pips).
      */
     @JvmStatic external fun nativeCubeTree(handle: Long, state: IntArray, levels: Int, matchWeights: FloatArray?): FloatArray?
+    /** [nativeCubeTree] with optional selective level-3 pruning (4-ply fast). */
+    @JvmStatic external fun nativeCubeTreeSelective(handle: Long, state: IntArray, levels: Int, matchWeights: FloatArray?, skipDd: Int, l3KeepPct: Int): FloatArray?
     /** [nativeCubeTree], and in [statesOut] (int[29 x 21^levels]) the position at each live leaf (30B). */
     @JvmStatic external fun nativeCubeTreeStates(handle: Long, state: IntArray, levels: Int, matchWeights: FloatArray?, statesOut: IntArray): FloatArray?
     /**

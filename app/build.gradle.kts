@@ -50,8 +50,8 @@ android {
         targetSdk = 36
         // Play's upload code: one more for every bundle uploaded to Play (internal or closed). It is
         // also the build number the app shows, and each upload moves the version's last digit on.
-        versionCode = 162
-        versionName = "0.11.17"
+        versionCode = 163
+        versionName = "0.11.18"
         buildConfigField("String", "BUILD_LABEL", "\"$versionCode\"")
         buildConfigField("String", "GPU_CODE", "\"$gpuCode\"")
         buildConfigField("String", "PURETD_VERSION", "\"$puretdVersion\"")

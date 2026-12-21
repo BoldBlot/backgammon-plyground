@@ -741,9 +741,9 @@ private const val GPU_CODE_102_107 = "17056f7bc687"
  * is off by default and has its own luck net, which the network check does not use); the build after 0.11.10 (463741a59569) played the roll thrown low die first
  * on the processor and in the check, as the GPU does (build 155's check compared the other order and failed at random on ties, see
  * [GPU_CODE_FLAKY_CHECK]); splitting the persistent worker pool by priority class (d6f32f8c3f8f) keeps bit-identical results (the GPU
- * parity tests pass unchanged).
+ * parity tests pass unchanged); the selective L3 pruning, batch dedup and checker T-Roller waves (afe98f1e0e8f) keep CPU/GPU parity.
  */
-private val GPU_CODE_SAME_GAMES = setOf(GPU_CODE_102_107, "3f23f7f327da", "7da79f923330", "217bcdd55329", "395a78682b4e", "463741a59569", "d6f32f8c3f8f")
+private val GPU_CODE_SAME_GAMES = setOf(GPU_CODE_102_107, "3f23f7f327da", "7da79f923330", "217bcdd55329", "395a78682b4e", "463741a59569", "d6f32f8c3f8f", "afe98f1e0e8f")
 
 /** Build 155's GPU check failed at random (about one run in two) on exact ties: a "none" it stored is not a verdict on the phone. */
 private const val GPU_CODE_FLAKY_CHECK = "395a78682b4e"

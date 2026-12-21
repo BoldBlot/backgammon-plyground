@@ -15,17 +15,25 @@ typedef struct {
     float p[5];         /* the mover's probabilities after its play (win_probs of a finished game) */
     float q[5];         /* the raw network output for the side on roll in st (set where hasq) */
     int pts;            /* points won by the mover if its play ended the game */
-    unsigned char live, hasq;   /* live: a game still going, to be searched on */
+    unsigned char live, hasq, pruned;   /* live: a game still going; pruned: stopped at L2, evaluated directly */
 } Node;
 
 /* Per-thread buffers of the expansion. */
 #define XROWS 384           /* rows (plays) gathered before a network call; one group may have up to MAX_KIDS */
+#define BDEDUP_BITS 13      /* 8192 slots (> MAX_KIDS + XROWS = 4480): cross-roll intra-batch dedup before NN eval */
+#define BDEDUP_CAP (1 << BDEDUP_BITS)
+#define BDEDUP_MASK (BDEDUP_CAP - 1)
 typedef struct {
     BoardState kst[MAX_KIDS + XROWS];
     int kpts[MAX_KIDS + XROWS];
     float q[(MAX_KIDS + XROWS) * 5];
     BoardState live[MAX_KIDS + XROWS];
     int at[MAX_KIDS + XROWS];
+    BoardState uniq[MAX_KIDS + XROWS];
+    int umap[MAX_KIDS + XROWS];
+    float uq[(MAX_KIDS + XROWS) * 5];
+    int htab[BDEDUP_CAP];
+    int hused[MAX_KIDS + XROWS];
     float pp[MAX_KIDS * 5], mv[MAX_KIDS];
     BoardState mst[MAX_KIDS];       /* cache misses */
     float mq[MAX_KIDS * 5];
@@ -35,7 +43,10 @@ typedef struct {
 
 static xbuf *tls_xbuf(void) {
     static _Thread_local xbuf *b;
-    if (!b) b = malloc(sizeof *b);
+    if (!b) {
+        b = malloc(sizeof *b);
+        if (b) for (int i = 0; i < BDEDUP_CAP; i++) b->htab[i] = -1;
+    }
     return b;
 }
 
@@ -166,12 +177,32 @@ static void exp_flush(const exp_pool *x, scratch *sc, xbuf *b, const xgrp *g, in
         } else if (x->need_q) { b->live[m] = b->kst[g[gi].off]; b->at[m++] = g[gi].off; }
     }
     if (m) {
-        float *q = sc->q5;      /* up to XROWS + MAX_KIDS rows: evaluate in pieces */
-        for (int m0 = 0; m0 < m; m0 += MAX_KIDS) {
-            int mm = m - m0 < MAX_KIDS ? m - m0 : MAX_KIDS;
-            onroll_cached(e, sc, b, b->live + m0, mm, q);
-            for (int j = 0; j < mm; j++) memcpy(b->q + 5 * b->at[m0 + j], q + 5 * j, 5 * sizeof(float));
+        float *q = sc->q5;      /* deduplicate identical post-move boards across rolls before cache/NN lookup */
+        int nu = 0, nused = 0;
+        for (int j = 0; j < m; j++) {
+            uint64_t h = state_hash(&b->live[j]);
+            for (int pos = (int)(h & BDEDUP_MASK);; pos = (pos + 1) & BDEDUP_MASK) {
+                int id = b->htab[pos];
+                if (id < 0) {
+                    b->htab[pos] = nu;
+                    b->hused[nused++] = pos;
+                    b->uniq[nu] = b->live[j];
+                    b->umap[j] = nu++;
+                    break;
+                }
+                if (!memcmp(&b->uniq[id], &b->live[j], sizeof(BoardState))) {
+                    b->umap[j] = id;
+                    break;
+                }
+            }
         }
+        for (int i = 0; i < nused; i++) b->htab[b->hused[i]] = -1;
+        for (int u0 = 0; u0 < nu; u0 += MAX_KIDS) {
+            int uu = nu - u0 < MAX_KIDS ? nu - u0 : MAX_KIDS;
+            onroll_cached(e, sc, b, b->uniq + u0, uu, q);
+            memcpy(b->uq + 5 * u0, q, (size_t)uu * 5 * sizeof(float));
+        }
+        for (int j = 0; j < m; j++) memcpy(b->q + 5 * b->at[j], b->uq + 5 * b->umap[j], 5 * sizeof(float));
     }
     for (int gi = 0; gi < ng; gi++) {
         const BoardState *s = &x->par[g[gi].par].st;
@@ -275,16 +306,72 @@ static void expand_level(const ptd_engine *e, const Node *par, int n, Node *kid,
     free(rep); free(reps);
 }
 
+typedef struct { int idx; float score; } prune_item;
+static int cmp_prune_desc(const void *a, const void *b) {
+    const prune_item *x = (const prune_item *)a, *y = (const prune_item *)b;
+    if (x->score > y->score) return -1;
+    if (x->score < y->score) return 1;
+    return x->idx - y->idx;
+}
+
+/* Selective level-3 pruning (4-ply fast): skip double x double branches and keep the top l3_keep_pct%
+ * of live level-2 nodes per root ranked by branch probability weight * tactical volatility. */
+static void prune_level2(const ptd_engine *e, Node **lev, int nroots, long n) {
+    Node *cur = lev[2];
+    if (e->skip_dd) {
+        for (long i = 0; i < n; i++) {
+            if (!cur[i].live || !cur[i].hasq) continue;
+            int rem = (int)(i % 441), r1 = rem / 21, r2 = rem % 21;
+            if (D1[r1] == D2[r1] && D1[r2] == D2[r2]) { cur[i].live = 0; cur[i].pruned = 1; }
+        }
+    }
+    if (e->l3_keep_pct > 0 && e->l3_keep_pct < 100) {
+        prune_item items[441];
+        for (int rt = 0; rt < nroots; rt++) {
+            int cnt = 0;
+            long base = (long)rt * 441;
+            for (int rem = 0; rem < 441; rem++) {
+                long i = base + rem;
+                if (!cur[i].live || !cur[i].hasq) continue;
+                int r1 = rem / 21, r2 = rem % 21;
+                float bw = roll_w(r1) * roll_w(r2);
+                const Node *par = &lev[1][i / 21];
+                float swing = 0.0f;
+                if (par->hasq) {
+                    float vc = mover_value(e, par->st.turn, cur[i].p);
+                    float vp = mover_value(e, par->st.turn, par->q);
+                    swing = fabsf(vc - vp);
+                }
+                float q0 = cur[i].q[0], unc = q0 * (1.0f - q0);
+                float race = 0.0f, pips = 0.0f;
+                race_and_pips(&cur[i].st, &race, &pips);
+                float vol = (0.05f + swing + 0.5f * unc) * (race > 0.5f ? 0.5f : 1.0f);
+                items[cnt].idx = rem; items[cnt].score = bw * vol; cnt++;
+            }
+            if (cnt <= 1) continue;
+            qsort(items, (size_t)cnt, sizeof(prune_item), cmp_prune_desc);
+            int keep = (cnt * e->l3_keep_pct + 99) / 100;
+            if (keep < 1) keep = 1;
+            for (int j = keep; j < cnt; j++) {
+                long i = base + items[j].idx;
+                cur[i].live = 0; cur[i].pruned = 1;
+            }
+        }
+    }
+}
+
 /* The forest of `nroots` roots, `levels` levels deep: lev[k] has nroots * 21^k nodes (lev[0] the roots, live where the game goes on). */
 static void build_levels(const ptd_engine *e, const BoardState *roots, int nroots, int levels, Node **lev, int need_q_last) {
     lev[0] = calloc(nroots, sizeof(Node));
     for (int i = 0; i < nroots; i++) { lev[0][i].st = roots[i]; lev[0][i].live = game_points(&roots[i]) == 0; }
+    int selective_l3 = levels == 3 && (e->skip_dd || (e->l3_keep_pct > 0 && e->l3_keep_pct < 100));
     long n = nroots;
     for (int k = 1; k <= levels; k++) {
         lev[k] = malloc(n * 21 * sizeof(Node));
-        expand_level(e, lev[k - 1], (int)n, lev[k], k == levels && need_q_last);
+        expand_level(e, lev[k - 1], (int)n, lev[k], (k == levels && need_q_last) || (selective_l3 && k <= 2));
         n *= 21;
         if (e->stop && *e->stop) { for (int j = k + 1; j <= levels; j++) lev[j] = NULL; return; }
+        if (selective_l3 && k == 2) prune_level2(e, lev, nroots, n);
     }
 }
 
@@ -306,7 +393,7 @@ static void bfs_post_probs(const ptd_engine *e, const BoardState *s, int n, int 
         float *up = malloc(nk * 5 * sizeof(float));
         for (long i = 0; i < nk; i++) {
             const Node *nd = &lev[k][i];
-            if (k > 0 && nd->pts) { memcpy(up + 5 * i, nd->p, 5 * sizeof(float)); continue; }      /* a finished game */
+            if (k > 0 && (nd->pts || nd->pruned)) { memcpy(up + 5 * i, nd->p, 5 * sizeof(float)); continue; }      /* finished or pruned early */
             if (k == 0 && !nd->live) { win_probs(game_points(&nd->st), up + 5 * i); continue; }
             float acc[5] = {0};
             for (int r = 0; r < 21; r++)
@@ -330,7 +417,7 @@ static void bfs_cube_tree(const ptd_engine *e, const BoardState *s, int levels, 
     for (int k = 1; k <= levels; k++) {
         n *= 21;
         long off = level_offset(k);
-        for (long i = 0; i < n; i++) pts[off + i] = lev[k][i].pts;
+        for (long i = 0; i < n; i++) pts[off + i] = lev[k][i].pruned ? -1 : lev[k][i].pts;
     }
     for (long i = 0; i < n; i++) {
         const Node *nd = &lev[levels][i];
@@ -340,6 +427,21 @@ static void bfs_cube_tree(const ptd_engine *e, const BoardState *s, int levels, 
         memcpy(o, nd->q, 5 * sizeof(float));
         race_and_pips(&nd->st, &o[5], &o[6]);
         if (states) states[i] = nd->st;
+    }
+    /* Pruned internal nodes: store leaf data at their first descendant leaf slot (unused since unexpanded). */
+    long stride = n;
+    for (int k = 1; k < levels; k++) {
+        stride /= 21;
+        long nk = n / stride;
+        for (long i = 0; i < nk; i++) {
+            const Node *nd = &lev[k][i];
+            if (!nd->pruned) continue;
+            long slot = i * stride;
+            float *o = leaf + 7 * slot;
+            memcpy(o, nd->q, 5 * sizeof(float));
+            race_and_pips(&nd->st, &o[5], &o[6]);
+            if (states) states[slot] = nd->st;
+        }
     }
     free_levels(lev, levels);
 }
