@@ -14,6 +14,18 @@ object PureTdNative {
     @JvmStatic external fun nativeClose(handle: Long)
     /** A second engine on [handle]'s networks (they are read-only) with its own thread count; close it first. */
     @JvmStatic external fun nativeShare(handle: Long, threads: Int): Long
+    /**
+     * [handle]'s searches with the arithmetic of the GPU path (no fused multiply-add) and without the small network, bit for bit: for the
+     * played-out games of T-Roller and any handle whose values feed them, while the fast search is off. A handle starts with the fused arithmetic.
+     */
+    @JvmStatic external fun nativeSetExact(handle: Long)
+    /** Fused multiply-add for [handle]'s searches ([nativeSetExact] switches it off, with the small network). */
+    @JvmStatic external fun nativeSetFused(handle: Long, fused: Boolean)
+    /**
+     * The small prefilter network (the file at [path], loaded once per process) for [handle]'s searches, or off for null. False when the
+     * file cannot be loaded (then the setting is off).
+     */
+    @JvmStatic external fun nativeSetSmallNet(handle: Long, path: String?): Boolean
     /** Worker threads for [handle]'s next searches. */
     @JvmStatic external fun nativeSetThreads(handle: Long, threads: Int)
     /** Abandons ([stop]) the search running on [handle], from any thread; clear it before the next search. Its results are meaningless. */

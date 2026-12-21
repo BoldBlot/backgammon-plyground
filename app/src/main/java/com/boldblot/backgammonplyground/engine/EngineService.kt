@@ -109,6 +109,23 @@ class EngineService(private val context: Context) {
         AppLog.i("Fast T-Roller ${if (on) "on" else "off"} (${e.name}${if (on && e.name != PureTdNet.COMPACT.engineName) ", luck from the compact net" else ""})")
     }
 
+    /**
+     * Fast search ([com.boldblot.backgammonplyground.data.Settings.smallNet]): applied to every PureTD before its search ([applySmallNet]).
+     * It stays off when the small network's file fails to load.
+     */
+    @Volatile var smallNet: Boolean = false
+        set(v) { field = v; smallNetFailed = false }
+    /** The small network failed to load: not tried again until the setting changes. */
+    @Volatile private var smallNetFailed = false
+
+    private fun applySmallNet(e: PureTdEngine) {
+        val on = smallNet
+        if (e.smallNet == on || (on && smallNetFailed)) return
+        val ok = e.setSmallNet(if (on) File(PureTdNative.files(context), SMALL_NET_FILE).path else null)
+        if (on && !ok) { smallNetFailed = true; AppLog.error("Fast search: the small network failed to load (${e.name}); the search stays exact") }
+        else AppLog.i("Fast search ${if (on) "on" else "off"} (${e.name})")
+    }
+
     /** Money checker plays scored with the cubeful network ([PureTdEngine.cubefulCheckers]), for every PureTD. */
     @Volatile var cubefulCheckers: Boolean = true
 
@@ -359,7 +376,7 @@ class EngineService(private val context: Context) {
     /** [kind]'s engine: PureTD (a retired engine's choice is played and analyzed by PureTD). Call on the engine thread. */
     fun get(kind: EngineKind): SearchEngine {
         if (kind.retired && retiredAsked.add(kind)) AppLog.i("${kind.label} is no longer in the app: PureTD plays and analyzes instead")
-        return engine.also { it.cubefulCheckers = cubefulCheckers; applyFast(it) }
+        return engine.also { it.cubefulCheckers = cubefulCheckers; applyFast(it); applySmallNet(it) }
     }
 
     /**
@@ -524,6 +541,7 @@ class EngineService(private val context: Context) {
             PureTdNative.nativeSetThreads(b.handle, threads)
             b.engine.cubefulCheckers = cubefulCheckers
             applyFast(b.engine)
+            applySmallNet(b.engine)
             b.engine.gamesOnErrorsOnly = gamesOnErrorsOnly
             b.engine.gamesGap = gamesGap
             b.engine.raceDepth = race
@@ -545,6 +563,9 @@ class EngineService(private val context: Context) {
     }
 
     companion object {
+        /** The small network of the fast search (an asset of puretd/). */
+        const val SMALL_NET_FILE = "prob5_small.ptw"
+
         /** The background analysis' default: a quarter of the cores, at least 1. */
         fun defaultBackgroundThreads(cores: Int) = (cores / 4).coerceAtLeast(1)
         /**

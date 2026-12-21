@@ -38,6 +38,8 @@ typedef struct {
     BoardState mst[MAX_KIDS];       /* cache misses */
     float mq[MAX_KIDS * 5];
     int mat[MAX_KIDS];
+    unsigned char keep[MAX_KIDS + XROWS];   /* prefilter: rows for the main network */
+    float pv[MAX_KIDS + XROWS], pw[MAX_KIDS + XROWS], pg[MAX_KIDS + XROWS], pl[MAX_KIDS + XROWS];
 } xbuf;
 
 
@@ -94,6 +96,7 @@ void ptd_cache_clear(void) { atomic_fetch_add(&cache_gen, 1); }
 static uint64_t cache_ctx(const ptd_engine *e) {
     uint64_t x = (uint64_t)(uintptr_t)e->cubeless * 0x9E3779B97F4A7C15ULL;
     x ^= ((uint64_t)(uintptr_t)e->bearoff + 0x7F4A7C15ULL) * 0xC2B2AE3D27D4EB4FULL;
+    if (e->fused) x ^= 0xD6E8FEB86659FD93ULL;
     x ^= (uint64_t)atomic_load(&net_gen) * 0x165667B19E3779F9ULL ^ (uint64_t)atomic_load(&cache_gen) << 32;
     return x | 1;
 }
@@ -161,47 +164,57 @@ static void onroll_cached(const ptd_engine *e, scratch *sc, xbuf *b, const Board
     }
 }
 
+/* The network of `e` on the m gathered positions b->live, each distinct one once: b->uq[5 * b->umap[j]]. The small prefilter network
+ * is cheaper than the shared cache's bookkeeping is worth. */
+static void eval_unique(const ptd_engine *e, scratch *sc, xbuf *b, int m, int cached) {
+    int nu = 0, nused = 0;
+    for (int j = 0; j < m; j++) {
+        uint64_t h = state_hash(&b->live[j]);
+        for (int pos = (int)(h & BDEDUP_MASK);; pos = (pos + 1) & BDEDUP_MASK) {
+            int id = b->htab[pos];
+            if (id < 0) { b->htab[pos] = nu; b->hused[nused++] = pos; b->uniq[nu] = b->live[j]; b->umap[j] = nu++; break; }
+            if (!memcmp(&b->uniq[id], &b->live[j], sizeof(BoardState))) { b->umap[j] = id; break; }
+        }
+    }
+    for (int i = 0; i < nused; i++) b->htab[b->hused[i]] = -1;
+    for (int u0 = 0; u0 < nu; u0 += MAX_KIDS) {
+        int uu = nu - u0 < MAX_KIDS ? nu - u0 : MAX_KIDS;
+        if (cached) onroll_cached(e, sc, b, b->uniq + u0, uu, b->uq + 5 * u0); else onroll_probs(e, sc, b->uniq + u0, uu, b->uq + 5 * u0);
+    }
+}
+
 /* Evaluates the pending groups' rows and writes their chosen children. */
 static void exp_flush(const exp_pool *x, scratch *sc, xbuf *b, const xgrp *g, int ng, int total) {
     const ptd_engine *e = x->p.e;
-    int m = 0;
-    for (int j = 0; j < total; j++) b->kpts[j] = 0;
+    int m = 0, pre = e->pre != NULL;
+    for (int j = 0; j < total; j++) { b->kpts[j] = 0; b->keep[j] = 1; }
+    for (int gi = 0; gi < ng; gi++)
+        for (int k = 0; k < g[gi].n; k++) { int j = g[gi].off + k; b->kpts[j] = game_points(&b->kst[j]); }
+    if (pre) {      /* the small network on every roll with more than PRE_PLACES plays, then its best ones only */
+        for (int gi = 0; gi < ng; gi++) {
+            if (g[gi].n <= PRE_PLACES) continue;
+            for (int k = 0; k < g[gi].n; k++) { int j = g[gi].off + k; if (!b->kpts[j]) { b->live[m] = b->kst[j]; b->at[m++] = j; b->keep[j] = 0; } }
+        }
+        if (m) {
+            ptd_engine e2 = *e; e2.cubeless = e->pre;
+            eval_unique(&e2, sc, b, m, 0);
+            for (int gi = 0, i = 0; gi < ng; gi++) {
+                if (g[gi].n <= PRE_PLACES) continue;
+                int i0 = i, end = g[gi].off + g[gi].n, turn = x->par[g[gi].par].st.turn;
+                for (; i < m && b->at[i] < end; i++) { float q[5]; invert5(b->uq + 5 * b->umap[i], q); b->pv[i] = mover_value(e, turn, q); b->pw[i] = q[0]; b->pg[i] = q[1]; b->pl[i] = q[3]; }
+                pre_pick(b->pv + i0, b->pw + i0, b->pg + i0, b->pl + i0, b->at + i0, i - i0, b->keep);
+            }
+            m = 0;
+        }
+    }
     for (int gi = 0; gi < ng; gi++) {
         int n = g[gi].n;
         if (n > 0) {
-            for (int k = 0; k < n; k++) {
-                int j = g[gi].off + k, pts = game_points(&b->kst[j]);
-                b->kpts[j] = pts;
-                if (!pts) { b->live[m] = b->kst[j]; b->at[m++] = j; }
-            }
+            for (int k = 0; k < n; k++) { int j = g[gi].off + k; if (!b->kpts[j] && b->keep[j]) { b->live[m] = b->kst[j]; b->at[m++] = j; } }
         } else if (x->need_q) { b->live[m] = b->kst[g[gi].off]; b->at[m++] = g[gi].off; }
     }
     if (m) {
-        float *q = sc->q5;      /* deduplicate identical post-move boards across rolls before cache/NN lookup */
-        int nu = 0, nused = 0;
-        for (int j = 0; j < m; j++) {
-            uint64_t h = state_hash(&b->live[j]);
-            for (int pos = (int)(h & BDEDUP_MASK);; pos = (pos + 1) & BDEDUP_MASK) {
-                int id = b->htab[pos];
-                if (id < 0) {
-                    b->htab[pos] = nu;
-                    b->hused[nused++] = pos;
-                    b->uniq[nu] = b->live[j];
-                    b->umap[j] = nu++;
-                    break;
-                }
-                if (!memcmp(&b->uniq[id], &b->live[j], sizeof(BoardState))) {
-                    b->umap[j] = id;
-                    break;
-                }
-            }
-        }
-        for (int i = 0; i < nused; i++) b->htab[b->hused[i]] = -1;
-        for (int u0 = 0; u0 < nu; u0 += MAX_KIDS) {
-            int uu = nu - u0 < MAX_KIDS ? nu - u0 : MAX_KIDS;
-            onroll_cached(e, sc, b, b->uniq + u0, uu, q);
-            memcpy(b->uq + 5 * u0, q, (size_t)uu * 5 * sizeof(float));
-        }
+        eval_unique(e, sc, b, m, 1);
         for (int j = 0; j < m; j++) memcpy(b->q + 5 * b->at[j], b->uq + 5 * b->umap[j], 5 * sizeof(float));
     }
     for (int gi = 0; gi < ng; gi++) {
@@ -218,11 +231,11 @@ static void exp_flush(const exp_pool *x, scratch *sc, xbuf *b, const xgrp *g, in
         float *p = b->pp, *mv = b->mv;
         for (int k = 0; k < n; k++) {
             int j = off + k;
-            if (b->kpts[j]) win_probs(b->kpts[j], p + 5 * k); else invert5(b->q + 5 * j, p + 5 * k);
+            if (b->kpts[j]) win_probs(b->kpts[j], p + 5 * k); else if (b->keep[j]) invert5(b->q + 5 * j, p + 5 * k);
         }
         int bb = 0;
         for (int k = 0; k < n; k++) {
-            mv[k] = mover_value(e, s->turn, p + 5 * k);
+            mv[k] = b->keep[off + k] ? mover_value(e, s->turn, p + 5 * k) : -INFINITY;
             if (mv[k] > mv[bb]) bb = k;
         }
         if (e->match_w) {
@@ -463,9 +476,9 @@ static void leaf_task(pool *pp, scratch *sc, int t) {
     for (int c0 = 0; c0 < bn; c0 += BLK_MAX) {
         int cn = bn - c0 < BLK_MAX ? bn - c0 : BLK_MAX;
         const BoardState *st = x->st + b0 + c0;
-        cubeful_values(x->p.e->cubeful, sc, st, cn, PTD_CENTRED, 1, vc);
-        cubeful_values(x->p.e->cubeful, sc, st, cn, PTD_MINE, 1, vm);
-        cubeful_values(x->p.e->cubeful, sc, st, cn, PTD_THEIRS, 0, vo);
+        cubeful_values(x->p.e, sc, st, cn, PTD_CENTRED, 1, vc);
+        cubeful_values(x->p.e, sc, st, cn, PTD_MINE, 1, vm);
+        cubeful_values(x->p.e, sc, st, cn, PTD_THEIRS, 0, vo);
         for (int j = 0; j < cn; j++) {
             float *o = x->v + 3 * (b0 + c0 + j);
             o[C] = jacoby_centred(vc[j], x->jacoby); o[M] = vm[j]; o[O] = vo[j];

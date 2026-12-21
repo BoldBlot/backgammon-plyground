@@ -33,7 +33,7 @@ internal class GpuGames(ptdHandle: Long, private val vk: Long, private val threa
         @Volatile var load: Int = 100
     }
 
-    private val h0 = PureTdNative.nativeShare(ptdHandle, 1).also { check(it != 0L) { "PureTD handle for the GPU games failed" } }
+    private val h0 = PureTdNative.nativeShare(ptdHandle, 1).also { check(it != 0L) { "PureTD handle for the GPU games failed" }; PureTdNative.nativeSetExact(it) }
     private val met0 = MatchEquityTable()
     private val laneSet = Array(lanes) { Lane(maxOf(1, threads / lanes)) }
     private val lanePool = Executors.newFixedThreadPool(lanes) { r -> Thread(null, r, "gpu-lane", 1L shl 20).apply { isDaemon = true } }

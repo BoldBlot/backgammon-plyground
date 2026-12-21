@@ -48,7 +48,11 @@ int main(int argc, char **argv) {
     snprintf(path, sizeof path, "%s/cubeful_wide.ptw", argv[1]);
     ptd_net *cf = ptd_net_load(path, err, sizeof err);
     if (!p5 || !cf) { fprintf(stderr, "%s\n", err); return 2; }
+    snprintf(path, sizeof path, "%s/prob5_small.ptw", argv[1]);
+    ptd_net *small = ptd_net_load(path, err, sizeof err);
+    if (!small) { fprintf(stderr, "%s\n", err); return 2; }
     ptd_bearoff *bo = ptd_bearoff_open(NULL);
+    int small_differs = 0;
     static const float mw[10] = {0.5f, 0.15f, 0.05f, -0.5f, -0.2f, 0.45f, 0.2f, 0.03f, -0.55f, -0.15f};
     make_positions();
     static Play plays[MAX_PLAYS];
@@ -90,6 +94,50 @@ int main(int argc, char **argv) {
                     for (long i = 0; i < last; i++) if (la[7 * i] != 0 || la[7 * i + 3] != 0) same("tree states", p, &sa[i], &sb[i], sizeof(BoardState));
                     free(pa); free(pb); free(la); free(lb); free(sa); free(sb);
                 }
+                /* Fused multiply-add: 1-ply values within 1e-4 of the exact ones, and the two never share cache entries. */
+                if (m > 0 && threads == 1) {
+                    ptd_engine ex = e, fu = e;
+                    float x[64 * 5], f1[64 * 5], f2[64 * 5];
+                    fu.fused = 1;
+                    ptd_cache_clear(); ptd_post_probs(&fu, posts, m, 1, f1);
+                    ptd_cache_clear(); ptd_post_probs(&ex, posts, m, 1, x);
+                    ptd_post_probs(&fu, posts, m, 1, f2);                          /* the exact values are cached now */
+                    same("fused values after exact ones", p, f1, f2, (size_t)m * 5 * sizeof(float));
+                    float worst = 0;
+                    for (int j = 0; j < m * 5; j++) { float d = x[j] - f1[j]; if (d < 0) d = -d; if (d > worst) worst = d; }
+                    checks++;
+                    if (worst > 1e-4f) { failures++; printf("DIFFERENT: fused vs exact, position %d, by %g\n", p, worst); }
+                }
+                /* The prefilter with the main network itself keeps the best play of every roll: the same results as without it. */
+                if (m > 0) {
+                    ptd_engine off = e, on = e;
+                    on.pre = p5;
+                    for (int plies = 2; plies <= (p < 3 && threads > 1 ? 3 : 2); plies++) {
+                        float a2[64 * 5], b2[64 * 5];
+                        ptd_cache_clear(); ptd_post_probs(&off, posts, m, plies, a2);
+                        ptd_cache_clear(); ptd_post_probs(&on, posts, m, plies, b2);
+                        same("prefilter post_probs", p, a2, b2, (size_t)m * 5 * sizeof(float));
+                    }
+                    for (int levels = 1; levels <= (p < 4 && threads > 1 ? 2 : 1); levels++) {
+                        long n = 21, tot = 0, last = 21;
+                        for (int l = 1; l <= levels; l++) { tot += n; last = n; n *= 21; }
+                        int *pa = calloc(tot, sizeof(int)), *pb = calloc(tot, sizeof(int));
+                        float *la = calloc(last * 7, sizeof(float)), *lb = calloc(last * 7, sizeof(float));
+                        ptd_cache_clear(); ptd_cube_tree(&off, &pos[p], levels, pa, la);
+                        ptd_cache_clear(); ptd_cube_tree(&on, &pos[p], levels, pb, lb);
+                        same("prefilter tree points", p, pa, pb, tot * sizeof(int));
+                        same("prefilter tree leaves", p, la, lb, last * 7 * sizeof(float));
+                        free(pa); free(pb); free(la); free(lb);
+                    }
+                    if (threads == 1 && !match) {                                  /* the real small network does prune */
+                        ptd_engine sm = e;
+                        sm.pre = small;
+                        float a2[64 * 5], b2[64 * 5];
+                        ptd_cache_clear(); ptd_post_probs(&off, posts, m, 2, a2);
+                        ptd_cache_clear(); ptd_post_probs(&sm, posts, m, 2, b2);
+                        if (memcmp(a2, b2, (size_t)m * 5 * sizeof(float))) small_differs++;
+                    }
+                }
                 if (!match)                                                        /* money cube */
                     for (int plies = 1; plies <= (p < 3 && threads > 1 ? 3 : 2); plies++)
                         for (int owner = 0; owner < 3; owner++) {
@@ -101,7 +149,9 @@ int main(int argc, char **argv) {
             }
         }
     ptd_set_fast(1);
+    checks++;
+    if (!small_differs) { failures++; printf("DIFFERENT: the small network changed no 2-ply result\n"); }
     printf("ptd_check: %d comparisons, %d different\n", checks, failures);
-    ptd_bearoff_free(bo); ptd_net_free(p5); ptd_net_free(cf);
+    ptd_bearoff_free(bo); ptd_net_free(p5); ptd_net_free(cf); ptd_net_free(small);
     return failures ? 1 : 0;
 }

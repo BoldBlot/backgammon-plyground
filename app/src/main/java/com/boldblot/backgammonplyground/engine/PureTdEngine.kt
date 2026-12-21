@@ -72,7 +72,7 @@ class PureTdEngine(
 
     override fun gameValues(ctx: CubeContext, posts: List<Board>, search: GameSearch): Pair<List<Float>, Int>? {
         val me = ctx.onRoll
-        if (search.d && gpu != null) {
+        if (search.d && gpuForGames() != null) {
             val states = posts.map { state(it, me, 1) }
             val (a, b) = away(ctx, me) to away(ctx, Player.other(me))
             val firsts = games.postFirsts(states, a, b, ctx.crawford, cubeOwner(ctx, me), ctx.cube.value, gameThreads)
@@ -103,20 +103,20 @@ class PureTdEngine(
         // Background, gate only: the 3-ply check stands; the games are played on a tap in the review.
         if (gatesOnly && GameSearch.isTRoller(search)) return null
         val me = ctx.onRoll
-        val gpuR = if (search.d && gpu != null) {
+        val gpuR = if (search.d && gpuForGames() != null) {
             val s0 = state(board, me, 0)
             val (a, b) = away(ctx, me) to away(ctx, Player.other(me))
             val firsts = games.cubeFirsts(s0, a, b, ctx.crawford, cubeOwner(ctx, me), ctx.cube.value, gameThreads)
             onGpu("${search.label}, cube${if (fastTRoller) ", fast" else ""}") { it.cube(s0, a, b, ctx.crawford, cubeOwner(ctx, me), ctx.cube.value, search.games, search.turns, firsts, monitor, fastTRoller) }
         } else null
-        if (gpuR == null && monitor?.stop == true && search.d && gpu != null) return null
+        if (gpuR == null && monitor?.stop == true && search.d && gpuForGames() != null) return null
         val r = gpuR ?: games.cube(
             state(board, me, 0), away(ctx, me), away(ctx, Player.other(me)), ctx.crawford, cubeOwner(ctx, me), ctx.cube.value,
             search.games, search.turns, gameThreads, monitor, workerInit, search.d,
         ) ?: return null
         if (r.fast) com.boldblot.backgammonplyground.AppLog.i("Fast T-Roller cube: ${r.played} of ${r.games} games${if (r.early) " (stopped, the decision was clear)" else ""}, ${if (gpuR != null) "GPU" else "CPU"}")
         // Fast T-Roller stopping early on a clear decision is a complete answer, not a stopped search.
-        return evalOf(freeDoubleCap(ctx, r.nd, r.dt), r.dt, base.doublePass.toDouble(), true, base.probs).copy(spread = r.spread.toFloat(), fast = r.fast) to (r.played == r.games || r.early)
+        return evalOf(freeDoubleCap(ctx, r.nd, r.dt), r.dt, base.doublePass.toDouble(), true, base.probs).copy(spread = r.spread.toFloat(), fast = r.fast || smallNet) to (r.played == r.games || r.early)
     }
 
 
@@ -145,7 +145,32 @@ class PureTdEngine(
         private set
     fun setFast(on: Boolean, luckHandle: Long) { fastTRoller = on; games.fast = on; games.luckHandle = if (on) luckHandle else 0L }
 
-    override val rankingMode: Any? get() = listOf(cubefulCheckers, matchAwareSearch, cubeAwareMatchCheckers, fastTRoller)
+    /**
+     * Fast search (Settings; approximate): inside the 2-, 3- and 4-ply searches a small network picks the 8 most promising plays of each roll
+     * for the full network. [setSmallNet] switches it, with the network file's path; false when
+     * the file cannot be loaded (it stays off). With it on, T-Roller's games use it too, with the fused multiply-add, on the processor: the
+     * GPU games are not used then ([gpuForGames]).
+     */
+    @Volatile var smallNet: Boolean = false
+        private set
+    /** The GPU games, unless the fast search is on (its games run on the processor); the skip is logged once per change of the setting. */
+    private fun gpuForGames(): GpuGames? {
+        val g = gpu ?: return null
+        if (!smallNet) return g
+        if (!gpuSkipLogged) { gpuSkipLogged = true; com.boldblot.backgammonplyground.AppLog.i("T-Roller games on the processor: the GPU is not used while fast search is on (${name})") }
+        return null
+    }
+    private var gpuSkipLogged = false
+
+    fun setSmallNet(path: String?): Boolean {
+        val ok = PureTdNative.nativeSetSmallNet(handle, path)
+        smallNet = ok && path != null
+        games.setSmallNet(if (smallNet) path else null)
+        gpuSkipLogged = false
+        return ok
+    }
+
+    override val rankingMode: Any? get() = listOf(cubefulCheckers, matchAwareSearch, cubeAwareMatchCheckers, fastTRoller, smallNet)
 
     // ---- positions ------------------------------------------------------------------------------
 

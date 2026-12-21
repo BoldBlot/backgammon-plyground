@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
 
 #include "ptd.h"
 
@@ -65,6 +66,7 @@ FN(nativeOpen)(JNIEnv *env, jclass cls, jstring cubeless, jstring cubeful, jstri
     h->e.bearoff = h->bearoff;
     h->e.threads = threads;
     h->e.stop = &h->stop;
+    h->e.fused = 1;             /* searches use the fused multiply-add where the processor has it; nativeSetExact undoes it */
     return (jlong)(intptr_t)h;
 }
 
@@ -108,6 +110,47 @@ FN(nativeSetStop)(JNIEnv *env, jclass cls, jlong ptr, jboolean stop)
 {
     handle *h = (handle *)(intptr_t)ptr;
     if (h) h->stop = stop ? 1 : 0;
+}
+
+/* The handle's searches with the arithmetic of the GPU path (no fused multiply-add) and without the small network, bit for bit:
+ * for the played-out games of T-Roller (and whatever feeds them) while the fast search is off. Call between searches. */
+JNIEXPORT void JNICALL
+FN(nativeSetExact)(JNIEnv *env, jclass cls, jlong ptr)
+{
+    handle *h = (handle *)(intptr_t)ptr;
+    if (!h) return;
+    h->e.fused = 0;
+    h->e.pre = NULL;
+}
+
+/* Fused multiply-add on or off for ptr's searches (a handle starts with it on). Call between searches. */
+JNIEXPORT void JNICALL
+FN(nativeSetFused)(JNIEnv *env, jclass cls, jlong ptr, jboolean fused)
+{
+    handle *h = (handle *)(intptr_t)ptr;
+    if (h) h->e.fused = fused ? 1 : 0;
+}
+
+/* The small prefilter network (ptd_engine.pre): loaded from path once per process, then kept; null switches it off for ptr.
+ * False if the file cannot be loaded. Call between searches. */
+JNIEXPORT jboolean JNICALL
+FN(nativeSetSmallNet)(JNIEnv *env, jclass cls, jlong ptr, jstring path)
+{
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static ptd_net *small;
+    handle *h = (handle *)(intptr_t)ptr;
+    if (!h) return JNI_FALSE;
+    if (!path) { h->e.pre = NULL; return JNI_TRUE; }
+    pthread_mutex_lock(&lock);
+    if (!small) {
+        char err[256];
+        const char *p = (*env)->GetStringUTFChars(env, path, NULL);
+        small = ptd_net_load(p, err, sizeof err);
+        (*env)->ReleaseStringUTFChars(env, path, p);
+    }
+    h->e.pre = small;
+    pthread_mutex_unlock(&lock);
+    return small ? JNI_TRUE : JNI_FALSE;
 }
 
 /* Worker threads for ptr's next searches (call between searches, on the thread that searches). */

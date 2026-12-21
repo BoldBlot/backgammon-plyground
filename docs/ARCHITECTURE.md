@@ -26,6 +26,13 @@ Compose UI (ui/*)  ──>  GameViewModel  ──>  MatchController (core, pure 
   (32 MB, allocated empty) is shared by all threads. The forward pass is tiled with vector types (8 floats
   with AVX, 4 on the phones) and adds in the same order as the plain code, so the speed-ups change no result;
   `engine/puretd/ptd_check.c` (run by `scripts/host-tests.sh`) compares them with the plain code bit for bit.
+  Searches add products with a fused multiply-add where the processor has one (`ptd_engine.fused`, set by the JNI bridge; values
+  move by about 1e-6, and fused and plain outputs never share cache entries); the played-out games stay plain
+  (`nativeSetExact`) so that the CPU and the GPU play the same games, except while the option below is on (then they use it too,
+  on the processor, and the GPU games are not used). An option, off by default, adds a small network
+  (`assets/puretd/prob5_small.ptw`, 59 thousand weights, trained by Bold Blot to rank plays like PureTD's compact 4L network;
+  PureTD's MIT licence notice still applies to what it was distilled from) that picks 8 plays of each roll inside the search
+  for the full network (`ptd_engine.pre`, `nativeSetSmallNet`; Settings → Advanced engine settings → Fast search).
 - Match play for PureTD uses the Kazaross XG2 match equity table (`core/KazarossMet.kt`, carried on
   by a model of our own past 25-away) and our own match cube formulas (`core/CubeMath.kt`); the
   match cube search is

@@ -131,6 +131,7 @@ class PlyGroundApp : Application() {
                 engine.backgroundLow = it.backgroundPriority == BackgroundPriority.LOW
                 engine.net = it.puretdNet
                 engine.fastTRoller = it.fastTRoller
+                if (engine.smallNet != it.smallNet) engine.smallNet = it.smallNet
                 engine.gpuWanted = if (it.gpuGames) it.gpuSetting() else null
                 // Logged when it changes: GPU games switched on but not run, and why.
                 val off = it.gpuOffReason()

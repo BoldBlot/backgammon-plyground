@@ -290,6 +290,12 @@ data class Settings(
      * turn comes from the compact net. Cube decisions only; on the processor and on the GPU alike.
      */
     val fastTRoller: Boolean = false,
+    /**
+     * Fast search (Advanced engine settings; approximate): inside the 2-, 3- and 4-ply searches a small network picks the 8 most promising
+     * plays of each roll and the full network chooses among those. T-Roller's games use it too, with the fused multiply-add, on the processor
+     * (the GPU games are not used while it is on). Off by default.
+     */
+    val smallNet: Boolean = false,
     /** T-Roller's games on the GPU (experimental, Advanced engine settings); used only with a passing [gpuCheck]. */
     val gpuGames: Boolean = false,
     /** During a game the GPU games belong to the background analysis (Advanced engine settings, 0.9.22). */
@@ -741,9 +747,11 @@ private const val GPU_CODE_102_107 = "17056f7bc687"
  * is off by default and has its own luck net, which the network check does not use); the build after 0.11.10 (463741a59569) played the roll thrown low die first
  * on the processor and in the check, as the GPU does (build 155's check compared the other order and failed at random on ties, see
  * [GPU_CODE_FLAKY_CHECK]); splitting the persistent worker pool by priority class (d6f32f8c3f8f) keeps bit-identical results (the GPU
- * parity tests pass unchanged); the selective L3 pruning, batch dedup and checker T-Roller waves (afe98f1e0e8f) keep CPU/GPU parity.
+ * parity tests pass unchanged); the selective L3 pruning, batch dedup and checker T-Roller waves (afe98f1e0e8f) keep CPU/GPU parity; the fused
+ * multiply-add and the small network for searches (33596f198388) change only the searches' values: the games stay exact (the GPU parity tests
+ * pass unchanged), and with the fast search on the games run on the processor.
  */
-private val GPU_CODE_SAME_GAMES = setOf(GPU_CODE_102_107, "3f23f7f327da", "7da79f923330", "217bcdd55329", "395a78682b4e", "463741a59569", "d6f32f8c3f8f", "afe98f1e0e8f")
+private val GPU_CODE_SAME_GAMES = setOf(GPU_CODE_102_107, "3f23f7f327da", "7da79f923330", "217bcdd55329", "395a78682b4e", "463741a59569", "d6f32f8c3f8f", "afe98f1e0e8f", "33596f198388")
 
 /** Build 155's GPU check failed at random (about one run in two) on exact ties: a "none" it stored is not a verdict on the phone. */
 private const val GPU_CODE_FLAKY_CHECK = "395a78682b4e"
@@ -821,6 +829,7 @@ class SettingsStore(private val context: Context) {
         val cubeFast = booleanPreferencesKey("cube_fast")
         val gpuGames = booleanPreferencesKey("gpu_games")
         val fastTRoller = booleanPreferencesKey("fast_troller")
+        val smallNet = booleanPreferencesKey("small_net")
         val gpuBackground = booleanPreferencesKey("gpu_background")
         val gpuLoad = intPreferencesKey("gpu_load")
         val analysisBudget = intPreferencesKey("analysis_budget")
@@ -1039,6 +1048,7 @@ class SettingsStore(private val context: Context) {
             cubeFast = p[Keys.cubeFast] ?: d.cubeFast,
             gpuGames = p[Keys.gpuGames] ?: d.gpuGames,
             fastTRoller = p[Keys.fastTRoller] ?: d.fastTRoller,
+            smallNet = p[Keys.smallNet] ?: d.smallNet,
             gpuBackground = p[Keys.gpuBackground] ?: d.gpuBackground,
             gpuLoad = (p[Keys.gpuLoad] ?: d.gpuLoad).coerceIn(30, 100),
             analysisBudget = p[Keys.analysisBudget] ?: d.analysisBudget,
@@ -1277,6 +1287,7 @@ class SettingsStore(private val context: Context) {
             p[Keys.cubeFast] = s.cubeFast
             p[Keys.gpuGames] = s.gpuGames
             p[Keys.fastTRoller] = s.fastTRoller
+            p[Keys.smallNet] = s.smallNet
             p[Keys.gpuBackground] = s.gpuBackground
             p[Keys.gpuLoad] = s.gpuLoad
             p[Keys.analysisBudget] = s.analysisBudget

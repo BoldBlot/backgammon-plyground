@@ -2355,6 +2355,17 @@ private fun EngineSettings(s: Settings, update: (f: (Settings) -> Settings) -> U
             "slower cores. Normal: the analysis finishes sooner but competes with the game. Android always keeps the " +
             "phone itself responsive.",
     )
+    Text("Fast search (approximate)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))
+    Toggle("Faster 2-, 3- and 4-ply searches with a small network", s.smallNet) { v ->
+        com.boldblot.backgammonplyground.AppLog.i("Setting: fast search (small network) = $v")
+        update { it.copy(smallNet = v) }
+    }
+    Note(
+        "Inside the search, a small network picks the 8 most promising plays of each roll and the full network chooses among those. " +
+            "About 1.5 times faster checker plays on a Galaxy S25 (cube decisions 1.1 to 1.5 times), with a different choice in about 1 of " +
+            "50 checker plays and no measurable loss on average. T-Roller's games run about 2 to 3 times faster with it, on the processor (the GPU " +
+            "is not used while this is on). Off by default.",
+    )
     Text("Fast T-Roller (approximate)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))
     Toggle("Faster cube decisions with T-Roller", s.fastTRoller) { v ->
         com.boldblot.backgammonplyground.AppLog.i("Setting: fast T-Roller = $v")
@@ -2419,6 +2430,7 @@ private fun GpuGamesSettings(s: Settings, update: (f: (Settings) -> Settings) ->
     }
     Toggle("Use the GPU for T-Roller games", s.gpuGames && setting != null, enabled = setting != null) { v -> update { it.copy(gpuGames = v) } }
     Note("Off, or without a passing check: the processor plays the games (same values, slower on phones where the GPU helps).")
+    if (s.smallNet) Note("Not used while Fast search is on.")
     if (s.gpuGames && setting != null) {
         Text("GPU load limit: ${s.gpuLoad}%", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
         Slider(

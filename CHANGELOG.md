@@ -7,6 +7,19 @@
   grades you change and the answer times.
 - Fast T-Roller (Settings → Advanced engine settings, off by default) is checked on cube decisions only, and only on the PC and the
   Galaxy S25 so far. On other phones it may be slower or faster than the figures here.
+- Fast search (Settings → Advanced engine settings, off by default) was timed on the Galaxy S25 only, with the compact 4L network.
+
+## 0.11.19 — 2026-12-21 (build 164, internal test)
+
+- **Faster 2-ply, 3-ply and 4-ply searches with the same picks.** The networks now use the processor's combined multiply-and-add
+  instruction. On a Galaxy S25, 3-ply and 4-ply fast checker plays are about 1.4× faster and cube decisions 1.2× to 1.4×. Equities move
+  by about 0.00001 at most, and no pick changed on the 983 checker plays and 723 cube decisions we compared.
+- **New option: Fast search (approximate)**, in Settings → Advanced engine settings, off by default. Inside the search, a small network
+  picks the 8 most promising plays of each roll, and the full network chooses among those. On a Galaxy S25, checker plays are about
+  1.5× faster again (2.1× faster than build 163) and cube decisions 1.1× to 1.5×. T-Roller's games use it too, and run about 2× to 3×
+  faster, on the processor: the GPU is not used while the option is on. It chooses differently in about 1 of 50 checker plays and 1 of
+  700 cube decisions, with no measurable loss on average.
+- With the option off, T-Roller's games are played exactly as before, on the processor and on the GPU.
 
 ## 0.11.18 — 2026-12-21 (build 163)
 

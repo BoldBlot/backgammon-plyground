@@ -6,11 +6,15 @@ project(engines C)
 # and search (puretd/ptd.c).
 
 # ptd.c's tiled forward pass is written with vector types: 8 floats where AVX is compiled in (host builds on an x86-64 machine
-# that has AVX2), 4 floats elsewhere (NEON on the phones, SSE on x86-64 emulators). The results are the same bit for bit.
+# that has AVX2), 4 floats elsewhere (NEON on the phones, SSE on x86-64 emulators). The results are the same bit for bit. -mfma
+# (when the machine has FMA too) is for the fused multiply-add kernel that searches use (ptd_engine.fused).
 set(PTD_SIMD "" CACHE INTERNAL "")
 if(NOT ANDROID AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND EXISTS /proc/cpuinfo)
     file(STRINGS /proc/cpuinfo _cpu_avx2 REGEX "^flags.* avx2" LIMIT_COUNT 1)
-    if(_cpu_avx2)
+    file(STRINGS /proc/cpuinfo _cpu_fma REGEX "^flags.* fma" LIMIT_COUNT 1)
+    if(_cpu_avx2 AND _cpu_fma)
+        set(PTD_SIMD -mavx2 -mfma CACHE INTERNAL "")
+    elseif(_cpu_avx2)
         set(PTD_SIMD -mavx2 CACHE INTERNAL "")
     endif()
 endif()
@@ -19,7 +23,8 @@ add_library(ptdengine STATIC puretd/ptd.c puretd/bg_engine.c)
 target_include_directories(ptdengine PUBLIC ${CMAKE_CURRENT_LIST_DIR}/puretd)
 set_target_properties(ptdengine PROPERTIES C_STANDARD 11 POSITION_INDEPENDENT_CODE ON)
 # -ffp-contract=off: no fused multiply-add, so that the CPU's arithmetic is the GPU path's bit for bit (vkgames; on arm64 the
-# compiler would otherwise fuse, and some GPUs' fma() rounds differently). Values move by about 1e-6.
+# compiler would otherwise fuse, and some GPUs' fma() rounds differently). Values move by about 1e-6. The fused kernel asks for
+# its instructions explicitly, so it does not depend on this flag.
 # -fvisibility=hidden: bgjni exports only JNI_OnLoad and Java_* (see bgjni_link_options below).
 target_compile_options(ptdengine PRIVATE -O3 ${PTD_SIMD} -ffp-contract=off -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter)
 

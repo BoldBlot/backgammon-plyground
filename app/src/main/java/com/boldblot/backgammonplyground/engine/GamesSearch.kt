@@ -44,6 +44,22 @@ internal class GamesSearch(private val handle: Long) {
     @Volatile var fast = false
     /** The compact net's engine handle for the luck term, 0 when there is none (or the compact net is the main one). */
     @Volatile var luckHandle = 0L
+    /**
+     * The fast search's small network file while it is on, else null. Off: the workers' arithmetic is exact, bit for bit the GPU path's. On: the
+     * workers' games use the fused multiply-add and the small network too (on the processor only). [PureTdEngine.setSmallNet] sets it between searches.
+     */
+    @Volatile private var smallNetPath: String? = null
+    private fun prepare(h: Long) {
+        val path = smallNetPath
+        if (path == null) PureTdNative.nativeSetExact(h)
+        else { PureTdNative.nativeSetFused(h, true); PureTdNative.nativeSetSmallNet(h, path) }
+    }
+    /** Applies the setting to the workers made so far (the others get it as they are made). Never while games run. */
+    fun setSmallNet(path: String?) {
+        smallNetPath = path
+        for (h in handles) prepare(h)
+        for (h in luckHandles) prepare(h)
+    }
     private var mets = emptyArray<MatchEquityTable>()
     private var pool: ExecutorService? = null
     private var poolSize = 0
@@ -52,7 +68,7 @@ internal class GamesSearch(private val handle: Long) {
     private fun ensure(n: Int) {
         if (handles.size < n) {
             val old = handles.size
-            handles = LongArray(n) { if (it < old) handles[it] else PureTdNative.nativeShare(handle, 1).also { h -> check(h != 0L) { "PureTD worker failed" } } }
+            handles = LongArray(n) { if (it < old) handles[it] else PureTdNative.nativeShare(handle, 1).also { h -> check(h != 0L) { "PureTD worker failed" }; prepare(h) } }
             mets = Array(n) { if (it < old) mets[it] else MatchEquityTable() }
         }
         if (poolSize < n) {
@@ -68,7 +84,7 @@ internal class GamesSearch(private val handle: Long) {
         if (luckBase != base) { luckHandles = LongArray(0); luckBase = base }
         if (luckHandles.size < n) {
             val old = luckHandles.size
-            luckHandles = LongArray(n) { if (it < old) luckHandles[it] else PureTdNative.nativeShare(base, 1).also { h -> check(h != 0L) { "PureTD luck worker failed" } } }
+            luckHandles = LongArray(n) { if (it < old) luckHandles[it] else PureTdNative.nativeShare(base, 1).also { h -> check(h != 0L) { "PureTD luck worker failed" }; prepare(h) } }
         }
     }
 

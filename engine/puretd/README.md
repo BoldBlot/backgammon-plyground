@@ -21,10 +21,18 @@ What it and the app add:
 
 - **4-ply search**, for checker play and cube decisions, spread over all cores.
 - **A faster search with the same results** (0.11.9): a tiled forward pass (vector types, 8 floats with AVX, 4 on the phones;
-  products added in the plain code's order, no fused multiply-add), trees built level by level so that the plays of many rolls
+  products added in the plain code's order), trees built level by level so that the plays of many rolls
   share one network call, repeated positions (a side that dances against a closed board, move orders that meet) expanded once,
   the chosen play's probabilities kept for the leaf, a shared cache of network outputs, batched 1-ply evaluation and
   persistent worker threads. 3-ply and 4-ply run 2 to 5 times faster on a PC; values are identical to the bit.
+- **Fused multiply-add**: the searches' networks add each product with one fused instruction where the processor has it (NEON on
+  the phones, AVX2 with FMA on a PC). Values move by about 1e-6; T-Roller's played-out games keep the plain arithmetic unless the fast search is on, so that they match
+  the GPU path bit for bit, and fused and plain values never share cache entries.
+- **A small network for the fast search** (an option, off by default; `assets/puretd/prob5_small.ptw`, layers 256, 32, 5, 59 thousand
+  weights, trained by Bold Blot to rank plays like PureTD's compact 4L network; PureTD's MIT licence notice still applies to what
+  it was distilled from). Inside the 2-, 3- and 4-ply searches, on a roll with more than 8 plays, it scores them all and only 8 go to
+  the main network: the best by winning chance, then of the rest the best by gammon-win chance and the smallest by gammon-loss
+  chance, and five by the small network's own value (match equity in a match). Approximate.
 - **Cube-aware money cube search**: cube decisions at every node of the tree, both sides deciding
   at every turn, PureTD's cubeful network at the leaves, moves inside the tree picked by the
   cubeless network.

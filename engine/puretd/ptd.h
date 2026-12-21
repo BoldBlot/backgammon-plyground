@@ -56,6 +56,12 @@ typedef struct {
      * l3_keep_pct (1..99) expands only the top l3_keep_pct% of live level-2 nodes by weight * volatility. */
     int skip_dd;
     int l3_keep_pct;
+    /* fused: the networks add products with a fused multiply-add where the processor has one (values move by about 1e-6, so
+     * results are not the GPU path's: the app keeps it 0 for the played-out games of T-Roller unless the fast search is on). Part of the cache key.
+     * pre: NULL, or a small network that scores all plays of a roll inside the search tree when it has more than 8; only 8 of them go
+     * to the main network (approximate; NULL = every play goes, as before). */
+    int fused;
+    const ptd_net *pre;
 } ptd_engine;
 
 /*
