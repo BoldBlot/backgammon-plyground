@@ -2,9 +2,14 @@ package com.boldblot.backgammonplyground.engine
 
 import com.boldblot.backgammonplyground.core.CubeContext
 import com.boldblot.backgammonplyground.core.CubeEval
+import com.boldblot.backgammonplyground.core.Dice
+import com.boldblot.backgammonplyground.core.DiceSource
 import com.boldblot.backgammonplyground.core.Depth
-import com.boldblot.backgammonplyground.core.FAST_LABEL
+import com.boldblot.backgammonplyground.core.AnalysisSettings
 import com.boldblot.backgammonplyground.core.GameSearch
+import com.boldblot.backgammonplyground.core.MatchController
+import com.boldblot.backgammonplyground.core.MoveFilter
+import com.boldblot.backgammonplyground.core.PREFILTER_LABEL
 import com.boldblot.backgammonplyground.core.Player
 import com.boldblot.backgammonplyground.core.PositionIds
 import org.junit.Assert.assertEquals
@@ -105,16 +110,83 @@ class SmallNetTest {
         val code = GameSearch.TC48.code
         fun run(): CubeEval { e.cubeDecision(s.board, ctx, Depth(1).code); return e.cubeDecision(s.board, ctx, code) }
         val exact = run()
-        assertFalse(exact.fast)
+        assertFalse(exact.prefilter)
         val on = withSmallNet(e) { run() }
         assertEquals("the games were played", code, on.plies)
         run {
-            assertTrue("flagged although the games ran with the option on", on.fast)
-            assertTrue(on.label, on.label.endsWith(FAST_LABEL))
+            assertTrue("not marked although the games ran with the option on", on.prefilter)
+            assertFalse("Fast T-Roller is another option", on.fast)
+            assertTrue(on.label, on.label.endsWith(PREFILTER_LABEL))
             assertEquals(exact.noDouble, on.noDouble, 0.02f); assertEquals(exact.doubleTake, on.doubleTake, 0.02f)
         }
         val back = run()
+        assertFalse(back.prefilter)
         assertFalse(back.fast)
         assertEquals(exact.noDouble, back.noDouble, 0f); assertEquals(exact.doubleTake, back.doubleTake, 0f); assertEquals(exact.doublePass, back.doublePass, 0f)
     }
+
+    // ---- what the analyses say -----------------------------------------------------------------------------
+
+    private fun checkerAt(e: PureTdEngine, code: Int) = ctxOf(xgid).let { (s, c) ->
+        MatchController(e, DiceSource.secure(), AnalysisSettings(plies = code, cubePlies = code)).analyzeChecker(s.board, c, Dice(6, 4), null, code)
+    }
+
+    private fun cubeAt(e: PureTdEngine, x: String, code: Int) = ctxOf(x).let { (s, c) -> e.cubeDecision(s.board, c, code) }
+
+    @Test
+    fun aFastCheckerPlayIsMarkedPrefilterAndNotFast() {
+        val e = TestEngine.compact ?: run { assumeTrue("no compact net", false); return }
+        val off = checkerAt(e, Depth(4, MoveFilter.FAST).code)
+        assertFalse(off.label, off.prefilter)
+        withSmallNet(e) {
+            val on = checkerAt(e, Depth(4, MoveFilter.FAST).code)
+            assertTrue(on.prefilter)
+            assertTrue(on.label, on.label.endsWith(PREFILTER_LABEL))
+            assertTrue(on.label, on.label.startsWith("PureTD 4L 4-ply, fast"))
+            // Only searches of 2 plies or more are prefiltered.
+            assertFalse(checkerAt(e, Depth(1).code).prefilter)
+        }
+        assertFalse(checkerAt(e, Depth(4, MoveFilter.FAST).code).prefilter)
+    }
+
+    @Test
+    fun aPlainCubeDecisionIsMarkedFrom2PliesOn() {
+        val e = TestEngine.engine ?: run { assumeTrue("no engine", false); return }
+        val x = xgids[1]
+        withSmallNet(e) {
+            val on = cubeAt(e, x, Depth(3).code)
+            assertTrue(on.label, on.prefilter && on.label.endsWith(PREFILTER_LABEL))
+            assertFalse(on.fast)
+            assertTrue(cubeAt(e, x, Depth(2).code).prefilter)
+            assertFalse("1-ply is never marked", cubeAt(e, x, Depth(1).code).prefilter)
+        }
+        val off = cubeAt(e, x, Depth(3).code)
+        assertFalse(off.prefilter); assertFalse(off.fast)
+        assertFalse(off.label, off.label.contains("prefilter"))
+    }
+
+    @Test
+    fun aTRollerCubeIsMarkedWhetherItsGamesWerePlayedOrItsCheckSettledIt() {
+        val e = TestEngine.engine ?: run { assumeTrue("no engine", false); return }
+        val code = GameSearch.TC48.code
+        withSmallNet(e) {
+            // A close decision: the games are played.
+            val played = cubeAt(e, xgids[1], code)
+            assertEquals(code, played.plies)
+            assertTrue(played.prefilter); assertFalse(played.fast)
+            // A clear one (the opening position of a match): the 3-ply check settles it, no games.
+            val (s, ctx) = ctxOf(clearXgid)
+            val check = e.cubeDecision(s.board, ctx, Depth(3).code)
+            assertTrue("not clear enough for the test", minOf(Math.abs(check.afterDouble - check.noDouble), Math.abs(check.doubleTake - check.doublePass)) > GameSearch.CUBE_CLEAR)
+            val settled = cubeAt(e, clearXgid, code)
+            assertEquals(code, settled.plies)
+            assertTrue(settled.prefilter); assertFalse(settled.fast)
+            assertTrue(settled.label, settled.label.endsWith(PREFILTER_LABEL))
+        }
+        assertFalse(cubeAt(e, xgids[1], code).prefilter)
+        assertFalse(cubeAt(e, clearXgid, code).prefilter)
+    }
+
+    /** The opening position of a 7-point match (games are played in matches only): no double, by more than [GameSearch.CUBE_CLEAR]. */
+    private val clearXgid = "XGID=-b----E-C---eE---c-e----B-:0:0:1:00:0:0:0:7:10"
 }

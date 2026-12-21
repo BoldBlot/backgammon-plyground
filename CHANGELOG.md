@@ -9,6 +9,16 @@
   Galaxy S25 so far. On other phones it may be slower or faster than the figures here.
 - Fast search (Settings → Advanced engine settings, off by default) was timed on the Galaxy S25 only, with the compact 4L network.
 
+## 0.11.20 — 2026-12-21 (build 165, internal test)
+
+- **Analyses made with Fast search now say so.** The engine description ends in "prefilter" ("PureTD 4L 4-ply, fast, prefilter") for every
+  checker play and cube decision searched 2 plies or deeper with the option on, on the screens and in shared pictures. Before, only
+  cube decisions that T-Roller played out were marked, with the text of Fast T-Roller. Analyses made in build 164 did not record it, so
+  they stay as they are: analyze again to see it.
+- **Shared pictures:** a long engine description is drawn smaller when it would run into "boldblot.com".
+- **The FSRS quick quiz can ask 10, 20, 30 or all positions.** Settings → FSRS Quiz → Positions per quick quiz (20 as before). All asks
+  everything that is due, then today's new positions. Hold the ⚡ button on the main screen to pick a number for one quiz.
+
 ## 0.11.19 — 2026-12-21 (build 164, internal test)
 
 - **Faster 2-ply, 3-ply and 4-ply searches with the same picks.** The networks now use the processor's combined multiply-and-add

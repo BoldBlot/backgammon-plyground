@@ -10,6 +10,7 @@ import com.boldblot.backgammonplyground.core.Candidate
 import com.boldblot.backgammonplyground.core.CheckerAnalysis
 import com.boldblot.backgammonplyground.core.DecisionKind
 import com.boldblot.backgammonplyground.core.FAST_LABEL
+import com.boldblot.backgammonplyground.core.PREFILTER_LABEL
 import com.boldblot.backgammonplyground.core.DecisionMath
 import com.boldblot.backgammonplyground.core.Depth
 import com.boldblot.backgammonplyground.core.EngineKind
@@ -98,10 +99,10 @@ fun positionAnalysis(p: StudyPosition, engine: EngineKind, checker: Depth, cube:
             val moves = keep.filter { !it.isEmpty }.distinctBy { p.board.applyMove(Player.HUMAN, it) }
             // The label says what was searched: without the games where they cannot be played, or stopped early.
             val a = deepenIn(c, p, c.analyzeChecker(p.board, p.ctx(), dice, moves.firstOrNull(), checker.code), moves.drop(1), checker.code)
-            PositionAnalysis(checker = a, label = "${name.ifBlank { engine.label }} ${Depth.of(a.plies).label()}")
+            PositionAnalysis(checker = a, label = "${name.ifBlank { engine.label }} ${Depth.of(a.plies).label()}${if (a.prefilter) PREFILTER_LABEL else ""}")
         } else {
             val e = cubeDecision(p.board, p.ctx(), cube.code)
-            PositionAnalysis(cube = e, label = "${name.ifBlank { engine.label }} ${Depth.of(e.plies ?: cube.code).label(cube = true)}${if (e.fast) FAST_LABEL else ""}")
+            PositionAnalysis(cube = e, label = "${name.ifBlank { engine.label }} ${Depth.of(e.plies ?: cube.code).label(cube = true)}${if (e.fast) FAST_LABEL else ""}${if (e.prefilter) PREFILTER_LABEL else ""}")
         }
     }
 
@@ -116,9 +117,9 @@ private fun SearchEngine.deepenIn(c: MatchController, p: StudyPosition, start: C
         val one = if (want != null) { val t0 = System.nanoTime(); valuePlay(p.board, p.ctx(), m, want)?.also {
             com.boldblot.backgammonplyground.AppLog.i("Play valued alone at ${Depth.of(want).label()} in ${(System.nanoTime() - t0) / 1_000_000} ms (${p.xgid})")
         } } else null
-        if (one != null) { a = a.withCandidate(p.board, Player.HUMAN, one); continue }
+        if (one != null) { a = a.withCandidate(p.board, Player.HUMAN, one, prefilter && Depth.of(one.plies).plies >= 2); continue }
         val other = c.analyzeChecker(p.board, p.ctx(), p.dice!!, m, plies)
-        other.candidates.getOrNull(other.playedIndex)?.let { a = a.withCandidate(p.board, Player.HUMAN, it) }
+        other.candidates.getOrNull(other.playedIndex)?.let { a = a.withCandidate(p.board, Player.HUMAN, it, other.prefilter) }
     }
     return a
 }
@@ -156,9 +157,9 @@ fun comparePlays(p: StudyPosition, engine: EngineKind, plays: List<Move>, maxPli
         val legal = com.boldblot.backgammonplyground.core.MoveGenerator.legalMoves(p.board, Player.HUMAN, dice.d1, dice.d2).size
         val a = CheckerAnalysis(
             sorted, -1, sorted.firstOrNull()?.equity ?: 0f, sorted.firstOrNull()?.equity ?: 0f, sorted.minOfOrNull { it.equity } ?: 0f,
-            legalMoves = legal, plies = Depth(maxPlies).code, engine = engine.label,
+            legalMoves = legal, plies = Depth(maxPlies).code, engine = engine.label, prefilter = prefilter && maxPlies >= 2,
         )
-        PositionAnalysis(checker = a, label = "${name.ifBlank { engine.label }} ${Depth(maxPlies).label()}, followed plays only")
+        PositionAnalysis(checker = a, label = "${name.ifBlank { engine.label }} ${Depth(maxPlies).label()}${if (a.prefilter) PREFILTER_LABEL else ""}, followed plays only")
     }
 
 /** Whether analysis [a] has [move] searched as deeply as its best play. */
@@ -485,7 +486,7 @@ suspend fun deepenMove(
     val t0 = android.os.SystemClock.elapsedRealtime()
     val out = app.engine.run(engine, Waiting.ANALYSIS) {
         val r = MatchController(this, DiceSource.secure(), AnalysisSettings(plies = a.plies, cubePlies = cubeCode)).analyzeChecker(board, ctx, dice, move, a.plies)
-        r.candidates.getOrNull(r.playedIndex)?.let { a.withCandidate(board, player, it) } ?: a
+        r.candidates.getOrNull(r.playedIndex)?.let { a.withCandidate(board, player, it, r.prefilter) } ?: a
     }
     com.boldblot.backgammonplyground.AppLog.i(
         "Deepen play ${MoveNotation.format(board, player, move)} at ${Depth.of(a.plies).label()} in ${android.os.SystemClock.elapsedRealtime() - t0} ms " +

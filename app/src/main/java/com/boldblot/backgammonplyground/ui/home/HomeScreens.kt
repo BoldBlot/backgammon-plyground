@@ -19,6 +19,12 @@ import com.boldblot.backgammonplyground.AppLog
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.Surface
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Checkbox
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Settings
@@ -191,6 +197,7 @@ import java.util.Date
 /** The user manual on the website. */
 const val MANUAL_URL = "https://boldblot.com/plyground/manual/"
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     hasMatch: Boolean,
@@ -207,6 +214,8 @@ fun HomeScreen(
     quickQuizToAsk: Int = 0,
     /** Positions waiting, shown instead of the bolt (the button widens to fit); null = the bolt. */
     quickQuizCount: Int? = null,
+    /** A long press on the Quick quiz button (the sizes popup); null while the quick quiz is not aligned: holding it is then a plain tap, as on any button. */
+    onQuickQuizLongPress: (() -> Unit)? = null,
     onStats: () -> Unit,
     onHistory: () -> Unit,
     onSettings: () -> Unit,
@@ -271,23 +280,35 @@ fun HomeScreen(
                             com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.DUE -> com.boldblot.backgammonplyground.ui.theme.BrandRed to androidx.compose.ui.graphics.Color.White
                             com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.CLEAR -> androidx.compose.ui.graphics.Color.White to androidx.compose.ui.graphics.Color(0xFF2E7D32)
                         }
-                        Button(
-                            onClick = onQuickQuiz, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
-                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = container, contentColor = content),
+                        // Material 3's Button has no long press: a Surface that looks the same. It is clipped to the shape before it is clickable, so the ripple stays inside.
+                        Surface(
+                            modifier = Modifier.minimumInteractiveComponentSize().clip(androidx.compose.material3.ButtonDefaults.shape).combinedClickable(
+                                onClick = onQuickQuiz, role = Role.Button,
+                                onLongClick = onQuickQuizLongPress, onLongClickLabel = if (onQuickQuizLongPress != null) "Choose how many positions" else null,
+                            ),
+                            shape = androidx.compose.material3.ButtonDefaults.shape, color = container, contentColor = content,
                             // White on the white page: a green outline keeps it a button.
                             border = if (look == com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.CLEAR) androidx.compose.foundation.BorderStroke(1.dp, content) else null,
                         ) {
-                            if (quickQuizCount != null) Text(
-                                quickQuizCount.toString(), fontWeight = FontWeight.Bold, maxLines = 1,
-                                modifier = Modifier.semantics { contentDescription = "Quick quiz: $quickQuizCount to review" },
-                            ) else Icon(
-                                Icons.Default.Bolt,
-                                when (look) {
-                                    com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.PLAIN -> "Quick quiz"
-                                    com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.DUE -> "Quick quiz: $quickQuizToAsk to review"
-                                    com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.CLEAR -> "Quick quiz: nothing due"
-                                },
-                            )
+                            ProvideTextStyle(MaterialTheme.typography.labelLarge) {
+                                Row(
+                                    Modifier.defaultMinSize(minWidth = androidx.compose.material3.ButtonDefaults.MinWidth, minHeight = androidx.compose.material3.ButtonDefaults.MinHeight)
+                                        .padding(androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)),
+                                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (quickQuizCount != null) Text(
+                                        quickQuizCount.toString(), fontWeight = FontWeight.Bold, maxLines = 1,
+                                        modifier = Modifier.semantics { contentDescription = "Quick quiz: $quickQuizCount to review" },
+                                    ) else Icon(
+                                        Icons.Default.Bolt,
+                                        when (look) {
+                                            com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.PLAIN -> "Quick quiz"
+                                            com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.DUE -> "Quick quiz: $quickQuizToAsk to review"
+                                            com.boldblot.backgammonplyground.ui.positions.QuickQuizLook.CLEAR -> "Quick quiz: nothing due"
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                     if (!quickQuizRight) quick()
@@ -1538,9 +1559,17 @@ private fun FsrsQuizSettings(s: Settings, update: (f: (Settings) -> Settings) ->
     Header("Quick quiz")
     Toggle("Align Quick Quiz", s.srsAlignQuick, enabled = on) { v -> update { it.copy(srsAlignQuick = v) } }
     Note(
-        "The ⚡ quick quiz asks the Due order: all positions, 20 at most, missed ones come back in the round, no clock. " +
+        "The ⚡ quick quiz asks the Due order: all positions, the number set below at most, missed ones come back in the round, no clock. " +
             "Saving another quick quiz in the quiz menu turns this off.",
     )
+    Chips(
+        "Positions per quick quiz", com.boldblot.backgammonplyground.ui.positions.QuizSpec.SIZES, s.srsQuickLimit,
+        { com.boldblot.backgammonplyground.ui.positions.QuizSpec.sizeLabel(it) }, enabled = on && s.srsAlignQuick,
+    ) { v ->
+        AppLog.i("Setting: positions per quick quiz = ${com.boldblot.backgammonplyground.ui.positions.QuizSpec.sizeLabel(v)}")
+        update { it.copy(srsQuickLimit = v) }
+    }
+    Note("All asks everything that is due, then today's new positions. Hold the ⚡ button to pick a number for one quiz.")
     Toggle("Quick quiz colours", s.srsQuickColours, enabled = on && s.srsAlignQuick) { v -> update { it.copy(srsQuickColours = v) } }
     Note("Red with a white ⚡ while positions are due or new ones are left today; white with a green ⚡ when nothing is due.")
     Toggle("Show the number waiting", s.srsQuickCount, enabled = on && s.srsAlignQuick) { v -> update { it.copy(srsQuickCount = v) } }
@@ -2364,7 +2393,7 @@ private fun EngineSettings(s: Settings, update: (f: (Settings) -> Settings) -> U
         "Inside the search, a small network picks the 8 most promising plays of each roll and the full network chooses among those. " +
             "About 1.5 times faster checker plays on a Galaxy S25 (cube decisions 1.1 to 1.5 times), with a different choice in about 1 of " +
             "50 checker plays and no measurable loss on average. T-Roller's games run about 2 to 3 times faster with it, on the processor (the GPU " +
-            "is not used while this is on). Off by default.",
+            "is not used while this is on). Analyses made this way say \"prefilter\" in their engine description. Off by default.",
     )
     Text("Fast T-Roller (approximate)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))
     Toggle("Faster cube decisions with T-Roller", s.fastTRoller) { v ->

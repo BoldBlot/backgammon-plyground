@@ -162,6 +162,8 @@ class MatchController(
             legalMoves = all.size,
             plies = plies,
             engine = engine.name.ifEmpty { null },
+            // Fast search prefilters the plays of searches of 2 plies or more, by the depth recorded.
+            prefilter = engine.prefilter && Depth.of(plies).plies >= 2,
         )
     }
 

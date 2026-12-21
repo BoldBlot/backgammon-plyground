@@ -477,6 +477,11 @@ data class Settings(
     val srsQuickColours: Boolean = true,
     /** While aligned, the Quick quiz button shows how many positions are waiting instead of the bolt (0.11.8). */
     val srsQuickCount: Boolean = false,
+    /**
+     * While aligned, how many positions the Quick quiz button asks: one of [com.boldblot.backgammonplyground.ui.positions.QuizSpec.SIZES]
+     * (10, 20, 30; 0 = all that are due, then today's new ones). Any other stored value reads as 20.
+     */
+    val srsQuickLimit: Int = 20,
     /** When false, only the first answer to each card in a round counts in the quiz score and statistics; repeats are practice. */
     val srsCountRepeats: Boolean = false,
     /** The timed quiz's time per position, as last chosen in the quiz menu. */
@@ -932,6 +937,7 @@ class SettingsStore(private val context: Context) {
         val srsAlignQuick = booleanPreferencesKey("srs_align_quick")
         val srsQuickColours = booleanPreferencesKey("srs_quick_colours")
         val srsQuickCount = booleanPreferencesKey("srs_quick_count")
+        val srsQuickLimit = intPreferencesKey("srs_quick_limit")
         val srsCountRepeats = booleanPreferencesKey("srs_count_repeats")
         val quizTimeSeconds = intPreferencesKey("quiz_time_seconds")
         val quizTimedRecord = booleanPreferencesKey("quiz_timed_record")
@@ -1145,6 +1151,7 @@ class SettingsStore(private val context: Context) {
             srsAlignQuick = p[Keys.srsAlignQuick] ?: (p[Keys.welcomeSeen] == null),
             srsQuickColours = p[Keys.srsQuickColours] ?: d.srsQuickColours,
             srsQuickCount = p[Keys.srsQuickCount] ?: d.srsQuickCount,
+            srsQuickLimit = p[Keys.srsQuickLimit]?.takeIf { it in com.boldblot.backgammonplyground.ui.positions.QuizSpec.SIZES } ?: d.srsQuickLimit,
             srsCountRepeats = p[Keys.srsCountRepeats] ?: d.srsCountRepeats,
             quickQuizRight = p[Keys.quickQuizRight] ?: d.quickQuizRight,
             quizTimeSeconds = p[Keys.quizTimeSeconds] ?: d.quizTimeSeconds,
@@ -1381,6 +1388,7 @@ class SettingsStore(private val context: Context) {
             p[Keys.srsAlignQuick] = s.srsAlignQuick
             p[Keys.srsQuickColours] = s.srsQuickColours
             p[Keys.srsQuickCount] = s.srsQuickCount
+            p[Keys.srsQuickLimit] = s.srsQuickLimit
             p[Keys.srsCountRepeats] = s.srsCountRepeats
             p[Keys.quizTimeSeconds] = s.quizTimeSeconds
             p[Keys.quizTimedRecord] = s.quizTimedRecord

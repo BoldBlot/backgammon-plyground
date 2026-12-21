@@ -36,6 +36,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import java.time.ZoneId
@@ -53,6 +55,7 @@ import com.boldblot.backgammonplyground.data.CategoryCount
 import com.boldblot.backgammonplyground.data.PositionsRepository.Companion.UNCATEGORIZED
 import com.boldblot.backgammonplyground.data.SavedPosition
 import com.boldblot.backgammonplyground.data.Settings
+import com.boldblot.backgammonplyground.ui.components.AdaptiveOptionDialog
 import com.boldblot.backgammonplyground.ui.components.LabelFilterButton
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
@@ -104,9 +107,14 @@ data class QuizSpec(
         /** Quick Quiz until one is saved: all positions, 10 of them, in random order. */
         val QUICK_DEFAULT = QuizSpec(limit = 10)
 
+        /** The numbers of questions the quiz menu, Settings → FSRS Quiz and the quick quiz popup offer (0 = all). */
+        val SIZES = listOf(10, 20, 30, 0)
+
+        fun sizeLabel(n: Int): String = if (n == 0) "All" else n.toString()
+
         /**
          * The quick quiz while Align Quick Quiz is on (0.11.7): the Due order over all positions, 20 at most, missed ones
-         * come back in the round, no clock, results recorded.
+         * come back in the round, no clock, results recorded. The setting's size replaces the 20 ([alignedSpec]).
          */
         val ALIGNED = QuizSpec(
             folders = emptyList(), filter = emptySet(), limit = 20, order = QuizOrder.DUE,
@@ -116,9 +124,12 @@ data class QuizSpec(
         /** Whether the quick quiz is [ALIGNED]: spaced repetition on and Align Quick Quiz on. */
         fun aligned(s: Settings): Boolean = s.srsEnabled && s.srsAlignQuick
 
-        /** [ALIGNED] while aligned, else the saved quick quiz ([Settings.quickQuiz], kept as it is), or [QUICK_DEFAULT]. */
+        /** [ALIGNED] with the size set in Settings → FSRS Quiz ([Settings.srsQuickLimit]). */
+        fun alignedSpec(s: Settings): QuizSpec = ALIGNED.copy(limit = s.srsQuickLimit)
+
+        /** [alignedSpec] while aligned, else the saved quick quiz ([Settings.quickQuiz], kept as it is), or [QUICK_DEFAULT]. */
         fun quick(s: Settings): QuizSpec =
-            if (aligned(s)) ALIGNED else s.quickQuiz.takeIf { it.isNotBlank() }?.let(::decode) ?: QUICK_DEFAULT
+            if (aligned(s)) alignedSpec(s) else s.quickQuiz.takeIf { it.isNotBlank() }?.let(::decode) ?: QUICK_DEFAULT
     }
 }
 
@@ -184,6 +195,22 @@ fun dueText(q: Fsrs.Queue): String = buildString {
 /** The positions of [folders] (empty = all of them). */
 suspend fun quizPositions(app: PlyGroundApp, folders: List<Long>): List<SavedPosition> =
     if (folders.isEmpty()) app.positions.positions(null) else app.positions.positionsIn(folders)
+
+/** The popup of a long press on the Quick quiz button while it is aligned: what is due, and a number of positions for this quiz only ([onPick]; 0 = all). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun QuickQuizSizeDialog(app: PlyGroundApp, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+    val due by produceState<String?>(null) {
+        val q = dueQueue(app, quizPositions(app, emptyList()), app.settings.settings.first())
+        value = if (q.ids.isEmpty()) "Nothing is due." else dueText(q)
+    }
+    AdaptiveOptionDialog(title = "Quick quiz", onDismiss = onDismiss) {
+        Text(due ?: "…", style = MaterialTheme.typography.bodyMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
+            QuizSpec.SIZES.forEach { n -> AssistChip(onClick = { onPick(n) }, label = { Text(QuizSpec.sizeLabel(n)) }) }
+        }
+    }
+}
 
 /** The quiz menu: folders, a label filter, how many questions and in what order. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -277,8 +304,8 @@ fun QuizMenuScreen(
             Spacer(Modifier.height(12.dp))
             Text("Questions", style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(10 to "10", 20 to "20", 30 to "30", 0 to "All").forEach { (n, label) ->
-                    FilterChip(selected = limit == n, onClick = { limit = n }, label = { Text(label) })
+                QuizSpec.SIZES.forEach { n ->
+                    FilterChip(selected = limit == n, onClick = { limit = n }, label = { Text(QuizSpec.sizeLabel(n)) })
                 }
             }
             Text("Order", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
@@ -363,7 +390,7 @@ fun QuizMenuScreen(
                 AssistChip(onClick = {
                     val spec = QuizSpec(folders.toList(), filter, limit, order, seconds = if (timed) s.quizTimeSeconds else 0, record = !timed || s.quizTimedRecord, relearn = relearn && s.srsEnabled)
                     // A quick quiz that differs from the aligned one replaces it: Align Quick Quiz goes off.
-                    val leavesAligned = QuizSpec.aligned(s) && spec != QuizSpec.ALIGNED
+                    val leavesAligned = QuizSpec.aligned(s) && spec != QuizSpec.alignedSpec(s)
                     scope.launch { app.settings.update { it.copy(quickQuiz = spec.encode(), srsAlignQuick = if (leavesAligned) false else it.srsAlignQuick) } }
                     savedNote = if (leavesAligned) "Saved as the quick quiz. Align Quick Quiz is now off." else "Saved as the quick quiz."
                 }, label = { Text("Save as quick quiz") })

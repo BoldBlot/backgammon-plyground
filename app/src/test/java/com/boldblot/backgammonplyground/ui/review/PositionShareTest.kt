@@ -29,6 +29,29 @@ class PositionShareTest {
         assertEquals("eXtreme Gammon XG Roller++", PositionShare.netLabel("eXtreme Gammon XG Roller++"))
     }
 
+    @Test
+    fun `the footer and its credit keep working with prefilter in the label`() {
+        assertEquals("PureTD 5L 4-ply, fast, prefilter", PositionShare.netLabel("PureTD 4-ply, fast, prefilter"))
+        assertEquals("PureTD 4L 4-ply, fast, prefilter", PositionShare.netLabel("PureTD 4L 4-ply, fast, prefilter"))
+        assertEquals("Search by Bold Blot", PositionShare.creditLine("PureTD 4L 4-ply, fast, prefilter"))
+        assertEquals("Search by Bold Blot", PositionShare.creditLine("PureTD 5L 3-ply, pruned, prefilter"))
+        assertEquals("Search and roller by Bold Blot", PositionShare.creditLine("PureTD 5L T-Roller 48, prefilter"))
+        assertEquals("Search and roller by Bold Blot", PositionShare.creditLine("PureTD 5L T-Roller 48, fast (approximate), prefilter (obsolete)"))
+        assertNull(PositionShare.creditLine("PureTD 5L 1-ply"))
+    }
+
+    @Test
+    fun `the footer label is drawn at full size when it fits and smaller when it would meet the site`() {
+        // 1000 wide, the site 100 and a gap of 20 leave 880 for the label.
+        assertEquals(1f, PositionShare.footerLabelScale(500f, 100f, 1000f, 20f), 0f)
+        assertEquals(1f, PositionShare.footerLabelScale(880f, 100f, 1000f, 20f), 0f)
+        assertEquals(0.5f, PositionShare.footerLabelScale(1760f, 100f, 1000f, 20f), 1e-6f)
+        // Scaled, the label ends exactly one gap before the site.
+        val w = 1234f
+        assertEquals(880f, w * PositionShare.footerLabelScale(w * 2, 100f, 1000f, 20f) * 2, 0.01f)
+        assertEquals(1f, PositionShare.footerLabelScale(0f, 100f, 1000f, 20f), 0f)
+    }
+
     private val eval = CubeEval(
         0.80f, 1.20f, 1.00f, 1.00f, shouldDouble = true, shouldTake = false, optional = false, cubeAvailable = true, probs = emptyList(),
     )

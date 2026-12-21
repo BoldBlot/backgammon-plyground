@@ -25,6 +25,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
@@ -259,6 +260,26 @@ class MainActivity : ComponentActivity() {
                         value = Triple(look, q?.ids?.size ?: 0, if (aligned && s.srsQuickCount) q?.ids?.size?.takeIf { it > 0 } else null)
                     }
                 }
+                // The ⚡ button: a tap starts the quick quiz; a long press, while it is aligned, offers a size for one quiz (null: the saved size).
+                val startQuickQuiz: (Int?) -> Unit = { limit ->
+                    quickScope.launch {
+                        val s = app.settings.settings.first()
+                        val q = if (limit == null) com.boldblot.backgammonplyground.ui.positions.QuizSpec.quick(s) else com.boldblot.backgammonplyground.ui.positions.QuizSpec.alignedSpec(s).copy(limit = limit)
+                        // Folders deleted since the quick quiz was saved are left out.
+                        val known = app.positions.categories().map { it.id }.toSet() + com.boldblot.backgammonplyground.data.PositionsRepository.UNCATEGORIZED
+                        nav.navigate("positions/quiz/${q.copy(folders = q.folders.filter { it in known }).encode()}")
+                    }
+                }
+                val quickAligned by androidx.compose.runtime.remember { app.settings.settings.map { com.boldblot.backgammonplyground.ui.positions.QuizSpec.aligned(it) } }.collectAsState(initial = false)
+                var quickSizes by rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+                if (quickSizes && quickAligned) com.boldblot.backgammonplyground.ui.positions.QuickQuizSizeDialog(
+                    app, onDismiss = { quickSizes = false },
+                    onPick = { n ->
+                        com.boldblot.backgammonplyground.AppLog.i("Home: Quick quiz size picked: ${com.boldblot.backgammonplyground.ui.positions.QuizSpec.sizeLabel(n)}")
+                        quickSizes = false
+                        startQuickQuiz(n)
+                    },
+                )
                 HomeScreen(
                     hasMatch = hasMatch,
                     quickQuizCount = quickLook.third,
@@ -269,15 +290,8 @@ class MainActivity : ComponentActivity() {
                     onPosition = { nav.navigate("position") },
                     onMyPositions = { nav.navigate("positions") },
                     quickQuizRight = quickRight,
-                    onQuickQuiz = {
-                        quickScope.launch {
-                            val s = app.settings.settings.first()
-                            val q = com.boldblot.backgammonplyground.ui.positions.QuizSpec.quick(s)
-                            // Folders deleted since the quick quiz was saved are left out.
-                            val known = app.positions.categories().map { it.id }.toSet() + com.boldblot.backgammonplyground.data.PositionsRepository.UNCATEGORIZED
-                            nav.navigate("positions/quiz/${q.copy(folders = q.folders.filter { it in known }).encode()}")
-                        }
-                    },
+                    onQuickQuiz = { startQuickQuiz(null) },
+                    onQuickQuizLongPress = if (quickAligned) ({ quickSizes = true }) else null,
                     onStats = { nav.navigate("stats") },
                     onHistory = { nav.navigate("history") },
                     onSettings = { nav.navigate("settings") },

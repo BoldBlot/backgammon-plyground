@@ -476,7 +476,9 @@ abstract class SearchEngine : AnalysisEngine {
             res = computeCube(board, ctx, Depth(1).code)
             at = Depth(1).code
         }
-        val out = requireNotNull(res).copy(engine = name.ifEmpty { null }, plies = if (stopped) at + Depth.INCOMPLETE else at)
+        val recorded = if (stopped) at + Depth.INCOMPLETE else at
+        // Fast search marks what it prefiltered: searches of 2 plies or more, by the depth recorded (a stopped search that fell back to 1-ply is not).
+        val out = requireNotNull(res).copy(engine = name.ifEmpty { null }, plies = recorded, prefilter = prefilter && Depth.of(recorded).plies >= 2)
         if (!stopped) { cubeKey = cubeKeyOf(board, ctx, plies); cubeCached = out }
         return out
     }

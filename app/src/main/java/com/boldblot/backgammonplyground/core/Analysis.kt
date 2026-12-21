@@ -127,9 +127,11 @@ data class CheckerAnalysis(
     val level: String? = null,
     /** Made by a search that has changed since ([markedObsolete]): analyzed again the next time the quiz shows it. */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val obsolete: Boolean = false,
+    /** Searched 2 plies or more with Fast search on ([AnalysisEngine.prefilter]): a small network chose the plays the deeper search looked at. */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val prefilter: Boolean = false,
 ) {
-    /** "PureTD 3-ply, pruned"; "Engine unknown, 3-ply, pruned" when the engine was not recorded; "eXtreme Gammon XG Roller++"; " (obsolete)" after it. */
-    val label: String get() = (if (level != null) "${engine ?: UNKNOWN_ENGINE} $level" else if (engine != null) "$engine ${plyLabel(plies)}" else "$UNKNOWN_ENGINE, ${plyLabel(plies)}") +
+    /** "PureTD 3-ply, pruned"; "Engine unknown, 3-ply, pruned" when the engine was not recorded; "eXtreme Gammon XG Roller++"; ", prefilter" after Fast search (not for an imported one); " (obsolete)" after it. */
+    val label: String get() = (if (level != null) "${engine ?: UNKNOWN_ENGINE} $level" else (if (engine != null) "$engine ${plyLabel(plies)}" else "$UNKNOWN_ENGINE, ${plyLabel(plies)}") + if (prefilter) PREFILTER_LABEL else "") +
         if (obsolete) OBSOLETE else ""
 
     /** This analysis marked obsolete; one read from another program's file stays as it is. */
@@ -143,9 +145,9 @@ data class CheckerAnalysis(
     /**
      * This analysis with [c] (a play of [player] on [board], searched apart, e.g. as the played play of another
      * search at the same depth) among the candidates: in place of the same play, or inserted by equity among the
-     * plays searched as deeply. [playedIndex] follows its play.
+     * plays searched as deeply. [playedIndex] follows its play. The result is marked [prefilter] when this analysis or [c]'s search ([prefilter]) used it.
      */
-    fun withCandidate(board: Board, player: Int, c: Candidate): CheckerAnalysis {
+    fun withCandidate(board: Board, player: Int, c: Candidate, prefilter: Boolean = false): CheckerAnalysis {
         fun pos(m: Move) = board.applyMove(player, m)
         val target = pos(c.move)
         val played = candidates.getOrNull(playedIndex)?.let { pos(it.move) }
@@ -158,6 +160,7 @@ data class CheckerAnalysis(
             playedIndex = played?.let { p -> list.indexOfFirst { pos(it.move) == p } } ?: playedIndex,
             bestEquity = list[0].equity,
             worstEquity = minOf(worstEquity, c.equity),
+            prefilter = this.prefilter || prefilter,
         )
     }
 

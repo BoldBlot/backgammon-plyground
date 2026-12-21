@@ -39,6 +39,23 @@ class QuickQuizAlignTest {
     }
 
     @Test
+    fun quickAsksTheSizeSetInSettings() {
+        assertEquals(20, Settings().srsQuickLimit)
+        assertEquals(QuizSpec.ALIGNED, QuizSpec.quick(Settings(srsEnabled = true, srsAlignQuick = true)))
+        for (n in listOf(10, 20, 30, 0)) {
+            val q = QuizSpec.quick(Settings(srsEnabled = true, srsAlignQuick = true, srsQuickLimit = n))
+            assertEquals(n, q.limit)
+            // Nothing else in the spec changes.
+            assertEquals(QuizSpec.ALIGNED.copy(limit = n), q)
+            assertEquals(q, QuizSpec.alignedSpec(Settings(srsQuickLimit = n)))
+        }
+        assertEquals(20, QuizSpec.ALIGNED.limit)
+        // Not aligned: the size is not used.
+        assertEquals(QuizSpec.QUICK_DEFAULT, QuizSpec.quick(Settings(srsEnabled = true, srsAlignQuick = false, srsQuickLimit = 30)))
+        assertEquals(listOf(10, 20, 30, 0), QuizSpec.SIZES)
+    }
+
+    @Test
     fun alignedFollowsBothSettings() {
         assertTrue(QuizSpec.aligned(Settings(srsEnabled = true, srsAlignQuick = true)))
         assertFalse(QuizSpec.aligned(Settings(srsEnabled = true, srsAlignQuick = false)))

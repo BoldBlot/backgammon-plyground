@@ -116,7 +116,7 @@ class PureTdEngine(
         ) ?: return null
         if (r.fast) com.boldblot.backgammonplyground.AppLog.i("Fast T-Roller cube: ${r.played} of ${r.games} games${if (r.early) " (stopped, the decision was clear)" else ""}, ${if (gpuR != null) "GPU" else "CPU"}")
         // Fast T-Roller stopping early on a clear decision is a complete answer, not a stopped search.
-        return evalOf(freeDoubleCap(ctx, r.nd, r.dt), r.dt, base.doublePass.toDouble(), true, base.probs).copy(spread = r.spread.toFloat(), fast = r.fast || smallNet) to (r.played == r.games || r.early)
+        return evalOf(freeDoubleCap(ctx, r.nd, r.dt), r.dt, base.doublePass.toDouble(), true, base.probs).copy(spread = r.spread.toFloat(), fast = r.fast) to (r.played == r.games || r.early)
     }
 
 
@@ -153,6 +153,7 @@ class PureTdEngine(
      */
     @Volatile var smallNet: Boolean = false
         private set
+    override val prefilter get() = smallNet
     /** The GPU games, unless the fast search is on (its games run on the processor); the skip is logged once per change of the setting. */
     private fun gpuForGames(): GpuGames? {
         val g = gpu ?: return null

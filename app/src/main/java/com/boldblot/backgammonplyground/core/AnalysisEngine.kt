@@ -72,16 +72,18 @@ data class CubeEval(
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val obsolete: Boolean = false,
     /** T-Roller's games with the fast (approximate) speed-ups: stopped early when the decision was clear, the luck term from the compact net. */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val fast: Boolean = false,
+    /** Searched 2 plies or more with Fast search on ([AnalysisEngine.prefilter]): a small network chose the plays the deeper search looked at. */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val prefilter: Boolean = false,
 ) {
     /** Read from a file of another program, not worked out by one of PlyGround's engines. */
     val imported: Boolean get() = level != null
 
-    /** "PureTD 4-ply"; "Engine unknown, 4-ply" or "Engine unknown" for what older analyses recorded; ", fast (approximate)" after a fast T-Roller; " (obsolete)" after it. */
+    /** "PureTD 4-ply"; "Engine unknown, 4-ply" or "Engine unknown" for what older analyses recorded; ", fast (approximate)" after a fast T-Roller; ", prefilter" after Fast search; " (obsolete)" after it. */
     val label: String get() {
         if (level != null) return "${engine ?: UNKNOWN_ENGINE} $level"
         val depth = plies?.let { Depth.of(it).label(cube = true) }
         return (if (engine != null) listOfNotNull(engine, depth).joinToString(" ") else listOfNotNull(UNKNOWN_ENGINE, depth).joinToString(", ")) +
-            (if (fast) FAST_LABEL else "") + if (obsolete) OBSOLETE else ""
+            (if (fast) FAST_LABEL else "") + (if (prefilter) PREFILTER_LABEL else "") + if (obsolete) OBSOLETE else ""
     }
 
     /** This evaluation marked obsolete; one read from another program's file stays as it is. */
@@ -352,6 +354,9 @@ const val OBSOLETE = " (obsolete)"
 /** After the label of a cube decision made with fast T-Roller's approximations (Advanced engine settings). */
 const val FAST_LABEL = ", fast (approximate)"
 
+/** After the label of an analysis of 2 plies or more made with Fast search on (a small network prefilters the plays). */
+const val PREFILTER_LABEL = ", prefilter"
+
 fun plyLabel(plies: Int): String = Depth.of(plies).label()
 
 /**
@@ -391,6 +396,8 @@ interface AnalysisEngine {
         set(_) {}
     /** "PureTD" ("PureTD 4L" for the compact net); recorded with each analysis. */
     val name: String get() = ""
+    /** Fast search is on: a small network prefilters the plays of searches of 2 plies or more; analyses made so are marked ([PREFILTER_LABEL]). */
+    val prefilter: Boolean get() = false
     fun rankMoves(board: Board, ctx: CubeContext, d1: Int, d2: Int, plies: Int, played: Move?): RankResult
     fun chooseMove(board: Board, ctx: CubeContext, d1: Int, d2: Int, level: CpuLevel): Move
     /** The best play of this roll at 1-ply: its mover's cubeless chances, or null without a legal move. */

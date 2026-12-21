@@ -100,9 +100,15 @@ data class PositionAnalysis(
     /** Marked obsolete (what was read from another program's file stays as it is); null when nothing changed. */
     fun markedObsolete(): PositionAnalysis? = copy(checker = checker?.markedObsolete(), cube = cube?.markedObsolete()).takeIf { it != this }
 
-    /** The label as shown: [label] (or the analysis's own), " (obsolete)" after it. */
+    /** Made with Fast search ([CubeEval.prefilter], [CheckerAnalysis.prefilter]); one read from another program's file never is. */
+    private val prefiltered: Boolean get() = checker?.let { it.prefilter && !it.imported } == true || cube?.let { it.prefilter && !it.imported } == true
+
+    /** The label as shown: [label] (or the analysis's own), [PREFILTER_LABEL] after it when marked and a stored label lacks it, " (obsolete)" last. */
     val shownLabel: String get() = label.takeUnless { it.isBlank() || it == GAME_ANALYSIS_LABEL }.orEmpty().ifEmpty { checker?.label ?: cube?.label ?: label }.let { l ->
-        if (obsolete && l.isNotBlank() && !l.endsWith(OBSOLETE)) l + OBSOLETE else l
+        val tail = if (l.endsWith(OBSOLETE)) OBSOLETE else ""
+        val head = l.removeSuffix(tail)
+        val shown = if (prefiltered && head.isNotBlank() && PREFILTER_LABEL !in head) head + PREFILTER_LABEL + tail else l
+        if (obsolete && shown.isNotBlank() && !shown.endsWith(OBSOLETE)) shown + OBSOLETE else shown
     }
 
     /**

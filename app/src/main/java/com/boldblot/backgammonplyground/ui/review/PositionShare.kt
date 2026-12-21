@@ -646,7 +646,12 @@ object PositionShare {
         if (footer) {
             y += small * 0.1f
             val foot = Paint(sans).apply { textSize = small; color = grey }
-            if (label != null) c.drawText("Analysis: $label", pad, y, foot)
+            if (label != null) {
+                // A long label (", prefilter" after a T-Roller's) would run into the site's name: drawn smaller then.
+                val caption = "Analysis: $label"
+                val scale = footerLabelScale(foot.measureText(caption), foot.measureText(SITE), w - 2 * pad, small)
+                c.drawText(caption, pad, y, if (scale < 1f) Paint(foot).apply { textSize = small * scale } else foot)
+            }
             c.drawText(SITE, w - pad, y, Paint(foot).apply { textAlign = Paint.Align.RIGHT })
             if (credit != null) {
                 y += small * 1.4f
@@ -677,6 +682,15 @@ object PositionShare {
 
     /** The site named at the foot of a picture with an analysis. */
     const val SITE = "boldblot.com"
+
+    /**
+     * The scale (1 when it fits) at which the footer's analysis label, [labelWidth] wide at full size, is drawn so that it ends at
+     * least [gap] before the site's name, [siteWidth] wide at the right end of the [lineWidth] between the margins.
+     */
+    fun footerLabelScale(labelWidth: Float, siteWidth: Float, lineWidth: Float, gap: Float): Float {
+        val room = lineWidth - siteWidth - gap
+        return if (labelWidth <= room) 1f else (room / labelWidth).coerceAtLeast(0f)
+    }
 
     /**
      * An analysis label as a shared picture prints it: PureTD's network named either way, "PureTD 5L 3-ply"
