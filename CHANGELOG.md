@@ -8,7 +8,7 @@
 - Fast T-Roller (Settings → Advanced engine settings, off by default) is checked on cube decisions only, and only on the PC and the
   Galaxy S25 so far. On other phones it may be slower or faster than the figures here.
 
-## 0.11.18 — 2026-12-21 (build 163, internal test)
+## 0.11.18 — 2026-12-21 (build 163)
 
 - **Faster fast searches (2-ply, 3-ply and 4-ply "fast")** for checker plays: the funnels keep fewer candidate plays, and the
   4-ply stage skips the least likely branches. On the 4,600 checker positions we tested, 4-ply fast is about 2.5× faster and
