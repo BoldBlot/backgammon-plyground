@@ -9,7 +9,7 @@
   Galaxy S25 so far. On other phones it may be slower or faster than the figures here.
 - Fast search (Settings → Advanced engine settings, off by default) was timed on the Galaxy S25 only, with the compact 4L network.
 
-## 0.11.20 — 2026-12-21 (build 165, internal test)
+## 0.11.20 — 2026-12-21 (build 165)
 
 - **Analyses made with Fast search now say so.** The engine description ends in "prefilter" ("PureTD 4L 4-ply, fast, prefilter") for every
   checker play and cube decision searched 2 plies or deeper with the option on, on the screens and in shared pictures. Before, only
