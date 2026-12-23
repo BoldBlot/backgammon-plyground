@@ -11,7 +11,7 @@
   be tight.
 - Fast search (Settings → Advanced engine settings, off by default) was timed on the Galaxy S25 only, with the compact 4L network.
 
-## 0.11.22 — 2026-12-23 (build 167, internal test)
+## 0.11.22 — 2026-12-23 (build 167)
 
 - **The day an imported match was played can be set:** Played on… in the match's ⋮ menu in the Match Library, or Not known to clear it. The
   library's dates and order follow it, and so do the players' pages. It is synced on its own, without counting as a newer analysis.
