@@ -102,9 +102,14 @@ enum class SeverityPalette(val label: String, val note: String) {
 }
 
 /** Settings → Display: what marks a lucky roll in the lists. */
-enum class GoodLuck(val label: String) { HORSESHOE("Horseshoe"), SMILEY("Smiley 😊"), CLOVER("Clover 🍀"), TRIANGLE("Green ▲"), NONE("None") }
+enum class GoodLuck(val label: String) {
+    HORSESHOE("Horseshoe"), SMILEY("Smiley"), CLOVER("Clover"), STAR("Star"), PARTY("Party popper"), THUMB_UP("Thumb up"), TRIANGLE("Green triangle"), NONE("None")
+}
+
 /** Settings → Display: what marks an unlucky roll in the lists. */
-enum class BadLuck(val label: String) { POOP("💩"), SAD("Sad 😞"), RAIN("Rain cloud 🌧"), TRIANGLE("Red ▼"), NONE("None") }
+enum class BadLuck(val label: String) {
+    POOP("Pile of poo"), SAD("Red sad face"), RAIN("Rain cloud"), SKULL("Skull"), BROKEN_HEART("Broken heart"), THUMB_DOWN("Thumb down"), TRIANGLE("Red triangle"), NONE("None")
+}
 
 /** What the quiz takes as a right answer, the strictest first (stored by name). */
 enum class QuizCorrect(val label: String) { BEST_ONLY("Best play only"), NOT_ERROR("Not an error"), FIXED("Fixed level"), ADAPTIVE("Adaptive") }

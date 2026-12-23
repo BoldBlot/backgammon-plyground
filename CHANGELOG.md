@@ -7,7 +7,17 @@
   grades you change and the answer times.
 - Fast T-Roller (Settings → Advanced engine settings, off by default) is checked on cube decisions only, and only on the PC and the
   Galaxy S25 so far. On other phones it may be slower or faster than the figures here.
+- Large font sizes: the app follows the phone's font size only up to 115%, as larger text broke the board screens. At 115% some screens may still
+  be tight.
 - Fast search (Settings → Advanced engine settings, off by default) was timed on the Galaxy S25 only, with the compact 4L network.
+
+## 0.11.22 — 2026-12-23 (build 167, internal test)
+
+- **The day an imported match was played can be set:** Played on… in the match's ⋮ menu in the Match Library, or Not known to clear it. The
+  library's dates and order follow it, and so do the players' pages. It is synced on its own, without counting as a newer analysis.
+- **Luck icons** (Settings → Display) are shown as icons alone, with the horseshoe that was missing, and there are more of them: star, party
+  popper and thumb up for luck; skull, broken heart and thumb down for bad luck. The sad face is red.
+- **Fixed: a large font size on the phone broke the board screens.** The app now follows the phone's font size up to 115%.
 
 ## 0.11.21 — 2026-12-23 (build 166, internal test)
 

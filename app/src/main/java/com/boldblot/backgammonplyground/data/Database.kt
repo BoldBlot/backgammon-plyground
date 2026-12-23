@@ -259,6 +259,10 @@ interface MatchDao {
     @Query("UPDATE matches SET inStats = :inStats WHERE id = :id")
     suspend fun setInStats(id: Long, inStats: Boolean)
 
+    /** The day an imported match was played (null: not known). */
+    @Query("UPDATE matches SET playedAt = :at WHERE id = :id AND imported = 1")
+    suspend fun setPlayedAt(id: Long, at: Long?)
+
     @Query("UPDATE matches SET favourite = :favourite WHERE id = :id")
     suspend fun setFavourite(id: Long, favourite: Boolean)
 

@@ -69,6 +69,12 @@ import kotlinx.coroutines.flow.first
 /** Route id of "All positions" (category ids are positive, "no category" is -1). */
 private const val ALL_POSITIONS = 0L
 
+/** The largest font size the app follows. */
+const val MAX_FONT_SCALE = 1.15f
+
+/** The font size to use instead of the phone's; null when the phone's is fine. */
+fun cappedFontScale(phone: Float): Float? = MAX_FONT_SCALE.takeIf { phone > it }
+
 class MainActivity : ComponentActivity() {
 
     companion object {
@@ -158,8 +164,17 @@ class MainActivity : ComponentActivity() {
         readImport(intent)
     }
 
+    /** The phone's font size, up to [MAX_FONT_SCALE]: past it the board screens have no room for their text. Holds for the dialogs too. */
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(base)
+        val phone = base.resources.configuration.fontScale
+        // Only the font size is overridden, so everything else keeps following the phone.
+        cappedFontScale(phone)?.let { cap -> applyOverrideConfiguration(Configuration().apply { fontScale = cap }) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.boldblot.backgammonplyground.AppLog.i("Font size: ${applicationContext.resources.configuration.fontScale} on the phone, ${resources.configuration.fontScale} here")
         if (savedInstanceState == null) readImport(intent)
         enableEdgeToEdge()
         setContent {

@@ -76,6 +76,8 @@ object SyncSql {
             "matches", Kind.MATCH, mapOf(
                 Field.STATS to listOf("inStats"),
                 Field.FAVOURITE to listOf("favourite"),
+                // Corrected by hand, for a match from a file.
+                Field.PLAYED to listOf("playedAt"),
                 Field.BODY to listOf("finishedAt", "status", "humanScore", "cpuScore", "winner", "games", "humanPerformance", "cpuPerformance", "blundersBoth"),
             ),
         ),

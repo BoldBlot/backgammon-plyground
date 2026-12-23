@@ -1,5 +1,7 @@
 package com.boldblot.backgammonplyground.ui.home
 
+import com.boldblot.backgammonplyground.data.playedAtOn
+import androidx.compose.material.icons.filled.DateRange
 import com.boldblot.backgammonplyground.ui.components.dateTimeText
 import com.boldblot.backgammonplyground.ui.components.dateText
 import com.boldblot.backgammonplyground.data.BadLuck
@@ -579,6 +581,7 @@ fun HistoryScreen(
     var matches by remember { mutableStateOf<List<MatchEntity>?>(null) }
     var filtering by remember { mutableStateOf(false) }
     var toDelete by remember { mutableStateOf<MatchEntity?>(null) }
+    var dating by remember { mutableStateOf<MatchEntity?>(null) }
     var summaryMatchId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
     var clear by remember { mutableStateOf<ClearKind?>(null) }
     // Selecting matches for export (Matches tab).
@@ -819,6 +822,7 @@ fun HistoryScreen(
                             summaryMatchId = mItem.id
                         },
                         onQuiz = { onQuiz(mItem.id) },
+                        onPlayedOn = if (mItem.imported) ({ dating = mItem }) else null,
                         onFavourite = {
                             scope.launch {
                                 app.repository.setFavourite(mItem.id, !mItem.favourite)
@@ -1002,6 +1006,17 @@ fun HistoryScreen(
             onQuiz = { summaryMatchId = null; onQuiz(id) },
         )
     }
+    dating?.let { m ->
+        PlayedOnDialog(m.playedAt, onDismiss = { dating = null }) { day ->
+            dating = null
+            scope.launch {
+                val at = playedAtOn(day, m.playedAt)
+                AppLog.i("Match library: match ${m.id} played on ${at?.let(::dateText) ?: "an unknown day"} (was ${m.playedAt?.let(::dateText) ?: "unknown"})")
+                app.repository.setPlayedAt(m.id, at)
+                reload()
+            }
+        }
+    }
     toDelete?.let { m ->
         com.boldblot.backgammonplyground.ui.review.DeleteMatchDialog(app, m.id, onDismiss = { toDelete = null }) { toDelete = null }
     }
@@ -1143,6 +1158,8 @@ private fun HistoryRow(
     onToggleStats: () -> Unit,
     onSummary: () -> Unit,
     onQuiz: () -> Unit = {},
+    /** Sets the day an imported match was played; null where it is known (a match played here). */
+    onPlayedOn: (() -> Unit)? = null,
     onFavourite: () -> Unit = {},
     progress: com.boldblot.backgammonplyground.ui.game.AnalysisProgress? = null,
 ) {
@@ -1200,6 +1217,10 @@ private fun HistoryRow(
                     DropdownMenuItem(
                         text = { Text("Quiz this match") }, leadingIcon = { Icon(Icons.Default.School, null) },
                         onClick = { menu = false; onQuiz() },
+                    )
+                    if (onPlayedOn != null) DropdownMenuItem(
+                        text = { Text("Played on…") }, leadingIcon = { Icon(Icons.Default.DateRange, null) },
+                        onClick = { menu = false; onPlayedOn() },
                     )
                     // A match between two others never counts in the user's statistics.
                     if (watched == null && !practice) DropdownMenuItem(
@@ -1365,6 +1386,16 @@ private fun Note(text: String) =
     Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 /** A label and a row of chips, one per choice. */
+/** [Chips] that show an icon each, on as many lines as they need; [name] is read out. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> IconChips(label: String, options: List<T>, selected: T, name: (T) -> String, icon: @Composable (T) -> Unit, onPick: (T) -> Unit) {
+    Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.forEach { o -> FilterChip(selected = selected == o, onClick = { onPick(o) }, label = { icon(o) }, modifier = Modifier.semantics { contentDescription = name(o) }) }
+    }
+}
+
 @Composable
 private fun <T> Chips(label: String, options: List<T>, selected: T, name: (T) -> String, enabled: Boolean = true, onPick: (T) -> Unit) {
     Text(
@@ -2583,8 +2614,8 @@ private fun DisplaySettings(s: Settings, update: (f: (Settings) -> Settings) -> 
     Note("In a review's list of moves. Off: only the error itself is coloured.")
     HorizontalDivider(Modifier.padding(vertical = 12.dp))
     Header("Luck")
-    Chips("Lucky rolls", GoodLuck.entries, s.goodLuck, { it.label }) { v -> AppLog.i("Display: goodLuck=$v"); update { it.copy(goodLuck = v) } }
-    Chips("Unlucky rolls", BadLuck.entries, s.badLuck, { it.label }) { v -> AppLog.i("Display: badLuck=$v"); update { it.copy(badLuck = v) } }
+    IconChips("Lucky rolls", GoodLuck.entries, s.goodLuck, { it.label }, { if (it == GoodLuck.NONE) Text("None") else com.boldblot.backgammonplyground.ui.components.GoodLuckIcon(it, 20.dp) }) { v -> AppLog.i("Display: goodLuck=$v"); update { it.copy(goodLuck = v) } }
+    IconChips("Unlucky rolls", BadLuck.entries, s.badLuck, { it.label }, { if (it == BadLuck.NONE) Text("None") else com.boldblot.backgammonplyground.ui.components.BadLuckIcon(it, 20.dp) }) { v -> AppLog.i("Display: badLuck=$v"); update { it.copy(badLuck = v) } }
     Note("In a review's list of moves: one icon for a lucky or unlucky roll, two for a very lucky or unlucky one.")
     Toggle("Show the opponent's luck from my side", s.luckFromMySide) { v -> AppLog.i("Display: luckFromMySide=$v"); update { it.copy(luckFromMySide = v) } }
     Note("Their good roll then gets your unlucky icon. Only the icons change, never the luck values.")

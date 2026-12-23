@@ -460,6 +460,9 @@ class Repository(private val db: AppDatabase) {
         recomputeRatings()
     }
 
+    /** When imported match [id] was played (null: not known); synced on its own, so its analysis doesn't count as newer. */
+    suspend fun setPlayedAt(id: Long, at: Long?) = dao.setPlayedAt(id, at)
+
     /** The star on match [id] in the Match Library. */
     suspend fun setFavourite(id: Long, favourite: Boolean) = dao.setFavourite(id, favourite)
 

@@ -226,6 +226,7 @@ class SyncStore(private val dao: SyncDao) {
                     val taken = ArrayList<String>()
                     if (newer(Field.STATS)) { out = out.copy(inStats = t.inStats); taken += Field.STATS }
                     if (newer(Field.FAVOURITE, blank = !m.favourite && t.favourite)) { out = out.copy(favourite = t.favourite); taken += Field.FAVOURITE }
+                    if (newer(Field.PLAYED, blank = m.playedAt == null && t.playedAt != null)) { out = out.copy(playedAt = t.playedAt); taken += Field.PLAYED }
                     if (newer(Field.BODY, blank = m.humanPerformance == null && t.humanPerformance != null)) {
                         out = out.copy(
                             finishedAt = t.finishedAt, status = t.status, humanScore = t.humanScore, cpuScore = t.cpuScore, winner = t.winner,
