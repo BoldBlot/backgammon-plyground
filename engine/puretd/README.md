@@ -12,9 +12,9 @@
 ## What Bold Blot added to PureTD
 
 PureTD comes with its networks, its move generator and its own C engine: network evaluation,
-checker play up to 3-ply with a root move filter, money cube decisions up to 2-ply with its cubeful
-network or a Janowski layer, and one- and two-sided bear-off tables (plies in XG numbering; PureTD
-counts one less). It plays money games and 1-point matches; longer matches are planned there.
+checker play up to 3-ply (with an optional root move filter at 2-ply) and money cube decisions up to
+2-ply with its cubeful network (plies in XG numbering; PureTD counts one less). It plays money games
+and 1-point matches; longer matches are planned there.
 
 `ptd.c` is a separate implementation of the parts the app needs (PureTD's C library is not used).
 What it and the app add:
