@@ -1,5 +1,7 @@
 package com.boldblot.backgammonplyground.ui.sets
 
+import com.boldblot.backgammonplyground.ui.components.dateTimeText
+import com.boldblot.backgammonplyground.ui.components.dateText
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -107,12 +109,12 @@ data class SetQuizSpec(
 const val SET_IMPORT_FORMATS = "A set is text with one position per line, in order: an XGID (XGID=…) or a GNU Backgammon " +
     "Position ID with its Match ID. Lines that are not positions are skipped."
 
-/** "12 positions · 7-pt match · Anna vs Bob · 21 Nov 2026": a set's line in the list. */
+/** "12 positions · 7-pt match · Anna vs Bob · 2026-11-21": a set's line in the list. */
 internal fun setSummary(s: SetCount): String = listOfNotNull(
     "${s.count} position${if (s.count == 1) "" else "s"}",
     if (!s.fromMatch) null else if (s.matchLength > 0) "${s.matchLength}-pt match" else "unlimited",
     if (s.fromMatch) "${s.bottomName.ifBlank { "Bottom" }} vs ${s.topName.ifBlank { "Top" }}" else null,
-    DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(s.createdAt)),
+    dateText(s.createdAt),
 ).joinToString(" · ")
 
 /**
@@ -190,7 +192,7 @@ fun SetImportDialog(app: PlyGroundApp, pending: PendingSet, onDismiss: () -> Uni
     val preview = remember(pending) { PositionSeries.read(pending.text, played = pending.played) }
     val scope = rememberCoroutineScope()
     val length = preview.matchLength
-    var name by remember(pending) { mutableStateOf(pending.name ?: "Set ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date())}") }
+    var name by remember(pending) { mutableStateOf(pending.name ?: "Set ${dateTimeText(System.currentTimeMillis())}") }
     var fromMatch by remember(pending) { mutableStateOf(length != null) }
     var bottom by remember(pending) { mutableStateOf(pending.bottomName.orEmpty()) }
     var top by remember(pending) { mutableStateOf(pending.topName ?: "Opponent") }

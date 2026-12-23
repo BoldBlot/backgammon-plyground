@@ -64,10 +64,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** "Speed test run on 1 Nov 2026: recommends checker play 3-ply, pruned, cube decisions 3-ply.", or null if never run. */
+/** "Speed test run on 2026-11-01: recommends checker play 3-ply, pruned, cube decisions 3-ply.", or null if never run. */
 fun speedTestLine(s: com.boldblot.backgammonplyground.data.Settings): String? {
     if (s.speedTestAt <= 0L) return null
-    val day = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(s.speedTestAt))
+    val day = com.boldblot.backgammonplyground.ui.components.dateText(s.speedTestAt)
     return "Speed test run on $day: recommends ${s.speedTestResult}."
 }
 

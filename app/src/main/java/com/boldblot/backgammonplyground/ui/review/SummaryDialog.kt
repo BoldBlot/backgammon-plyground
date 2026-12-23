@@ -200,6 +200,7 @@ fun SavedSummaryDialog(
  * leave New errors, and the positions filed from them leave My positions.
  */
 suspend fun deleteMatchEverywhere(app: PlyGroundApp, matchId: Long, errors: Boolean) {
+    app.queue.forget(matchId)
     if (errors) {
         // Every error that could have been filed (the New errors minimum is never below an error).
         app.positions.removeFiled(app.repository.errorPositions(matchId, com.boldblot.backgammonplyground.core.Severity.ERROR))
@@ -208,7 +209,7 @@ suspend fun deleteMatchEverywhere(app: PlyGroundApp, matchId: Long, errors: Bool
     app.repository.deleteMatch(matchId)
 }
 
-/** "Delete this match?" with "Also delete its errors" (ticked); [onDeleted] after [deleteMatchEverywhere], or [onConfirm] instead to do it elsewhere. */
+/** "Delete this match?" with "Also delete its errors" (ticked); [onDeleted] once it is deleted, which the Match Library can undo for a few seconds; or [onConfirm] instead to do it elsewhere, for good. */
 @Composable
 fun DeleteMatchDialog(
     app: PlyGroundApp, matchId: Long, onDismiss: () -> Unit,
@@ -222,7 +223,7 @@ fun DeleteMatchDialog(
         title = { Text("Delete this match?") },
         text = {
             Column {
-                Text("Its games leave the Match Library, your history and your statistics. This cannot be undone.")
+                Text("Its games leave the Match Library, your history and your statistics." + if (onConfirm != null) " This cannot be undone." else "")
                 Row(
                     Modifier.fillMaxWidth().padding(top = 8.dp).toggleable(errors, role = Role.Checkbox) { errors = it },
                     verticalAlignment = Alignment.CenterVertically,
@@ -236,10 +237,9 @@ fun DeleteMatchDialog(
             TextButton(enabled = !working, onClick = {
                 if (onConfirm != null) { onConfirm(errors); return@TextButton }
                 working = true
-                scope.launch {
-                    deleteMatchEverywhere(app, matchId, errors)
-                    onDeleted()
-                }
+                // Gone from the lists and the statistics at once, from the database when it can't be undone any more.
+                app.deletions.add(listOf(matchId), errors)
+                onDeleted()
             }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !working) { Text("Cancel") } },

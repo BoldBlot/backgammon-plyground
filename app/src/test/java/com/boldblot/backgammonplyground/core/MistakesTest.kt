@@ -1,5 +1,6 @@
 package com.boldblot.backgammonplyground.core
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -136,5 +137,15 @@ class MistakesTest {
         assertEquals(Opponent.name(custom), Opponent.displayName(custom))
         assertEquals("Bob", Opponent.displayName(Opponent.imported("Bob")))
         assertEquals("Ann vs Bob", Opponent.displayName(Opponent.watched("Ann", "Bob")))
+    }
+
+    @Test
+    fun opponentsAreFoundByPartOfTheirName() {
+        assertTrue(Opponent.nameMatches(Opponent.imported("Ann Lee"), " n lE "))
+        assertTrue(Opponent.nameMatches(Opponent.watched("Cy", "Dora"), "dor"))
+        assertTrue(Opponent.nameMatches(Opponent.watched("Cy", "Dora"), "CY"))
+        assertTrue(Opponent.nameMatches(Opponent.imported("Bo"), ""))
+        assertFalse(Opponent.nameMatches(Opponent.imported("Bo"), "imported"))
+        assertFalse(Opponent.nameMatches(Opponent.watched("Cy", "Dora"), "vs"))
     }
 }

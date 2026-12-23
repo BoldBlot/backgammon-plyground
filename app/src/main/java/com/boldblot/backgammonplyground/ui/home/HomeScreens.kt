@@ -1,5 +1,9 @@
 package com.boldblot.backgammonplyground.ui.home
 
+import com.boldblot.backgammonplyground.ui.components.dateTimeText
+import com.boldblot.backgammonplyground.ui.components.dateText
+import com.boldblot.backgammonplyground.data.BadLuck
+import com.boldblot.backgammonplyground.data.GoodLuck
 import com.boldblot.backgammonplyground.ui.components.AdaptiveOptionDialog
 import com.boldblot.backgammonplyground.ui.components.DialogAction
 import com.boldblot.backgammonplyground.ui.components.GAME_SEARCH_NOTE
@@ -636,15 +640,28 @@ fun HistoryScreen(
             startImport(read.mapNotNull { it.getOrNull() }, read.mapNotNull { it.exceptionOrNull()?.message })
         }
     }
+    var practice by remember { mutableStateOf<Set<Long>>(emptySet()) }
     suspend fun reload() {
+        practice = app.repository.practiceMatches()
         matches = app.repository.history()
     }
-    LaunchedEffect(Unit) { reload() }
+    // Matches deleted here or in a summary, which can still be brought back.
+    val deleted by app.deletions.waiting.collectAsState()
+    LaunchedEffect(deleted) { reload() }
+    val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
+    LaunchedEffect(deleted.lastOrNull()) {
+        val d = deleted.lastOrNull() ?: return@LaunchedEffect
+        // Up for as long as it can be undone: once deleted for good, this effect starts again and takes the message away.
+        val r = snackbar.showSnackbar(
+            if (d.ids.size == 1) "Match deleted." else "${d.ids.size} matches deleted.", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Indefinite,
+        )
+        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.deletions.undo()
+    }
     /** The selected matches as .mat files (matches whose records were cleared have none). */
     suspend fun selectedFiles(): List<Pair<String, String>> = withContext(Dispatchers.IO) {
         MatFiles.unique(
             matches.orEmpty().filter { it.id in selected }.sortedBy { it.startedAt }.mapNotNull { m ->
-                app.repository.games(m.id).takeIf { it.isNotEmpty() }?.let { MatFiles.matchFile(m, it, playerName = settings?.playerName ?: "Player", humanFirst = settings?.meFirstInFiles ?: true) }
+                app.repository.games(m.id).takeIf { g -> g.isNotEmpty() && g.none { it.second.start != null } }?.let { MatFiles.matchFile(m, it, playerName = settings?.playerName ?: "Player", humanFirst = settings?.meFirstInFiles ?: true) }
             },
         )
     }
@@ -717,6 +734,7 @@ fun HistoryScreen(
     val sort = settings?.librarySort ?: LibrarySort.NEWEST
     val list = matches
     val shown = list?.let { LibraryView.list(it, filter, sort) }
+    val dates = remember(list) { LibraryView.dates(list.orEmpty(), ::dateText, ::dateTimeText) }
     val controls: @Composable (Boolean) -> Unit = { rail ->
         if (!selecting) androidx.compose.material3.SingleChoiceSegmentedButtonRow(
             Modifier.fillMaxWidth().padding(horizontal = if (rail) 8.dp else 12.dp, vertical = 4.dp),
@@ -795,7 +813,7 @@ fun HistoryScreen(
                     val checked = mItem.id in selected
                     fun toggle() { selected = if (checked) selected - mItem.id else selected + mItem.id }
                     HistoryRow(
-                        mItem, { if (selecting) toggle() else onReview(mItem.id) }, { toDelete = mItem },
+                        mItem, { if (selecting) toggle() else onReview(mItem.id) }, { toDelete = mItem }, dates[mItem.id].orEmpty(), practice = mItem.id in practice,
                         onSummary = {
                             AppLog.i("Match library summary opened: match=${mItem.id}")
                             summaryMatchId = mItem.id
@@ -821,7 +839,7 @@ fun HistoryScreen(
         }
     }
     val railRight = settings?.railRight ?: false
-    Scaffold { padding ->
+    Scaffold(snackbarHost = { androidx.compose.material3.SnackbarHost(snackbar) }) { padding ->
         BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
             if (maxWidth > maxHeight) {
                 val rail: @Composable () -> Unit = {
@@ -980,15 +998,12 @@ fun HistoryScreen(
     summaryMatchId?.let { id ->
         com.boldblot.backgammonplyground.ui.review.SavedSummaryDialog(
             app, id, gameNumber = null, startWithMatch = true, onDismiss = { summaryMatchId = null },
-            onDeleted = { summaryMatchId = null; scope.launch { matches = app.repository.history() } },
+            onDeleted = { summaryMatchId = null },
             onQuiz = { summaryMatchId = null; onQuiz(id) },
         )
     }
     toDelete?.let { m ->
-        com.boldblot.backgammonplyground.ui.review.DeleteMatchDialog(app, m.id, onDismiss = { toDelete = null }) {
-            toDelete = null
-            scope.launch { matches = app.repository.history() }
-        }
+        com.boldblot.backgammonplyground.ui.review.DeleteMatchDialog(app, m.id, onDismiss = { toDelete = null }) { toDelete = null }
     }
 }
 
@@ -1013,7 +1028,9 @@ fun NewErrorsScreen(app: PlyGroundApp, onOpen: (Long) -> Unit, onBack: () -> Uni
     val sort = settings?.blunderSort ?: BlunderSort.BIGGEST
     // The filter (labels turned off in Settings are left out) and what passes it.
     val filter = settings?.let { it.visible(it.blunderFilter) } ?: emptySet()
-    val shown = errors?.filter { filter.isEmpty() || Labels.matches(it.labels, filter) }
+    var opponent by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val narrowed = filter.isNotEmpty() || opponent.isNotBlank()
+    val shown = errors?.filter { (filter.isEmpty() || Labels.matches(it.labels, filter)) && Opponent.nameMatches(it.entity.cpuLevel, opponent) }
     val scope = rememberCoroutineScope()
     val setFilter: (Set<String>) -> Unit = { f -> scope.launch { app.settings.update { s -> s.copy(blunderFilter = f) } } }
     val filterKeys = settings?.labelKeys.orEmpty().filterNot { Labels.isMine(it) || Labels.isQuizDerived(it) }
@@ -1028,6 +1045,7 @@ fun NewErrorsScreen(app: PlyGroundApp, onOpen: (Long) -> Unit, onBack: () -> Uni
                     scope.launch { app.settings.update { s -> s.copy(blunderSort = o) } }
                 })
                 LabelFilterButton(filterKeys, filter, setFilter, count = { f -> errors.orEmpty().count { Labels.matches(it.labels, f) } }, total = errors.orEmpty().size)
+                com.boldblot.backgammonplyground.ui.positions.OpponentField(opponent) { opponent = it }
             }
         },
         actions = selected?.let { sel ->
@@ -1046,8 +1064,8 @@ fun NewErrorsScreen(app: PlyGroundApp, onOpen: (Long) -> Unit, onBack: () -> Uni
                 com.boldblot.backgammonplyground.ui.positions.FolderAction("Add ${shown.size} to library", Icons.Default.LibraryAdd) { adding = shown }
                 // Clears what the list shows (with a filter on, only the errors that pass it).
                 com.boldblot.backgammonplyground.ui.positions.FolderAction(
-                    if (filter.isEmpty() && !marked) ClearKind.BLUNDERS.button else "Clear ${shown.size}", Icons.Default.DeleteSweep,
-                ) { if (filter.isEmpty() && !marked) clear = ClearKind.BLUNDERS else clearShown = true }
+                    if (!narrowed && !marked) ClearKind.BLUNDERS.button else "Clear ${shown.size}", Icons.Default.DeleteSweep,
+                ) { if (!narrowed && !marked) clear = ClearKind.BLUNDERS else clearShown = true }
             }
         },
     ) { area ->
@@ -1056,7 +1074,7 @@ fun NewErrorsScreen(app: PlyGroundApp, onOpen: (Long) -> Unit, onBack: () -> Uni
         else {
             val sel = selected
             BlunderList(
-                list, filtered = filter.isNotEmpty(), selection = sel, modifier = area, marked = marked,
+                list, filtered = narrowed, selection = sel, modifier = area, marked = marked,
                 colors = settings?.let { com.boldblot.backgammonplyground.ui.board.boardColorsFor(it) } ?: com.boldblot.backgammonplyground.ui.board.BoardColors.gray(),
                 mirrored = settings?.mirrorBoard ?: false,
                 onKeep = { b -> scope.launch { keepBlunder(app, b, settings?.errorsSort == ErrorsSort.SPLIT); reload() } },
@@ -1116,6 +1134,10 @@ fun NewErrorsScreen(app: PlyGroundApp, onOpen: (Long) -> Unit, onBack: () -> Uni
 @Composable
 private fun HistoryRow(
     m: MatchEntity, onClick: () -> Unit, onDelete: () -> Unit,
+    /** When it was played and imported ([LibraryView.dates]). */
+    dates: String,
+    /** A practice game: it has no result as a match, and never counts. */
+    practice: Boolean = false,
     /** Selecting for export: whether this match is selected (null = not selecting). */
     selection: Boolean? = null,
     onToggleStats: () -> Unit,
@@ -1141,13 +1163,13 @@ private fun HistoryRow(
             if (selection != null) Checkbox(checked = selection, onCheckedChange = { onClick() })
             Column(Modifier.weight(1f)) {
                 Text(
-                    (if (m.favourite) "★ " else "") + "${if (m.length == 0) "Unlimited" else "${m.length}-pt match"} ${Opponent.versus(m.cpuLevel)} · $result",
+                    (if (m.favourite) "★ " else "") + (if (practice) "Practice · " else "") +
+                        "${if (m.length == 0) "Unlimited" else "${m.length}-pt match"} ${Opponent.versus(m.cpuLevel)}" + if (practice) "" else " · $result",
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(
-                    "${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(m.startedAt))} · " +
-                        "score ${m.humanScore}-${m.cpuScore} · ${m.games} game${if (m.games == 1) "" else "s"}" +
-                        (if (m.imported) " · imported" else "") + if (m.inStats) "" else " · not in statistics",
+                    "$dates · score ${m.humanScore}-${m.cpuScore} · ${m.games} game${if (m.games == 1) "" else "s"}" +
+                        if (m.inStats) "" else " · not in statistics",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (progress != null) {
@@ -1180,7 +1202,7 @@ private fun HistoryRow(
                         onClick = { menu = false; onQuiz() },
                     )
                     // A match between two others never counts in the user's statistics.
-                    if (watched == null) DropdownMenuItem(
+                    if (watched == null && !practice) DropdownMenuItem(
                         text = { Text(if (m.inStats) "Exclude from statistics" else "Count in statistics") },
                         onClick = { menu = false; onToggleStats() },
                     )
@@ -2555,6 +2577,18 @@ private fun DisplaySettings(s: Settings, update: (f: (Settings) -> Settings) -> 
     Toggle("Chances in shared pictures", s.shareChances) { v -> update { it.copy(shareChances = v) } }
     Note("A shared board with its top plays or cube actions prints win, gammon and backgammon chances for both sides under each row. Off: equities only.")
     HorizontalDivider(Modifier.padding(vertical = 12.dp))
+    Header("Colours of mistakes")
+    SeverityColourSettings(s, update)
+    Toggle("Colour the whole row of a mistake", s.severityRows) { v -> AppLog.i("Display: severityRows=$v"); update { it.copy(severityRows = v) } }
+    Note("In a review's list of moves. Off: only the error itself is coloured.")
+    HorizontalDivider(Modifier.padding(vertical = 12.dp))
+    Header("Luck")
+    Chips("Lucky rolls", GoodLuck.entries, s.goodLuck, { it.label }) { v -> AppLog.i("Display: goodLuck=$v"); update { it.copy(goodLuck = v) } }
+    Chips("Unlucky rolls", BadLuck.entries, s.badLuck, { it.label }) { v -> AppLog.i("Display: badLuck=$v"); update { it.copy(badLuck = v) } }
+    Note("In a review's list of moves: one icon for a lucky or unlucky roll, two for a very lucky or unlucky one.")
+    Toggle("Show the opponent's luck from my side", s.luckFromMySide) { v -> AppLog.i("Display: luckFromMySide=$v"); update { it.copy(luckFromMySide = v) } }
+    Note("Their good roll then gets your unlucky icon. Only the icons change, never the luck values.")
+    HorizontalDivider(Modifier.padding(vertical = 12.dp))
     Header("Board")
     BoardSettings(s) { f -> update(f) }
 }
@@ -2643,7 +2677,7 @@ private fun DataSettings(app: PlyGroundApp, s: Settings, update: (f: (Settings) 
 private enum class ClearKind(val title: String, val button: String, val question: String, val text: String) {
     GAME_RECORDS(
         "Clear game records (keep statistics)", "Clear game records", "Clear game records?",
-        "The move-by-move records of finished matches are deleted: those matches leave the Match Library and can no longer " +
+        "The move-by-move records of finished matches are deleted, with your notes on them: those matches leave the Match Library and can no longer " +
             "be reviewed or exported. Their results, your statistics and rating, and your blunder list are kept. " +
             "This cannot be undone.",
     ),

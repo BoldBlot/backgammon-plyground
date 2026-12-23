@@ -6,7 +6,6 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import com.boldblot.backgammonplyground.core.Severity
 
 // Bold Blot brand: ink, warm white and greys; red (the checker) is the only accent and is kept for
 // the main call to action (see [BrandRed]).
@@ -65,16 +64,6 @@ val BrandRed = Color(0xFFD0302B)
 
 /** Archivo ExtraBold, the brand's display face (titles only). */
 val Archivo = androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(com.boldblot.backgammonplyground.R.font.archivo_extrabold))
-
-/** Colours for decision quality, consistent across the app (XG-like: red blunder, orange error). */
-object Quality {
-    fun color(s: Severity, dark: Boolean): Color = when (s) {
-        Severity.BLUNDER -> if (dark) Color(0xFFFF6B5E) else Color(0xFFC62828)
-        Severity.ERROR -> if (dark) Color(0xFFFFB74D) else Color(0xFFE65100)
-        Severity.INACCURACY -> if (dark) Color(0xFFFFE082) else Color(0xFF8D6E00)
-        Severity.NONE -> if (dark) Color(0xFF81C784) else Color(0xFF2E7D32)
-    }
-}
 
 /** The colours of shared pictures (Display, "Shared pictures"): white, or dark grey (0x303030, as the share cards). */
 @Composable

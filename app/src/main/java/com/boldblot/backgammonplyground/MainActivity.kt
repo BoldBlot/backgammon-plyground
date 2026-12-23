@@ -147,6 +147,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        // Left for another app: a deleted match can't be undone any more.
+        if (!isChangingConfigurations) app.appScope.launch { app.deletions.finishAll() }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         readImport(intent)
@@ -174,6 +180,8 @@ class MainActivity : ComponentActivity() {
             val shareDark by androidx.compose.runtime.remember { app.settings.settings.map { it.shareDark } }.collectAsState(initial = false)
             com.boldblot.backgammonplyground.ui.review.PositionShare.dark = shareDark
             val shareChances by androidx.compose.runtime.remember { app.settings.settings.map { it.shareChances } }.collectAsState(initial = true)
+            val severity by androidx.compose.runtime.remember { app.settings.settings.map { it.severityPalette to it.severityCustom } }.collectAsState(initial = null)
+            LaunchedEffect(severity) { severity?.let { (palette, custom) -> com.boldblot.backgammonplyground.ui.theme.Quality.colours = com.boldblot.backgammonplyground.ui.theme.SeverityColours.of(palette, custom) } }
             GammonTheme {
                 androidx.compose.runtime.CompositionLocalProvider(com.boldblot.backgammonplyground.ui.components.LocalSlowModes provides slowModes, com.boldblot.backgammonplyground.ui.components.LocalShareDark provides shareDark, com.boldblot.backgammonplyground.ui.components.LocalShareChances provides shareChances, com.boldblot.backgammonplyground.ui.components.LocalScoreAway provides scoreAway, com.boldblot.backgammonplyground.ui.components.LocalCubeSpread provides cubeSpread, com.boldblot.backgammonplyground.ui.components.LocalErrorUnit provides errorUnit, com.boldblot.backgammonplyground.ui.components.LocalCheckerStyle provides checkerStyle) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -220,6 +228,13 @@ class MainActivity : ComponentActivity() {
             positionVm.openSent(text, played = app.pendingAnalyzePlayed.also { app.pendingAnalyzePlayed = null })
             if (nav.currentDestination?.route != "position") nav.navigate("position")
         }
+        val pendingPractice by app.pendingPractice.collectAsState()
+        pendingPractice?.let { xgid ->
+            com.boldblot.backgammonplyground.ui.game.PracticeDialog(app, xgid, onDismiss = { app.pendingPractice.value = null }) { id ->
+                app.pendingPractice.value = null
+                nav.navigate("practice/$id")
+            }
+        }
         val pendingDeepDive by app.pendingDeepDive.collectAsState()
         LaunchedEffect(pendingDeepDive) {
             val req = pendingDeepDive ?: return@LaunchedEffect
@@ -243,6 +258,7 @@ class MainActivity : ComponentActivity() {
 
         val quickScope = androidx.compose.runtime.rememberCoroutineScope()
         val quickRight by androidx.compose.runtime.remember { app.settings.settings.map { it.quickQuizRight } }.collectAsState(initial = true)
+        val onQuizLabel: (String) -> Unit = { label -> nav.navigate("positions/category/$ALL_POSITIONS?filter=${android.net.Uri.encode(label)}") }
         NavHost(nav, startDestination = "home") {
             composable("home") {
                 // GPU games switched on but stopped by a check that no longer applies (the GPU code, net, Android or phone changed).
@@ -317,6 +333,27 @@ class MainActivity : ComponentActivity() {
                     onQuiz = { id -> nav.navigate("gamequizmenu?match=$id") },
                 )
             }
+            // A game played on from a position ("Play from here"), beside the match in progress.
+            composable("practice/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                val id = entry.arguments?.getLong("id") ?: 0L
+                val start = app.practices[id]
+                if (start == null) {
+                    // The app was closed meanwhile: an unfinished practice game is not kept.
+                    LaunchedEffect(Unit) { nav.popBackStack() }
+                } else {
+                    val vm: GameViewModel = viewModel(key = "practice-$id", factory = factory { GameViewModel(app, start) })
+                    GameScreen(
+                        vm, onBack = { nav.popBackStack("practice/{id}", inclusive = true) },
+                        onReview = { m -> nav.navigate("review/$m?marks=true") },
+                        onReviewMistakes = { m, game -> nav.navigate("review/$m?game=$game&mistakes=true&marks=true") },
+                        onReviewMarked = { m, game -> nav.navigate("review/$m?game=$game&marks=true&markedOnly=true") },
+                        onSettings = { nav.navigate("settings") },
+                    )
+                }
+            }
+            composable("queue") {
+                com.boldblot.backgammonplyground.ui.review.QueueScreen(app, onBack = { nav.popBackStack() })
+            }
             composable(
                 "review/{id}?game={game}&mistakes={mistakes}&marks={marks}&markedOnly={markedOnly}",
                 arguments = listOf(
@@ -333,7 +370,7 @@ class MainActivity : ComponentActivity() {
                 val marks = entry.arguments?.getBoolean("marks") ?: false
                 val markedOnly = entry.arguments?.getBoolean("markedOnly") ?: false
                 val vm: ReviewViewModel = viewModel(key = "review-$id-$game-$mistakes-$marks-$markedOnly", factory = factory { ReviewViewModel(app, id, game, mistakes, marks, markedOnly) })
-                ReviewScreen(vm, onBack = { nav.popBackStack() }, onQuiz = { m -> nav.navigate("gamequizmenu?match=$m") })
+                ReviewScreen(vm, onBack = { nav.popBackStack() }, onQuiz = { m -> nav.navigate("gamequizmenu?match=$m") }, onQueue = { nav.navigate("queue") })
             }
             composable("stats?quiz={quiz}", arguments = listOf(navArgument("quiz") { type = NavType.BoolType; defaultValue = false })) { entry ->
                 val vm: StatsViewModel = viewModel(factory = factory { StatsViewModel(app) })
@@ -378,7 +415,7 @@ class MainActivity : ComponentActivity() {
                     key = "setquiz-$key",
                     factory = factory { QuizViewModel(app, QuizSpec(), set = com.boldblot.backgammonplyground.ui.sets.SetQuizSpec.decode(key)) },
                 )
-                QuizScreen(vm, onBack = { nav.popBackStack() }, onSettings = { nav.navigate("settings") })
+                QuizScreen(vm, onBack = { nav.popBackStack() }, onLabel = onQuizLabel, onSettings = { nav.navigate("settings") })
             }
             composable(
                 "blunder/{id}?marked={marked}",
@@ -432,7 +469,7 @@ class MainActivity : ComponentActivity() {
                 CategoryPositionsScreen(
                     app, id, onBack = { nav.popBackStack() },
                     initialFilter = com.boldblot.backgammonplyground.core.Labels.decode(entry.arguments?.getString("filter").orEmpty()),
-                    onOpen = { p -> nav.navigate("positions/item/$p") },
+                    onOpen = { p -> nav.navigate("positions/item/$p") }, onFolder = { f -> nav.navigate("positions/category/$f") },
                     onQuiz = { ids, filter -> nav.navigate("quizmenu?ids=${ids.joinToString(",")}&filter=${android.net.Uri.encode(filter.joinToString("\n"))}") },
                 )
             }
@@ -440,6 +477,7 @@ class MainActivity : ComponentActivity() {
                 PositionDetailScreen(
                     app, entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() }, onSettings = { nav.navigate("settings/POSITIONS") },
                     onStep = { p -> nav.navigate("positions/item/$p") { popUpTo("positions/item/{id}") { inclusive = true } } },
+                    onFolder = { f -> nav.navigate("positions/category/$f") },
                 )
             }
             // The quiz menu (folders, labels, how many, order), opened with [ids] ticked and the folder's [filter].
@@ -469,12 +507,12 @@ class MainActivity : ComponentActivity() {
                     key = "gamequiz-$key",
                     factory = factory { QuizViewModel(app, QuizSpec(), com.boldblot.backgammonplyground.ui.positions.GameQuizSpec.decode(key)) },
                 )
-                QuizScreen(vm, onBack = { nav.popBackStack() }, onSettings = { nav.navigate("settings") })
+                QuizScreen(vm, onBack = { nav.popBackStack() }, onLabel = onQuizLabel, onSettings = { nav.navigate("settings") })
             }
             composable("positions/quiz/{spec}") { entry ->
                 val key = entry.arguments?.getString("spec").orEmpty()
                 val vm: QuizViewModel = viewModel(key = "quiz-$key", factory = factory { QuizViewModel(app, QuizSpec.decode(key)) })
-                QuizScreen(vm, onBack = { nav.popBackStack() }, onOpen = { p -> com.boldblot.backgammonplyground.ui.positions.BrowseList.ids = emptyList(); nav.navigate("positions/item/$p") }, onSettings = { nav.navigate("settings") })
+                QuizScreen(vm, onBack = { nav.popBackStack() }, onLabel = onQuizLabel, onOpen = { p -> com.boldblot.backgammonplyground.ui.positions.BrowseList.ids = emptyList(); nav.navigate("positions/item/$p") }, onSettings = { nav.navigate("settings") })
             }
             composable("settings") {
                 SettingsScreen(
@@ -521,9 +559,9 @@ class MainActivity : ComponentActivity() {
         com.boldblot.backgammonplyground.ui.components.SearchOverlay(app.engine, onSettings = { nav.navigate("settings/ANALYSIS") })
         // The game screen with a match in play: the GPU can go to the background analysis (Advanced engine settings).
         val route = nav.currentBackStackEntryAsState().value?.destination?.route
-        val playing = route == "game" && gameState.match?.let { it.game.phase != com.boldblot.backgammonplyground.core.Phase.OVER } == true
+        val playing = route == "practice/{id}" || route == "game" && gameState.match?.let { it.game.phase != com.boldblot.backgammonplyground.core.Phase.OVER } == true
         androidx.compose.runtime.LaunchedEffect(playing) { app.engine.inGame = playing }
-        com.boldblot.backgammonplyground.ui.components.BackgroundMatchLabel(app, onGame = route == "game" || route?.startsWith("welcome") == true) {
+        com.boldblot.backgammonplyground.ui.components.BackgroundMatchLabel(app, onGame = route == "game" || route == "practice/{id}" || route?.startsWith("welcome") == true) {
             com.boldblot.backgammonplyground.AppLog.i("Top label tapped: opening Data and help")
             nav.navigate("settings/DATA")
         }
@@ -536,6 +574,6 @@ class MainActivity : ComponentActivity() {
         // screen's arrow, without the back gesture's preview: the game's end-of-game summary is a
         // dialog window, and drawing it in the preview of a cancelled gesture could lose it.
         val entry by nav.currentBackStackEntryAsState()
-        BackHandler(enabled = entry != null && nav.previousBackStackEntry?.destination?.route == "game") { nav.popBackStack() }
+        BackHandler(enabled = entry != null && nav.previousBackStackEntry?.destination?.route in setOf("game", "practice/{id}")) { nav.popBackStack() }
     }
 }

@@ -1,5 +1,6 @@
 package com.boldblot.backgammonplyground.ui.positions
 
+import com.boldblot.backgammonplyground.ui.components.dateTimeText
 import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -287,7 +288,7 @@ fun GameQuizMenuScreen(app: PlyGroundApp, matchId: Long?, onBack: () -> Unit, on
                     Text(m?.let(::matchTitle) ?: "…", style = MaterialTheme.typography.bodyLarge)
                     m?.let {
                         Text(
-                            "${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it.startedAt))} · score ${it.humanScore}-${it.cpuScore}",
+                            "${dateTimeText(it.startedAt)} · score ${it.humanScore}-${it.cpuScore}",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -449,7 +450,7 @@ private fun MatchPickRow(m: MatchEntity, onClick: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text((if (m.favourite) "★ " else "") + matchTitle(m), style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(m.startedAt))} · score ${m.humanScore}-${m.cpuScore}",
+                    "${dateTimeText(m.startedAt)} · score ${m.humanScore}-${m.cpuScore}",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

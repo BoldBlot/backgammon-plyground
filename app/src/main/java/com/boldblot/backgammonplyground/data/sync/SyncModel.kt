@@ -71,6 +71,17 @@ data class RowData(
     val answer: QuizAnswerEntity? = null,
 )
 
+/** The [SyncTimeEntity.field] of the note on decision [index] of a game: each note has a time of its own. */
+fun noteField(index: Int) = "$NOTE_FIELD$index"
+private const val NOTE_FIELD = "note:"
+
+/** The decision whose note [field] is about; null for any other field. */
+fun notedDecision(field: String): Int? = if (field.startsWith(NOTE_FIELD)) field.removePrefix(NOTE_FIELD).toIntOrNull() else null
+
+/** A game's notes here ([mine]) with those of the other device ([theirs]) at the decisions where its note, or its removal, is the [newer] one. */
+fun mergedNotes(mine: Map<Int, String>, theirs: Map<Int, String>, newer: Set<Int>): Map<Int, String> =
+    (mine - newer) + theirs.filterKeys { it in newer }
+
 @Serializable
 data class Wants(val refs: List<Ref>)
 

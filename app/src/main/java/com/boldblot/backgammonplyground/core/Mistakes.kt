@@ -173,6 +173,17 @@ object Opponent {
     fun importedName(key: String): String? =
         watchedNames(key)?.let { (a, b) -> "$a vs $b" } ?: key.takeIf { it.startsWith(IMPORTED) }?.removePrefix(IMPORTED)
 
+    /**
+     * Whether [query] is part of the opponent's name, whatever the case; either player of a watched match counts. An
+     * empty query matches every opponent.
+     */
+    fun nameMatches(key: String, query: String): Boolean {
+        val q = query.trim()
+        if (q.isEmpty()) return true
+        val names = watchedNames(key)?.let { listOf(it.first, it.second) } ?: listOf(displayName(key))
+        return names.any { it.contains(q, ignoreCase = true) }
+    }
+
     /** "vs <opponent>" as lists put it; a watched match is just its two players. */
     fun versus(key: String): String = if (isWatched(key)) name(key) else "vs " + displayName(key)
 

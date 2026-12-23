@@ -1,5 +1,11 @@
 package com.boldblot.backgammonplyground.ui.position
 
+import com.boldblot.backgammonplyground.core.ScoreSetup
+import com.boldblot.backgammonplyground.core.QuickScore
+import com.boldblot.backgammonplyground.core.FavouriteScores
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.widthIn
 import com.boldblot.backgammonplyground.ui.learning.LearningTools
 import com.boldblot.backgammonplyground.ui.learning.LearningToolsMenu
 import com.boldblot.backgammonplyground.ui.learning.StudyBoard
@@ -126,12 +132,15 @@ fun PositionScreen(vm: PositionViewModel, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val temp = remember { TempMapState(vm.app, scope) }
     LaunchedEffect(st.board, st.onRoll, st.dice, st.matchLength, st.score, st.cube) { temp.close() }
+    var racing by remember { mutableStateOf(false) }
     val tools = LearningTools(
         table = { table = true },
         map = positionRequest(st, TempMode.MAP)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
         practice = positionRequest(st, TempMode.PRACTICE)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
         hits = positionRequest(st, TempMode.HITS)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
+        race = st.board.takeIf { true }?.takeIf { com.boldblot.backgammonplyground.core.RaceCounts.of(it, st.onRoll) != null }?.let { { racing = true } },
     )
+    if (racing) st.board.takeIf { true }?.let { b -> com.boldblot.backgammonplyground.ui.components.RaceDialog(b, st.onRoll, if (st.onRoll == Player.HUMAN) "player 1" else "player 2", if (st.onRoll == Player.HUMAN) listOf("player 1", "player 2") else listOf("player 2", "player 1")) { racing = false } }
     if (table) {
         val away = if (st.matchLength > 0) (st.matchLength - st.score[Player.HUMAN]) to (st.matchLength - st.score[Player.CPU]) else null
         com.boldblot.backgammonplyground.ui.components.MetDialog(away, postCrawford = st.crawfordPossible && !st.isCrawford) { table = false }
@@ -229,6 +238,10 @@ private fun TopRow(vm: PositionViewModel, st: PositionState, capture: com.boldbl
             LearningToolsMenu(learning, { learning = false }, tools)
             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
             DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text("Play from here…") }, enabled = vm.state.value.problem == null,
+                    onClick = { menu = false; vm.app.pendingPractice.value = vm.exportId(xgid = true) },
+                )
                 DropdownMenuItem(text = { Text("Deep dive…") }, onClick = { menu = false; vm.deepDive() })
                 DropdownMenuItem(text = { Text("Learning tools…") }, onClick = { menu = false; learning = true })
                 DropdownMenuItem(text = { Text("Import XGID…") }, onClick = { menu = false; importing = true })
@@ -520,6 +533,7 @@ private fun Controls(st: PositionState, vm: PositionViewModel, colors: BoardColo
         }
         Labelled("Game") {
             Column {
+                QuickScores(st, vm)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     MatchPicker(st.matchLength, vm::setMatchLength)
                     Spacer(Modifier.width(8.dp))
@@ -609,6 +623,52 @@ private fun Controls(st: PositionState, vm: PositionViewModel, colors: BoardColo
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) { Results(st, vm, colors) }
     }
+}
+
+/** U, D, S and G as eXtreme Gammon has them, then the saved scores (hold one to remove it). */
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun QuickScores(st: PositionState, vm: PositionViewModel) {
+    val scope = rememberCoroutineScope()
+    val away = com.boldblot.backgammonplyground.ui.components.LocalScoreAway.current
+    val saved = remember(st.settings.favouriteScores) { FavouriteScores.decode(st.settings.favouriteScores) }
+    fun change(f: (List<ScoreSetup>) -> List<ScoreSetup>) {
+        scope.launch { vm.app.settings.update { it.copy(favouriteScores = FavouriteScores.encode(f(FavouriteScores.decode(it.favouriteScores)))) } }
+    }
+    val now = ScoreSetup(st.matchLength, if (st.matchLength == 0) listOf(0, 0) else st.score, st.isCrawford)
+    val quick = QuickScore.entries.firstOrNull { it.setup(st.matchLength, st.onRoll) == now }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        QuickScore.entries.forEach { q ->
+            ScoreChip(q.letter, q.tooltip, selected = q == quick) { vm.setMatch(q.setup(st.matchLength, st.onRoll)) }
+        }
+        Text(quick?.tooltip?.substringBefore(':') ?: "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        saved.forEach { m ->
+            ScoreChip(m.label(away), "Saved score, hold to remove it", selected = quick == null && m == now, onHold = {
+                com.boldblot.backgammonplyground.AppLog.i("Analyze Position: saved score ${m.label(false)} removed")
+                change { it - m }
+            }) { vm.setMatch(m) }
+        }
+        if (now !in saved && saved.size < FavouriteScores.MAX) TextButton(onClick = {
+            com.boldblot.backgammonplyground.AppLog.i("Analyze Position: score ${now.label(false)} saved")
+            change { FavouriteScores.add(it, now) }
+        }) { Text("Save this score") }
+    }
+    if (saved.isNotEmpty()) Text("Hold a saved score to remove it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun ScoreChip(text: String, description: String, selected: Boolean, onHold: (() -> Unit)? = null, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        Modifier.height(48.dp).padding(vertical = 8.dp).widthIn(min = 44.dp).clip(shape)
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .border(1.dp, if (selected) Color.Transparent else MaterialTheme.colorScheme.outlineVariant, shape)
+            .combinedClickable(onClickLabel = description, onLongClick = onHold, onClick = onClick).padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1) }
 }
 
 @Composable

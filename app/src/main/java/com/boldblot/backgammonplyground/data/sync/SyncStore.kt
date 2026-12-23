@@ -241,9 +241,16 @@ class SyncStore(private val dao: SyncDao) {
                 val matchId = dao.localId(Kind.MATCH, row.parent)?.takeIf { dao.match(it) != null } ?: return
                 val g = id?.let { dao.game(it) }
                 if (g == null) inserted(row) { dao.insert(t.copy(id = 0, matchId = matchId)) }
-                else if (t.record.isNotEmpty() && newer(Field.BODY, blank = g.record.isEmpty())) {
-                    dao.update(t.copy(id = g.id, matchId = g.matchId, number = g.number, finishedAt = g.finishedAt))
-                    updated(Field.BODY)
+                else if (t.record.isNotEmpty()) {
+                    // The analysis goes by its own time, and so does every note: neither replaces the other.
+                    val noted = row.times.keys.filter { f -> notedDecision(f) != null && newer(f) }
+                    val body = newer(Field.BODY, blank = g.record.isEmpty())
+                    if (body || (noted.isNotEmpty() && g.record.isNotEmpty())) {
+                        val from = if (body) t else g
+                        val record = withNotes(from.record, if (g.record.isEmpty()) null else g.record, t.record, noted.mapNotNullTo(HashSet(), ::notedDecision))
+                        dao.update(from.copy(id = g.id, matchId = g.matchId, number = g.number, finishedAt = g.finishedAt, record = record))
+                        updated(*(noted + listOfNotNull(Field.BODY.takeIf { body })).toTypedArray())
+                    }
                 }
             }
             Kind.BLUNDER -> {
@@ -318,6 +325,15 @@ class SyncStore(private val dao: SyncDao) {
             }
         }
     }
+
+    /** [record] with the notes of [mine] (null: none are here) and [theirs] put together; as it is when they are the same or a record can't be read. */
+    private fun withNotes(record: String, mine: String?, theirs: String, newer: Set<Int>): String = runCatching {
+        fun game(r: String) = AppJson.decodeFromString<GameState>(r)
+        val other = game(theirs).notes
+        val notes = if (mine == null) other else mergedNotes(game(mine).notes, other, newer)
+        val g = game(record)
+        if (g.notes == notes) record else AppJson.encodeToString(g.copy(notes = notes))
+    }.getOrDefault(record)
 
     private fun merged(p: PositionEntity, t: PositionEntity, newer: (String, Boolean) -> Boolean): Pair<PositionEntity, List<String>> {
         var out = p

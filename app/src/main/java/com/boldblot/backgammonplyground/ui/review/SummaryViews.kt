@@ -600,7 +600,7 @@ fun GamePerGameView(
         val rating = XgRules.ratingName(pr)
         val color = when {
             pr < 7.5 -> MaterialTheme.colorScheme.onSurface
-            pr < 17.5 -> Quality.color(Severity.NONE, dark)
+            pr < 17.5 -> Quality.good(dark)
             pr < 22.5 -> Quality.color(Severity.ERROR, dark)
             else -> Quality.color(Severity.BLUNDER, dark)
         }

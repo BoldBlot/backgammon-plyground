@@ -140,7 +140,7 @@ private val PickerColours = listOf(
 /** A colour from a grid of safe choices, or typed as six hex digits. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ColourDialog(title: String, current: Color, onDismiss: () -> Unit, onPick: (Color) -> Unit) {
+internal fun ColourDialog(title: String, current: Color, onDismiss: () -> Unit, onPick: (Color) -> Unit) {
     var hex by remember { mutableStateOf("%06X".format(current.toArgb() and 0xFFFFFF)) }
     val typed = hex.trim().removePrefix("#").takeIf { it.length == 6 }?.toLongOrNull(16)?.let { Color((it or 0xFF000000L).toInt()) }
     val focus = LocalFocusManager.current

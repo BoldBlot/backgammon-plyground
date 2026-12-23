@@ -1,6 +1,9 @@
 package com.boldblot.backgammonplyground.data
 
 import androidx.room.withTransaction
+import com.boldblot.backgammonplyground.data.sync.Kind
+import com.boldblot.backgammonplyground.data.sync.SyncTimeEntity
+import com.boldblot.backgammonplyground.data.sync.noteField
 import com.boldblot.backgammonplyground.core.LuckFill
 import com.boldblot.backgammonplyground.core.AutoLabel
 import com.boldblot.backgammonplyground.core.Blunders
@@ -189,7 +192,8 @@ class Repository(private val db: AppDatabase) {
     var onMatchFinished: (suspend (Long) -> Unit)? = null
 
     /** Marks the match as finished (or a money session as ended) and updates the rating. */
-    suspend fun finishMatch(m: MatchState, abandoned: Boolean = false) {
+    /** [practice]: a practice game, whose errors aren't filed. */
+    suspend fun finishMatch(m: MatchState, abandoned: Boolean = false, practice: Boolean = false) {
         val entity = dao.match(m.id) ?: return
         val games = dao.games(m.id).map { AppJson.decodeFromString<GameSummary>(it.summary) }
         if (games.isEmpty()) {
@@ -216,9 +220,13 @@ class Repository(private val db: AppDatabase) {
             updated = updated.copy(eloBefore = rating, eloAfter = after)
         }
         dao.upsertMatch(updated)
-        onMatchFinished?.invoke(m.id)
+        if (!practice) onMatchFinished?.invoke(m.id)
         enforceLibraryLimit()
     }
+
+    /** Practice games left unfinished when the app closed: started, out of the statistics, without a game, and not the match in progress ([current]). */
+    suspend fun dropUnfinishedPractice(current: Long?) =
+        dao.allMatches().filter { it.status == MatchStatus.IN_PROGRESS && !it.inStats && it.games == 0 && it.id != current }.forEach { dao.deleteMatch(it.id) }
 
     /** Whether match [id] is over (finished, ended or abandoned). */
     suspend fun matchOver(id: Long): Boolean = dao.match(id)?.let { it.status != MatchStatus.IN_PROGRESS } ?: true
@@ -244,7 +252,15 @@ class Repository(private val db: AppDatabase) {
         )
     }
 
-    suspend fun history(): List<MatchEntity> = dao.history()
+    /** Deleted matches that can still be undone ([MatchDeletions.hidden]): in no list and no statistics. */
+    var hidden: () -> Set<Long> = { emptySet() }
+
+    private suspend fun allMatches(): List<MatchEntity> = hidden().let { h -> dao.allMatches().filter { it.id !in h } }
+
+    /** The matches that are practice games ("Play from here"). */
+    suspend fun practiceMatches(): Set<Long> = dao.practiceMatches().toSet()
+
+    suspend fun history(): List<MatchEntity> = hidden().let { h -> dao.history().filter { it.id !in h } }
 
     suspend fun games(matchId: Long): List<Pair<GameEntity, GameState>> =
         dao.games(matchId).mapNotNull { e ->
@@ -298,9 +314,32 @@ class Repository(private val db: AppDatabase) {
      * Stores game [e] analyzed again ([g]): its record and summary, and the match's totals if the
      * match is over (statistics and PR history read both).
      */
-    suspend fun saveReanalyzedGame(e: GameEntity, g: GameState, matchLength: Int): GameEntity {
-        @Suppress("NAME_SHADOWING")
-        val g = if (LuckFill.missing(g)) savedGame(e.matchId, e.number)?.let { LuckFill.keep(g, it.second) } ?: g else g
+    suspend fun saveReanalyzedGame(e: GameEntity, g: GameState, matchLength: Int): GameEntity = db.withTransaction {
+        val stored = savedGame(e.matchId, e.number)?.second
+        // The notes are those of the game as it is stored now: one may have been written while the search ran.
+        saveGame(e, (if (stored != null && LuckFill.missing(g)) LuckFill.keep(g, stored) else g).copy(notes = stored?.notes ?: g.notes), matchLength)
+    }
+
+    /**
+     * Writes [text] as the note on decision [index] of game [key] (blank removes it). For the sync a note has a time of its own
+     * ([noteField]): the game doesn't count as analyzed again, so a better analysis on another device isn't replaced. Null when the game is gone.
+     */
+    suspend fun saveNote(key: GameKey, index: Int, text: String): GameState? = db.withTransaction {
+        val (e, g) = savedGame(key.matchId, key.number) ?: return@withTransaction null
+        val new = g.withNote(index, text)
+        if (new.notes == g.notes) return@withTransaction g
+        val sync = db.sync()
+        sync.setQuiet(true)
+        try {
+            dao.updateGame(e.copy(record = AppJson.encodeToString(new)))
+        } finally {
+            sync.setQuiet(false)
+        }
+        sync.uidOf(Kind.GAME, e.id)?.let { sync.putTime(SyncTimeEntity(Kind.GAME, it, noteField(index), System.currentTimeMillis())) }
+        new
+    }
+
+    private suspend fun saveGame(e: GameEntity, g: GameState, matchLength: Int): GameEntity {
         val updated = e.copy(record = AppJson.encodeToString(g), summary = AppJson.encodeToString(Summaries.of(g, matchLength)))
         dao.updateGame(updated)
         val m = dao.match(e.matchId) ?: return updated
@@ -314,6 +353,34 @@ class Repository(private val db: AppDatabase) {
             )
         }
         return updated
+    }
+
+    /**
+     * Stores [new] in place of decision [index] of game [key], as the game is stored now (other decisions may have been analyzed meanwhile).
+     * False when that decision is no longer the one that was analyzed ([old]).
+     */
+    suspend fun saveDecision(key: GameKey, index: Int, old: DecisionRecord, new: DecisionRecord): Boolean = db.withTransaction {
+        val (e, g) = savedGame(key.matchId, key.number) ?: return@withTransaction false
+        val now = g.decisions.getOrNull(index)
+        if (now == null || now.kind != old.kind || now.player != old.player || now.board != old.board || now.dice != old.dice || now.move != old.move) return@withTransaction false
+        val length = dao.match(key.matchId)?.length ?: return@withTransaction false
+        saveReanalyzedGame(e, g.copy(decisions = g.decisions.toMutableList().also { it[index] = new }), length)
+        true
+    }
+
+    /**
+     * Whom the positions [wanted] (XGID, and whether it is the answer to a double) were played against, as far as the matches in the
+     * library tell: a saved position doesn't say. The opponents' keys, for [Opponent.nameMatches].
+     */
+    suspend fun opponentsOf(wanted: Set<Pair<String, Boolean>>): Map<Pair<String, Boolean>, Set<String>> {
+        val found = HashMap<Pair<String, Boolean>, MutableSet<String>>()
+        if (wanted.isEmpty()) return found
+        for (m in history()) for ((_, g) in games(m.id)) for (d in g.decisions) {
+            val p = StudyPosition.of(d, m.length, m.jacoby) ?: continue
+            val key = p.xgid to p.doubled
+            if (key in wanted) found.getOrPut(key) { HashSet() } += m.cpuLevel
+        }
+        return found
     }
 
     /** Games with rolls still without their luck (see [LuckFill]), oldest first; not those whose record was cleared. */
@@ -650,7 +717,7 @@ class Repository(private val db: AppDatabase) {
 
     suspend fun stats(filter: StatsFilter): StatsReport {
         val since = filter.period.days?.let { System.currentTimeMillis() - it * 86_400_000L }
-        val matches = dao.allMatches().associateBy { it.id }
+        val matches = allMatches().associateBy { it.id }
         val xpIds = filter.period.xp?.let { xp ->
             matchesInLastXp(matches.values.filter { it.inStats }, xp)
         }
@@ -682,7 +749,7 @@ class Repository(private val db: AppDatabase) {
             PrPoint(m.finishedAt ?: m.startedAt, pr, p.checkerPr, p.cubePr, m.length, totals = p)
         }
 
-        val rated = dao.ratedMatchesChronological().filter { it.eloAfter != null }
+        val rated = dao.ratedMatchesChronological().filter { it.eloAfter != null && it.id !in hidden() }
         val eloHistory = rated.map { (it.finishedAt ?: it.startedAt) to it.eloAfter!! }
 
         return StatsReport(
@@ -704,9 +771,9 @@ class Repository(private val db: AppDatabase) {
 
     /** Raw match and game summary rows for player profile statistics and rating replay. */
     suspend fun profileRawData(): Triple<List<MatchEntity>, List<GameEntity>, Pair<Double, Int>> {
-        val matches = dao.allMatches()
+        val matches = allMatches()
         val summaries = dao.allGameSummaries()
-        val rated = dao.ratedMatchesChronological().filter { it.eloAfter != null }
+        val rated = dao.ratedMatchesChronological().filter { it.eloAfter != null && it.id !in hidden() }
         val elo = rated.lastOrNull()?.eloAfter ?: Elo.START
         val exp = rated.sumOf { it.length }
         return Triple(matches, summaries, elo to exp)

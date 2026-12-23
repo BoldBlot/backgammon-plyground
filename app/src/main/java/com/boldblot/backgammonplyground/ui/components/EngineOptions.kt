@@ -68,10 +68,13 @@ fun AnalysisLevelPicker(
     /** Landscape: two columns (the engine and the checker play, the cube and [extra]) and no long notes, to fit without scrolling. */
     landscape: Boolean = false,
     extra: (@Composable () -> Unit)? = null,
+    /** One decision asks for its own depth only. */
+    showChecker: Boolean = true,
+    showCube: Boolean = true,
 ) {
     val small = MaterialTheme.typography.bodySmall
     val games = match && engine.current == EngineKind.PURETD
-    if (landscape) {
+    if (landscape && showChecker && showCube) {
         Row(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (engineChoice) {
@@ -101,10 +104,14 @@ fun AnalysisLevelPicker(
                 if (e != EngineKind.PURETD && (checker.search != null || cube.search != null)) onChange(checker.plain, Depth(cube.plies))
             })
         }
-        Text("Checker play depth", style = small, modifier = Modifier.padding(top = if (engineChoice) 4.dp else 0.dp))
-        CheckerDepthPicker(checker, games) { onChange(it, cube) }
-        Text("Cube depth", style = small, modifier = Modifier.padding(top = 4.dp))
-        CubeDepthPicker(cube, games) { onChange(checker, it) }
+        if (showChecker) {
+            Text("Checker play depth", style = small, modifier = Modifier.padding(top = if (engineChoice) 4.dp else 0.dp))
+            CheckerDepthPicker(checker, games) { onChange(it, cube) }
+        }
+        if (showCube) {
+            Text("Cube depth", style = small, modifier = Modifier.padding(top = 4.dp))
+            CubeDepthPicker(cube, games) { onChange(checker, it) }
+        }
         if (games) Text(GAME_SEARCH_NOTE, style = MaterialTheme.typography.labelSmall)
     }
 }

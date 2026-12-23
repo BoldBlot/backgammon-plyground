@@ -1,5 +1,6 @@
 package com.boldblot.backgammonplyground.ui.review
 
+import com.boldblot.backgammonplyground.ui.components.dateText
 import android.widget.Toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -138,14 +139,14 @@ private fun BlunderContext(b: SavedBlunder, colors: BoardColors, style: androidx
                 "", d.score.takeIf { isMatch }, (if (isMatch && d.crawford) "Crawford · " else "") + "cube ${d.cube.value}", colors,
                 style = style, color = grey, maxLines = 1, matchLength = e.matchLength,
             )
-            Text(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(e.playedAt)), style = style, color = grey, maxLines = 1)
+            Text(dateText(e.playedAt), style = style, color = grey, maxLines = 1)
         }
         return
     }
     val what = (if (theirs) "Opponent's · " else "") + if (e.matchLength == 0) "Unlimited" else "${e.matchLength}-pt match"
     val match = e.matchLength != 0
     val cube = if (d.cube.value > 1) " · cube ${d.cube.value}" else ""
-    val after = (if (match && d.crawford) " Crawford" else "") + "$cube · ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(e.playedAt))}"
+    val after = (if (match && d.crawford) " Crawford" else "") + "$cube · ${dateText(e.playedAt)}"
     ScoreText(
         "$what $versus" + if (match) " · " else "", d.score.takeIf { match }, after, colors,
         style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = maxLines, matchLength = e.matchLength,
@@ -354,7 +355,8 @@ fun BlunderScreen(vm: BlunderViewModel, onBack: () -> Unit, onSettings: () -> Un
 private fun BlunderContent(st: BlunderState, b: SavedBlunder, vm: BlunderViewModel, onBack: () -> Unit, onRemove: () -> Unit, onSettings: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf(false) }
-    if (ask) ReanalyzeDialog(st.settings, gameNumber = null, onDismiss = { ask = false }, match = (st.current?.entity?.matchLength ?: 0) > 0, onStart = { ask = false; vm.reanalyze(it) })
+    if (ask) ReanalyzeDialog(st.settings, gameNumber = null, onDismiss = { ask = false }, match = (st.current?.entity?.matchLength ?: 0) > 0,
+        showChecker = b.decision.kind == DecisionKind.CHECKER, showCube = b.decision.kind != DecisionKind.CHECKER, onStart = { ask = false; vm.reanalyze(it) })
     // The ⋯ menu: Analyze again and Settings (My positions, where Keep's sorting is set).
     val more: @Composable () -> Unit = {
         var open by remember { mutableStateOf(false) }

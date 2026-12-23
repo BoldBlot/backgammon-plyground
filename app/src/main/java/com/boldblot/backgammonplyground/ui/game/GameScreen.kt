@@ -184,6 +184,7 @@ fun GameScreen(
 ) {
     val st by vm.state.collectAsState()
     val m = st.match
+    val practice = vm.practice != null
     var confirmAbandon by remember { mutableStateOf(false) }
     var chooseResign by remember { mutableStateOf(false) }
     var lastGameSummary by rememberSaveable { mutableStateOf(false) }
@@ -196,12 +197,16 @@ fun GameScreen(
         if (finishedGames && st.settings.trainingMode == TrainingMode.AFTER_GAME) endedSession = id else onBack()
     }
 
+    // A practice game isn't kept when it is left: Back and Menu ask first.
+    val leave: () -> Unit = if (practice && m != null && m.game.phase != Phase.OVER && st.gameOver == null) ({ confirmAbandon = true }) else onBack
+    androidx.activity.compose.BackHandler(enabled = practice) { leave() }
+
     Box(Modifier.fillMaxSize()) {
         when {
             st.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
             m == null -> NoMatch(onBack)
             else -> GameContent(
-                st, m, vm, onBack,
+                st, m, vm, leave,
                 onAbandon = { confirmAbandon = true },
                 onResign = { chooseResign = true },
                 onSettings = onSettings,
@@ -246,17 +251,19 @@ fun GameScreen(
     if (confirmAbandon && m != null) {
         AlertDialog(
             onDismissRequest = { confirmAbandon = false },
-            title = { Text(if (m.rules.isMoney) "End session?" else "Abandon match?") },
+            title = { Text(if (practice) "Leave the practice game?" else if (m.rules.isMoney) "End session?" else "Abandon match?") },
             text = {
                 Text(
-                    if (m.rules.isMoney) "Finished games are kept in your statistics."
+                    if (practice) "An unfinished practice game is not kept."
+                    else if (m.rules.isMoney) "Finished games are kept in your statistics."
                     else "Finished games stay in your statistics. The match will not count as won or lost and will not change your rating.",
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     confirmAbandon = false
-                    if (m.rules.isMoney) endSession(m.id, m.gameNumber > 1, vm::abandonMatch) else { vm.abandonMatch(); onBack() }
+                    if (practice) onBack()
+                    else if (m.rules.isMoney) endSession(m.id, m.gameNumber > 1, vm::abandonMatch) else { vm.abandonMatch(); onBack() }
                 }) { Text("Yes") }
             },
             dismissButton = { TextButton(onClick = { confirmAbandon = false }) { Text("Cancel") } },
@@ -387,6 +394,10 @@ private fun subtitle(m: MatchState, inStats: Boolean): String =
     "vs ${m.opponentLabel} · game ${m.gameNumber}" + (if (m.game.crawford) " · Crawford" else "") +
         if (inStats) "" else " · not in statistics"
 
+/** Under "Practice", where the match length has no room in the title. */
+private fun practiceSubtitle(m: MatchState): String =
+    (if (m.rules.isMoney) "Unlimited" else "${m.rules.length}-pt") + " · vs ${m.opponentLabel}" + if (m.game.crawford) " · Crawford" else ""
+
 @Composable
 private fun NoMatch(onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -464,7 +475,7 @@ private fun GameMenu(st: GameUiState, m: MatchState, vm: GameViewModel, onAbando
                     onClick = { open = false; onLastGameSummary() },
                 )
             }
-            DropdownMenuItem(
+            if (vm.practice == null) DropdownMenuItem(
                 text = { Text(if (st.inStats) "Exclude from statistics" else "Count in statistics again") },
                 leadingIcon = { Icon(Icons.Default.BarChart, null) },
                 onClick = { open = false; vm.toggleInStats() },
@@ -479,13 +490,13 @@ private fun GameMenu(st: GameUiState, m: MatchState, vm: GameViewModel, onAbando
                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.MenuBook, null) },
                 onClick = { open = false; learning = true },
             )
-            if (!m.rules.isMoney) DropdownMenuItem(
+            if (!m.rules.isMoney && vm.practice == null) DropdownMenuItem(
                 text = { Text("Resign match…") }, enabled = !m.isOver,
                 leadingIcon = { Icon(Icons.Default.Flag, null) },
                 onClick = { open = false; confirmResignMatch = true },
             )
             DropdownMenuItem(
-                text = { Text(if (m.rules.isMoney) "End session" else "Abandon match") },
+                text = { Text(if (vm.practice != null) "Leave the practice game" else if (m.rules.isMoney) "End session" else "Abandon match") },
                 onClick = { open = false; onAbandon() },
             )
             if (com.boldblot.backgammonplyground.BuildConfig.DEBUG) {
@@ -578,12 +589,15 @@ private fun GameContent(
     val temp = remember { TempMapState(vm.app, scope) }
     LaunchedEffect(m.id, m.gameNumber, st.gameOver != null) { temp.close() }
     val mapRequest = gameRequest(st, m, TempMode.MAP, onHint = vm::markHinted)
+    var racing by remember { mutableStateOf(false) }
     val tools = LearningTools(
         table = { table = true },
         map = mapRequest?.let { r -> { temp.open(r, st.settings.tempDepth) } },
         practice = gameRequest(st, m, TempMode.PRACTICE, onHint = vm::markHinted)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
         hits = gameRequest(st, m, TempMode.HITS, onHint = vm::markHinted)?.let { r -> { temp.open(r, st.settings.tempDepth) } },
+        race = m.game.board.takeIf { m.game.phase != Phase.OVER }?.takeIf { com.boldblot.backgammonplyground.core.RaceCounts.of(it, m.game.turn) != null }?.let { { vm.markHinted(); racing = true } },
     )
+    if (racing) m.game.board.takeIf { m.game.phase != Phase.OVER }?.let { b -> com.boldblot.backgammonplyground.ui.components.RaceDialog(b, m.game.turn, if (m.game.turn == Player.HUMAN) "you" else "the opponent", if (m.game.turn == Player.HUMAN) listOf("you", "the opponent") else listOf("the opponent", "you")) { racing = false } }
     if (table) {
         val away = if (m.rules.isMoney) null else (m.rules.length - m.score[Player.HUMAN]) to (m.rules.length - m.score[Player.CPU])
         com.boldblot.backgammonplyground.ui.components.MetDialog(
@@ -644,10 +658,11 @@ private fun GameContent(
                 Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     MenuButton(onBack)
                     Column(Modifier.weight(1f)) {
-                        Text(title(m), style = MaterialTheme.typography.titleMedium)
+                        Text(if (vm.practice != null) "Practice" else title(m), style = MaterialTheme.typography.titleMedium)
                         // Two lines at most: the board below never moves down.
                         Text(
-                            subtitle(m, st.inStats), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            if (vm.practice != null) practiceSubtitle(m) else subtitle(m, st.inStats),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -675,6 +690,18 @@ private fun GameContent(
             }
         }
     }
+}
+
+/** A sign that names a mistake of level [s]: its fill and its text. */
+private fun mistakeSign(s: Severity): Pair<Color, Color> {
+    // The app's own colours: errors in yellow, as their orange arrow reads as red at a glance on a sign.
+    if (com.boldblot.backgammonplyground.ui.theme.Quality.colours === com.boldblot.backgammonplyground.ui.theme.SeverityColours.PLYGROUND) when (s) {
+        Severity.BLUNDER -> return ArrowColors.forSeverity(s) to Color.White
+        Severity.ERROR -> return CUBE_ERROR_YELLOW to Color.Black
+        else -> return ArrowColors.forSeverity(Severity.INACCURACY) to Color.Black
+    }
+    val fill = ArrowColors.forSeverity(if (s == Severity.NONE) Severity.INACCURACY else s)
+    return fill to com.boldblot.backgammonplyground.ui.theme.inkOn(fill)
 }
 
 /** Back to the main menu (a labelled button, not an arrow that looks like Undo); [iconOnly] in a very narrow column. */
@@ -727,8 +754,8 @@ private fun Rail(
         }
         PlayerCard(st, m, Player.CPU)
         Spacer(Modifier.height(6.dp))
-        Text(title(m), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-        Text(subtitle(m, st.inStats), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (vm.practice != null) "Practice · ${title(m)}" else title(m), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        Text(if (vm.practice != null) "vs ${m.opponentLabel}" + (if (m.game.crawford) " · Crawford" else "") else subtitle(m, st.inStats), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
             StatusText(st)
             Meter(st, vm, twoLines = true)
@@ -1238,11 +1265,7 @@ private fun CubeMistakeSign(st: GameUiState, m: MatchState) {
     // "Try again": the sign names the mistake but keeps the answer back.
     val hidden = st.retry?.revealed == false
     var open by remember(fb) { mutableStateOf(false) }
-    val (container, content) = when (fb.severity) {
-        Severity.BLUNDER -> ArrowColors.blunder to Color.White
-        Severity.ERROR -> CUBE_ERROR_YELLOW to Color.Black
-        else -> ArrowColors.inaccuracy to Color.Black
-    }
+    val (container, content) = mistakeSign(fb.severity)
     Button(
         onClick = { if (!hidden) open = true },
         colors = ButtonDefaults.buttonColors(containerColor = container, contentColor = content),
@@ -1626,11 +1649,7 @@ private fun TryAgainCard(fb: Feedback, vm: GameViewModel) {
         Severity.ERROR -> "an error"
         else -> "not the best play"
     }
-    val (container, content) = when (fb.severity) {
-        Severity.BLUNDER -> ArrowColors.blunder to Color.White
-        Severity.ERROR -> CUBE_ERROR_YELLOW to Color.Black
-        else -> ArrowColors.inaccuracy to Color.Black
-    }
+    val (container, content) = mistakeSign(fb.severity)
     Card(
         Modifier.fillMaxWidth().padding(vertical = 6.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
@@ -1676,11 +1695,11 @@ private fun GameOverDialog(
         WinType.BACKGAMMON -> "a backgammon"
     }
     val title = when {
-        info.matchOver -> if (info.matchWinner == Player.HUMAN) "$playerLabel wins the match!" else "$cpuShort wins the match"
+        info.matchOver && !info.practice -> if (info.matchWinner == Player.HUMAN) "$playerLabel wins the match!" else "$cpuShort wins the match"
         won -> "$playerLabel wins $kind"
         else -> "$cpuShort wins $kind"
     }
-    val subtitle = (if (info.matchOver) "Last game: ${if (won) playerLabel else cpuShort}" else if (won) playerLabel else cpuShort) +
+    val subtitle = (if (info.matchOver && !info.practice) "Last game: ${if (won) playerLabel else cpuShort}" else if (won) playerLabel else cpuShort) +
         " +${info.result.points} point${if (info.result.points > 1) "s" else ""}" +
         (if (info.result.resigned) "  (${if (won) cpuShort else playerLabel} resigned)" else "") +
         " · " + (if (info.isMoney) "session" else "score") + ": $playerLabel ${info.score[0]}, $cpuShort ${info.score[1]}"
@@ -1833,9 +1852,9 @@ private fun GameOverDialog(
                 if (info.afterMatch && analysisLeft == 0 && !info.offerAnalysis) {
                     Text(
                         when (info.mistakes) {
-                            0 -> "No errors or blunders this match. Well played!"
-                            1 -> "You made 1 error or blunder this match."
-                            else -> "You made ${info.mistakes} errors and blunders this match."
+                            0 -> "No errors or blunders this ${if (info.practice) "game" else "match"}. Well played!"
+                            1 -> "You made 1 error or blunder this ${if (info.practice) "game" else "match"}."
+                            else -> "You made ${info.mistakes} errors and blunders this ${if (info.practice) "game" else "match"}."
                         },
                         style = MaterialTheme.typography.titleSmall,
                     )
@@ -1851,7 +1870,7 @@ private fun GameOverDialog(
                 }
                 if (!inStats) {
                     Text(
-                        "This ${if (info.isMoney) "session" else "match"} is not counted in your statistics.",
+                        "This ${if (info.practice) "practice game" else if (info.isMoney) "session" else "match"} is not counted in your statistics.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }

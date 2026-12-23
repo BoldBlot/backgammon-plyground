@@ -9,6 +9,42 @@
   Galaxy S25 so far. On other phones it may be slower or faster than the figures here.
 - Fast search (Settings → Advanced engine settings, off by default) was timed on the Galaxy S25 only, with the compact 4L network.
 
+## 0.11.21 — 2026-12-23 (build 166, internal test)
+
+**Review**
+
+- **Notes.** Hold a move in the list, or open the ⋮ menu, and choose Note…: the text shows under that decision's analysis, and a small icon
+  marks its row. Notes stay when a game is analyzed again, and are synced on their own: the newer note wins, whichever device has the
+  newer analysis.
+- **Error strip.** The new button at the end of the Previous / Next row shows the whole game's errors as small bars, in place of Board, After,
+  Save and Deep dive: yours up, the opponent's down. Tap near a bar to go to that mistake, or slide along the strip. The board keeps its size.
+- **Colours of mistakes** (Settings → Display): PlyGround's as before, those of eXtreme Gammon or GNU Backgammon, or your own, for lists,
+  arrows and shared pictures. In a review's list a mistake now colours its whole row; the same page turns that off.
+- **Analysis queue.** Add to queue… analyzes a decision more deeply in the background, and the ⋮ menu can add all your mistakes of the match.
+  The queue shows what waits, and can put one first or take it out. It is empty again when the app closes.
+- **Analyze this decision and Analyze again** on one position ask only for the depth that applies: checker play or cube.
+- **Luck icons** (Settings → Display): choose the icons for lucky and unlucky rolls, and whether the opponent's luck is shown from your side.
+
+**Playing and positions**
+
+- **Play from here.** From a review, My positions or Analyze Position, play the position on against the computer, on either side. It is a
+  practice game: it doesn't count, its errors are not collected, and your match in progress stays as it is. An unfinished one is not kept.
+- **Quick scores in Analyze Position:** U (unlimited), D (double match point), S (gammon save) and G (gammon go), and your own saved scores.
+- **Race counts** are in Learning tools for every race, with the effective pip count and the wastage of both players.
+- **My positions:** each row shows the folders the position is in; an open position has a folder button beside Deep dive. The list can be
+  filtered by the opponent's name, as can New errors, where Clear then takes only the errors listed.
+- **The end of a quiz** shows which labels got better or worse, your strong and weak labels, and the costliest mistakes.
+
+**Match Library**
+
+- **When a match was played** is shown beside the day it was imported, and the list can be sorted by it.
+- **Undo** after deleting a match, for 10 seconds.
+- Dates are written 2026-12-23 in the library, the lists and the quizzes, whatever the phone's language.
+
+**Fixed**
+
+- The quick quiz could fail to open, with an error and then an endless wait.
+
 ## 0.11.20 — 2026-12-21 (build 165)
 
 - **Analyses made with Fast search now say so.** The engine description ends in "prefilter" ("PureTD 4L 4-ply, fast, prefilter") for every

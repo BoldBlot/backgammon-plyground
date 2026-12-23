@@ -93,6 +93,19 @@ enum class DivePalette(val label: String, val note: String) {
 /** How errors (equity lost) are shown everywhere: equity (-0.026) or thousandths of it (-26.0 mEq). */
 enum class ErrorUnit(val label: String) { EQ("Eq (0.026)"), MEQ("mEq (26.0)") }
 
+/** Settings → Display: the colours of inaccuracies, errors and blunders. */
+enum class SeverityPalette(val label: String, val note: String) {
+    PLYGROUND("PlyGround", "Yellow inaccuracies, orange errors, red blunders."),
+    XG("XG", "As in eXtreme Gammon: green errors, red blunders; inaccuracies are grey, as XG doesn't colour them."),
+    GNU("GNU", "As in GNU Backgammon: green inaccuracies (its \"doubtful\"), blue errors, red blunders."),
+    CUSTOM("Custom", "Pick each colour yourself."),
+}
+
+/** Settings → Display: what marks a lucky roll in the lists. */
+enum class GoodLuck(val label: String) { HORSESHOE("Horseshoe"), SMILEY("Smiley 😊"), CLOVER("Clover 🍀"), TRIANGLE("Green ▲"), NONE("None") }
+/** Settings → Display: what marks an unlucky roll in the lists. */
+enum class BadLuck(val label: String) { POOP("💩"), SAD("Sad 😞"), RAIN("Rain cloud 🌧"), TRIANGLE("Red ▼"), NONE("None") }
+
 /** What the quiz takes as a right answer, the strictest first (stored by name). */
 enum class QuizCorrect(val label: String) { BEST_ONLY("Best play only"), NOT_ERROR("Not an error"), FIXED("Fixed level"), ADAPTIVE("Adaptive") }
 
@@ -377,6 +390,13 @@ data class Settings(
     val averageBasis: com.boldblot.backgammonplyground.core.AverageBasis = com.boldblot.backgammonplyground.core.AverageBasis.ORIGINAL_AND_LAST,
     /** A small ± beside cube decisions that came from played-out games: tap for their standard error. */
     val showCubeSpread: Boolean = false,
+    /** The colours of inaccuracies, errors and blunders; [severityCustom] ("RRGGBB" x3) are used with [SeverityPalette.CUSTOM]. */
+    val severityPalette: SeverityPalette = SeverityPalette.PLYGROUND,
+    val severityCustom: String = "",
+    /** A review's list of moves: a mistake colours its whole row. */
+    val severityRows: Boolean = true,
+    /** A review shows the strip of the game's errors in place of the view buttons. */
+    val errorStrip: Boolean = false,
     /** Shared pictures with an analysis print win / gammon / backgammon chances under each play (build 84). */
     val shareChances: Boolean = true,
     val blunderSort: BlunderSort = BlunderSort.BIGGEST,
@@ -532,6 +552,10 @@ data class Settings(
     val crawfordSign: Boolean = true,
     /** Errors in equity or in thousandths of it (mEq), everywhere. */
     val errorUnit: ErrorUnit = ErrorUnit.EQ,
+    val goodLuck: GoodLuck = GoodLuck.HORSESHOE,
+    val badLuck: BadLuck = BadLuck.POOP,
+    /** The opponent's luck is marked as it is for me: a good roll of theirs as bad luck. */
+    val luckFromMySide: Boolean = false,
     /** The quick cube check before the deep one during play ([QuickCubeCheck]). */
     val quickCubeCheck: QuickCubeCheck = QuickCubeCheck.OFF,
     /** The quiz shows the position's labels under the board. */
@@ -576,6 +600,8 @@ data class Settings(
     val practiceAllRolls: Boolean = false,
     /** The game screen has the book button for the learning tools (off: they stay in the ⋮ menu). */
     val learningButton: Boolean = true,
+    /** Analyze Position's saved scores ([com.boldblot.backgammonplyground.core.FavouriteScores]). */
+    val favouriteScores: String = "",
     /** Automatic labels turned off in Settings → My positions ([com.boldblot.backgammonplyground.core.AutoLabel] names): hidden everywhere. */
     val labelsOff: Set<String> = emptySet(),
     /** The player's own labels, in their order. */
@@ -876,6 +902,10 @@ class SettingsStore(private val context: Context) {
         val quizKeepForeign = booleanPreferencesKey("quiz_keep_foreign")
         val averageBasis = stringPreferencesKey("average_basis")
         val showCubeSpread = booleanPreferencesKey("show_cube_spread")
+        val severityPalette = stringPreferencesKey("severity_palette")
+        val severityCustom = stringPreferencesKey("severity_custom")
+        val severityRows = booleanPreferencesKey("severity_rows")
+        val errorStrip = booleanPreferencesKey("error_strip")
         val shareChances = booleanPreferencesKey("share_chances")
         val errorRate = floatPreferencesKey("mistake_errors")
         val blunderRate = floatPreferencesKey("mistake_blunders")
@@ -967,6 +997,9 @@ class SettingsStore(private val context: Context) {
         val slowModes = booleanPreferencesKey("slow_analysis_modes")
         val crawfordSign = booleanPreferencesKey("crawford_sign")
         val errorUnit = stringPreferencesKey("error_unit")
+        val goodLuck = stringPreferencesKey("luck_good")
+        val badLuck = stringPreferencesKey("luck_bad")
+        val luckFromMySide = booleanPreferencesKey("luck_my_side")
         val quickCubeCheck = stringPreferencesKey("quick_cube_check")
         val quizLabels = booleanPreferencesKey("quiz_labels")
         val speedTestAt = longPreferencesKey("speed_test_at")
@@ -992,6 +1025,7 @@ class SettingsStore(private val context: Context) {
         val tempPalette = intPreferencesKey("temp_palette")
         val practiceAllRolls = booleanPreferencesKey("practice_all_rolls")
         val learningButton = booleanPreferencesKey("learning_button")
+        val favouriteScores = stringPreferencesKey("favourite_scores")
         val pastPositions = booleanPreferencesKey("past_positions")
         val labelsOff = stringPreferencesKey("labels_off")
         val myLabels = stringPreferencesKey("my_labels")
@@ -1094,6 +1128,10 @@ class SettingsStore(private val context: Context) {
             quizKeepForeign = p[Keys.quizKeepForeign] ?: d.quizKeepForeign,
             averageBasis = p.enum(Keys.averageBasis, d.averageBasis),
             showCubeSpread = p[Keys.showCubeSpread] ?: d.showCubeSpread,
+            severityPalette = p.enum(Keys.severityPalette, d.severityPalette),
+            severityCustom = p[Keys.severityCustom] ?: d.severityCustom,
+            severityRows = p[Keys.severityRows] ?: d.severityRows,
+            errorStrip = p[Keys.errorStrip] ?: d.errorStrip,
             shareChances = p[Keys.shareChances] ?: d.shareChances,
             welcomeSeen = p[Keys.welcomeSeen] ?: d.welcomeSeen,
             blunderSort = p.enum(Keys.blunderSort, d.blunderSort),
@@ -1185,6 +1223,9 @@ class SettingsStore(private val context: Context) {
             slowModes = p[Keys.slowModes] ?: d.slowModes,
             crawfordSign = p[Keys.crawfordSign] ?: d.crawfordSign,
             errorUnit = p.enum(Keys.errorUnit, d.errorUnit),
+            goodLuck = p.enum(Keys.goodLuck, d.goodLuck),
+            badLuck = p.enum(Keys.badLuck, d.badLuck),
+            luckFromMySide = p[Keys.luckFromMySide] ?: d.luckFromMySide,
             quickCubeCheck = p.enum(Keys.quickCubeCheck, d.quickCubeCheck),
             quizLabels = p[Keys.quizLabels] ?: d.quizLabels,
             speedTestAt = p[Keys.speedTestAt] ?: d.speedTestAt,
@@ -1209,6 +1250,7 @@ class SettingsStore(private val context: Context) {
             tempPalette = (p[Keys.tempPalette] ?: d.tempPalette).coerceIn(0, 1),
             practiceAllRolls = p[Keys.practiceAllRolls] ?: d.practiceAllRolls,
             learningButton = p[Keys.learningButton] ?: d.learningButton,
+            favouriteScores = p[Keys.favouriteScores] ?: d.favouriteScores,
             pastPositions = p[Keys.pastPositions] ?: d.pastPositions,
             labelsOff = lines(p[Keys.labelsOff]).toSet(),
             myLabels = lines(p[Keys.myLabels]),
@@ -1334,6 +1376,10 @@ class SettingsStore(private val context: Context) {
             p[Keys.quizKeepForeign] = s.quizKeepForeign
             p[Keys.averageBasis] = s.averageBasis.name
             p[Keys.showCubeSpread] = s.showCubeSpread
+            p[Keys.severityPalette] = s.severityPalette.name
+            p[Keys.severityCustom] = s.severityCustom
+            p[Keys.severityRows] = s.severityRows
+            p[Keys.errorStrip] = s.errorStrip
             p[Keys.shareChances] = s.shareChances
             p[Keys.blunderSort] = s.blunderSort.name
             p[Keys.positionsSort] = s.positionsSort.name
@@ -1418,6 +1464,9 @@ class SettingsStore(private val context: Context) {
             p[Keys.slowModes] = s.slowModes
             p[Keys.crawfordSign] = s.crawfordSign
             p[Keys.errorUnit] = s.errorUnit.name
+            p[Keys.goodLuck] = s.goodLuck.name
+            p[Keys.badLuck] = s.badLuck.name
+            p[Keys.luckFromMySide] = s.luckFromMySide
             p[Keys.quickCubeCheck] = s.quickCubeCheck.name
             p[Keys.quizLabels] = s.quizLabels
             p[Keys.speedTestAt] = s.speedTestAt
@@ -1442,6 +1491,7 @@ class SettingsStore(private val context: Context) {
             p[Keys.tempPalette] = s.tempPalette
             p[Keys.practiceAllRolls] = s.practiceAllRolls
             p[Keys.learningButton] = s.learningButton
+            p[Keys.favouriteScores] = s.favouriteScores
             p[Keys.pastPositions] = s.pastPositions
             p[Keys.labelsOff] = s.labelsOff.joinToString("\n")
             p[Keys.myLabels] = s.myLabels.joinToString("\n")

@@ -95,6 +95,8 @@ enum class ReviewView(val arrows: Boolean, val after: Boolean) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReviewViewChips(view: ReviewView, hasMove: Boolean, onPick: (ReviewView) -> Unit, onSave: (() -> Unit)?, modifier: Modifier = Modifier, onDeepDive: (() -> Unit)? = null,
+    /** Another button at the end. */
+    extra: (@Composable () -> Unit)? = null,
 ) {
     val after = view.after && hasMove
     FlowRow(
@@ -118,6 +120,7 @@ fun ReviewViewChips(view: ReviewView, hasMove: Boolean, onPick: (ReviewView) -> 
                 leadingIcon = { com.boldblot.backgammonplyground.ui.components.DeepDiveIcon(null, Modifier.size(AssistChipDefaults.IconSize)) },
             )
         }
+        extra?.invoke()
     }
 }
 
@@ -615,7 +618,7 @@ object PositionShare {
                 y += h + gap
                 continue
             }
-            val rowTint = if (l.played) tint(Quality.color(l.severity, false).toArgb()) else background
+            val rowTint = if (l.played) tint(Quality.row(l.severity).toArgb()) else background
             if (l.played) {
                 // The decision made: a tint of its error level's colour behind the play and its chances, and the level in its tag.
                 c.drawRect(pad / 2, y, w - pad / 2, y + h, Paint().apply { color = rowTint })
@@ -631,7 +634,7 @@ object PositionShare {
             c.drawText(l.text + if (l.played) "   (${l.tag ?: playedTag} · ${l.severity.label})" else "", textX, line1, if (l.played) bold else sans)
             c.drawText(eq(l.equity), w - pad - text * 5.5f, mid, mono)
             if (l.diff < -0.0005f) {
-                c.drawText(err(l.diff, unit), w - pad, mid, Paint(mono).apply { color = Quality.color(l.severity, false).toArgb() })
+                c.drawText(err(l.diff, unit), w - pad, mid, Paint(mono).apply { color = Quality.picture(l.severity, PositionShare.dark).toArgb() })
             } else if (l.diff > 0.0005f) {
                 // The gain of an answer the opponent would wrongly allow, as in XG: grey, never an error colour.
                 c.drawText(err(l.diff, unit), w - pad, mid, Paint(mono).apply { color = grey })

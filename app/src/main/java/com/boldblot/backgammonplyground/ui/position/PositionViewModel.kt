@@ -1,5 +1,6 @@
 package com.boldblot.backgammonplyground.ui.position
 
+import com.boldblot.backgammonplyground.AppLog
 import com.boldblot.backgammonplyground.engine.Waiting
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -137,10 +138,6 @@ class PositionViewModel(val app: PlyGroundApp) : ViewModel() {
     private val _state = MutableStateFlow(PositionState())
     val state: StateFlow<PositionState> = _state.asStateFlow()
 
-    init {
-        viewModelScope.launch { app.settings.settings.collect { s -> _state.update { it.copy(settings = s) } } }
-    }
-
     private val history = ArrayDeque<Edited>()
     private var lastKey: String? = null
     private var lastAt = 0L
@@ -265,6 +262,12 @@ class PositionViewModel(val app: PlyGroundApp) : ViewModel() {
 
     fun setScore(player: Int, v: Int) = edit { st ->
         st.copy(score = st.score.toMutableList().also { it[player] = v.coerceIn(0, maxOf(0, st.matchLength - 1)) })
+    }
+
+    /** A whole score at once: match length, points and Crawford (the quick scores and the saved ones). */
+    fun setMatch(m: com.boldblot.backgammonplyground.core.ScoreSetup) {
+        AppLog.i("Analyze Position: score set to ${m.label(away = false)}")
+        edit { it.copy(matchLength = m.length, score = m.score, crawford = m.crawford) }
     }
 
     fun setCrawford(on: Boolean) = edit { it.copy(crawford = on) }
@@ -517,5 +520,10 @@ class PositionViewModel(val app: PlyGroundApp) : ViewModel() {
             (if (player == Player.HUMAN) me else opp)[index] = n
             return Board.fromSides(me, opp)
         }
+    }
+
+    // Last, after every property: what it starts can run right here, before the constructor is done.
+    init {
+        viewModelScope.launch { app.settings.settings.collect { s -> _state.update { it.copy(settings = s) } } }
     }
 }

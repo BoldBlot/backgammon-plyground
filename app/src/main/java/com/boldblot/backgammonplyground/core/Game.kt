@@ -141,7 +141,20 @@ data class GameState(
     val resignOffer: WinType? = null,
     /** Largest resignation per player that the opponent rejected in this game (no repeats). */
     val resignRejected: List<WinType?> = listOf(null, null),
+    /** The user's name in the file the match came from, where it was kept. */
+    val importedPlayer: String? = null,
+    /** Where the game started, when that isn't the starting position (a practice game). Then there is no .mat file of it. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val start: Board? = null,
+    /** The user's notes, by the index in [decisions]. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val notes: Map<Int, String> = emptyMap(),
 ) {
+    /** This game with [text] as the note of decision [index]; a blank one removes it. */
+    fun withNote(index: Int, text: String): GameState = copy(notes = if (text.isBlank()) notes - index else notes + (index to text.trim()))
+
     /** Player who must respond to a double. */
     val responder: Int get() = Player.other(turn)
 

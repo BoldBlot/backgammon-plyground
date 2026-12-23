@@ -79,4 +79,23 @@ class LibraryViewTest {
         assertEquals(listOf("a", "d", "c", "b"), order(PositionsSort.BALANCE_HIGH))
         assertEquals(listOf("a", "b", "c", "d"), order(PositionsSort.NEWEST))
     }
+
+    @Test
+    fun datesSayWhatTheyAre() {
+        fun own(id: Long, at: Long) = match(id).copy(startedAt = at)
+        fun file(id: Long, at: Long, played: Long?) = match(id).copy(startedAt = at, imported = true, playedAt = played)
+        val list = listOf(own(1, 10 * day + 5), own(2, 10 * day + 9), own(3, 11 * day), file(4, 10 * day, 2 * day), file(5, 11 * day, null))
+        val d = LibraryView.dates(list, { "d${it / day}" }, { "d${it / day} ${it % day}" })
+        assertEquals("two of one day are told apart by the time", "played d10 5", d[1])
+        assertEquals("played d10 9", d[2])
+        assertEquals("an import of that day changes nothing", "played d11", d[3])
+        assertEquals("played d2 · imported d10", d[4])
+        assertEquals("imported d11", d[5])
+    }
+
+    @Test
+    fun lastPlayedGoesByTheImportWhereTheDayIsNotKnown() {
+        val list = listOf(match(1).copy(startedAt = 50, imported = true, playedAt = 10), match(2).copy(startedAt = 40), match(3).copy(startedAt = 30, imported = true))
+        assertEquals(listOf(2L, 3L, 1L), LibraryView.list(list, LibraryFilter.NONE, LibrarySort.PLAYED).map { it.id })
+    }
 }

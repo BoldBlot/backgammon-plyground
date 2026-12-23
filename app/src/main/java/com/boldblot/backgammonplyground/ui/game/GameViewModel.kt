@@ -99,6 +99,8 @@ data class GameOverInfo(
     val markedGame: Int = gameNumber,
     /** Decisions left unanalyzed by Stop: PR and mistakes count only the analyzed ones. */
     val notAnalyzed: Int = 0,
+    /** A practice game: one game from a position, no match. */
+    val practice: Boolean = false,
 )
 
 /** "Try again" training: the prompt names the mistake; the answer shows only when asked ([revealed]). */
@@ -232,7 +234,11 @@ val GameUiState.canQueueResign: Boolean
 
 private enum class AutoMode { FINISH, DEBUG }
 
-class GameViewModel(val app: PlyGroundApp) : ViewModel() {
+class GameViewModel(
+    val app: PlyGroundApp,
+    /** One game from a position, on a screen of its own: the match in progress stays as it is, and nothing here counts or is filed. */
+    val practice: com.boldblot.backgammonplyground.core.PracticeStart? = null,
+) : ViewModel() {
 
     private val repo = app.repository
     private val engineService = app.engine
@@ -270,39 +276,31 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
     private var pendingNext: MatchState? = null
     private var noticeJob: Job? = null
 
-    init {
-        viewModelScope.launch {
-            app.settings.settings.collect { s ->
-                val checker = s.playCheckerCode
-                controller.settings = AnalysisSettings(
-                    plies = checker, cubePlies = s.playCubeCode, cpuPlies = if (s.cpuAnalysis) checker else null,
-                    deferred = s.quietPlay && s.analysisTiming == AnalysisTiming.BACKGROUND,
-                    none = s.quietPlay && s.analysisTiming == AnalysisTiming.NONE,
-                    autoPlies = s.autoFinishDepth.plies, autoChecker = s.autoCheckerCode, autoCube = s.autoCubeCode,
-                    quickCubePlies = if (s.quietPlay || s.quickCubeCheck == QuickCubeCheck.OFF) 0 else Depth(s.quickCubeCheck.plies).code,
-                )
-                val meterOn = s.meter != MeterMode.OFF && _state.value.settings.meter == MeterMode.OFF
-                _state.update { it.copy(settings = s) }
-                // The meter switched on (in Settings during a match): show it now, not after the next move.
-                if (meterOn) _state.value.match?.let { updateMeter(it) }
-            }
-        }
-        viewModelScope.launch {
-            val current = repo.loadCurrent()
-            val inStats = current?.let { repo.match(it.id)?.inStats } ?: true
-            _state.update { it.copy(loading = false, inStats = inStats) }
-            if (current != null) resume(current)
-            // Decisions left for the background analysis when the app was closed.
-            enqueue(repo.gamesWithPending())
-            // Games imported without luck (before 0.10.12, or closed before it was worked out).
-            repo.gamesMissingLuck().forEach { luckGames.putIfAbsent(it, true) }
-            startBackgroundAnalysis()
-        }
-    }
-
     private val settings: Settings get() = _state.value.settings
 
     // ---- lifecycle of a match ----------------------------------------------------------
+
+    /** Keeps the match in progress; a practice game lives only on its screen until it ends. */
+    private suspend fun saveCurrent(m: MatchState) { if (practice == null) repo.saveCurrent(m) }
+    private suspend fun clearCurrent() { if (practice == null) repo.clearCurrent() }
+
+    private suspend fun startPractice(p: com.boldblot.backgammonplyground.core.PracticeStart) {
+        val id = repo.createMatch(p.rules, p.level, p.mistakes?.takeIf { p.level == CpuLevel.MISTAKES }, p.engine)
+        repo.setInStats(id, false)
+        val m = p.match(id)
+        AppLog.i("Practice game $id from ${com.boldblot.backgammonplyground.core.PositionIds.toXgid(p.position)} against ${m.opponentLabel}")
+        _state.update { it.copy(loading = false, inStats = false) }
+        resume(m)
+    }
+
+    /** The practice screen closes: an unfinished game leaves nothing behind. */
+    override fun onCleared() {
+        val m = _state.value.match ?: return
+        if (practice != null && m.game.phase != Phase.OVER) {
+            AppLog.i("Practice game ${m.id} left unfinished")
+            app.appScope.launch { repo.finishMatch(m, practice = true) }
+        }
+    }
 
     fun newMatch(rules: MatchRules, level: CpuLevel, mistakes: MistakeRate?, engine: EngineKind) {
         cpuJob?.cancel()
@@ -333,8 +331,8 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
         stopAutoFinish()
         val m = _state.value.match ?: return
         viewModelScope.launch {
-            repo.finishMatch(m, abandoned = !m.rules.isMoney)
-            repo.clearCurrent()
+            repo.finishMatch(m, abandoned = !m.rules.isMoney, practice = practice != null)
+            clearCurrent()
             pendingNext = null
             _state.update { GameUiState(loading = false, settings = it.settings) }
         }
@@ -366,7 +364,7 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
             }
             AppLog.i("Match ${current.id} resigned at ${lost.score[Player.HUMAN]}-${lost.score[Player.CPU]} to ${current.rules.length}")
             repo.finishMatch(lost)
-            repo.clearCurrent()
+            clearCurrent()
             pendingNext = null
             _state.update { GameUiState(loading = false, settings = it.settings) }
         }
@@ -408,7 +406,7 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
         // Entering the dice: the board shows while they are asked for.
         if (settings.manualDice) {
             setMatch(m, message = null)
-            repo.saveCurrent(m)
+            saveCurrent(m)
         }
         while (true) {
             forcedDice.clear()
@@ -417,7 +415,7 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
             if (forcedDice.size != 2 || forcedDice[0] != forcedDice[1] || !controller.autoDoubleDue(m)) break
             m = controller.openingTie(m, forcedDice[0])
             setMatch(m, message = "Automatic double (${forcedDice[0]}-${forcedDice[0]}): the cube is at ${m.game.cube.value}. Enter the roll again.")
-            repo.saveCurrent(m)
+            saveCurrent(m)
         }
         val opened = engine { controller.openingRoll(m) }
         val g = opened.game
@@ -486,7 +484,7 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
                 keepRolling = it.keepRolling && keepRollingCube == g.cube,
             )
         }
-        viewModelScope.launch { repo.saveCurrent(withAnalyzed(m)) }
+        viewModelScope.launch { saveCurrent(withAnalyzed(m)) }
         if (settings.meter != MeterMode.OFF) updateMeter(m)
     }
 
@@ -838,23 +836,25 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
             startBackgroundAnalysis()
         }
         val next = m.finishGame()
-        if (next.isOver) {
-            repo.finishMatch(next)
-            repo.clearCurrent()
+        // A practice game is one game, whatever the match length.
+        val ended = next.isOver || practice != null
+        if (ended) {
+            repo.finishMatch(next, practice = practice != null)
+            clearCurrent()
         } else {
-            repo.saveCurrent(next)
+            saveCurrent(next)
         }
         pendingNext = next
-        if (!next.isOver && !settings.gameSummary) {
+        if (!ended && !settings.gameSummary) {
             _state.update { it.copy(notice = null) }
             nextGame()
             return
         }
-        val afterMatch = settings.trainingMode == TrainingMode.AFTER_GAME && next.isOver
+        val afterMatch = settings.trainingMode == TrainingMode.AFTER_GAME && ended
         val (matchMistakes, firstMistake) = if (afterMatch) repo.humanMistakes(m.id) else 0 to null
         val report = runCatching { repo.matchReport(m.id) }.getOrNull()
         // The game's marked positions; at the end of the match, those of all its games.
-        val markedGames = if (next.isOver) repo.games(m.id).filter { it.second.marked.isNotEmpty() }.map { it.first.number to it.second.marked.size }
+        val markedGames = if (ended) repo.games(m.id).filter { it.second.marked.isNotEmpty() }.map { it.first.number to it.second.marked.size }
             else listOf(m.gameNumber to m.game.marked.size).filter { it.second > 0 }
         _state.update {
             it.copy(
@@ -862,7 +862,8 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
                 gameOver = GameOverInfo(
                     result = m.game.result!!, gamePerformance = summary.performance[0],
                     cpuPerformance = summary.performance[1], score = next.score,
-                    matchOver = next.isOver, matchWinner = next.winner, isMoney = m.rules.isMoney,
+                    practice = practice != null,
+                    matchOver = ended, matchWinner = next.winner, isMoney = m.rules.isMoney,
                     matchId = m.id, gameNumber = m.gameNumber, matchLength = m.rules.length, match = report, luckAdjusted = summary.luckAdjusted,
                     mistakes = if (afterMatch) matchMistakes else mistakes, afterMatch = afterMatch,
                     reviewGame = firstMistake ?: m.gameNumber,
@@ -878,7 +879,7 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
         val next = pendingNext ?: return
         pendingNext = null
         _state.update { it.copy(gameOver = null, lastCpuSteps = emptyList(), hinted = false, marking = false) }
-        if (next.isOver) {
+        if (next.isOver || practice != null) {
             _state.update { GameUiState(loading = false, settings = it.settings) }
             return
         }
@@ -895,8 +896,8 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
         val next = pendingNext ?: _state.value.match ?: return
         pendingNext = null
         viewModelScope.launch {
-            if (!next.isOver) repo.finishMatch(next)
-            repo.clearCurrent()
+            if (!next.isOver && practice == null) repo.finishMatch(next)
+            clearCurrent()
             _state.update { GameUiState(loading = false, settings = it.settings) }
         }
     }
@@ -905,7 +906,7 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
 
     /** Adds the human's decision behind [fb] to New errors if it is a big enough mistake ([Settings.newErrorsMin]). */
     private fun saveBlunder(next: MatchState, fb: Feedback?) {
-        if (fb == null || !fb.severity.atLeast(Severity.ERROR) || fb.weightedError < settings.newErrorsMin) return
+        if (practice != null || fb == null || !fb.severity.atLeast(Severity.ERROR) || fb.weightedError < settings.newErrorsMin) return
         val index = next.game.indexOfRecorded(fb.decision)
         AppLog.i("New error: ${fb.decision.kind}, ${"%.3f".format(java.util.Locale.US, fb.weightedError)}, game ${next.gameNumber} decision $index")
         if (index >= 0) viewModelScope.launch { repo.saveIfBlunder(next, index, Severity.ERROR, settings.newErrorsMin) }
@@ -1107,7 +1108,7 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
             } else {
                 // Keep a partly entered move on the board.
                 _state.update { it.copy(match = next, message = "Computer rejects your resignation of ${resignText(type, next)}.") }
-                repo.saveCurrent(next)
+                saveCurrent(next)
                 continueFlow()
             }
         }
@@ -1341,7 +1342,7 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
         if (st.viewing == null) retry = retry?.copy(marked = at in next.game.marked)
         _state.update { it.copy(match = next) }
         viewModelScope.launch {
-            repo.saveCurrent(withAnalyzed(next))
+            saveCurrent(withAnalyzed(next))
             if (at in next.game.marked) repo.saveMarked(next, at) else repo.unmarkDecision(next, at, settings.newErrorsMin)
         }
     }
@@ -1538,8 +1539,10 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
             AppLog.error("Background analysis failed", e)
             p.decision
         }.copy(pending = false)
+        var practiceGame = practice != null
         if (p.saved) {
             val (e, g) = repo.savedGame(p.matchId, p.gameNumber) ?: return
+            if (g.start != null) practiceGame = true
             if (g.decisions.getOrNull(p.index)?.pending != true) return
             val game = g.copy(decisions = g.decisions.toMutableList().also { it[p.index] = done })
             repo.saveReanalyzedGame(e, game, p.matchLength)
@@ -1548,9 +1551,9 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
         } else {
             // Kept aside while the game goes on (the game's state is not touched mid-play) and saved with it.
             analyzedNow[p.gameNumber to p.index] = done
-            _state.value.match?.takeIf { it.id == p.matchId }?.let { repo.saveCurrent(withAnalyzed(it)) }
+            _state.value.match?.takeIf { it.id == p.matchId }?.let { saveCurrent(withAnalyzed(it)) }
         }
-        if (p.blundersBoth || (done.player == Player.HUMAN && !Opponent.isWatched(p.opponentKey))) {
+        if (!practiceGame && (p.blundersBoth || (done.player == Player.HUMAN && !Opponent.isWatched(p.opponentKey)))) {
             repo.saveIfBlunder(
                 done, p.matchId, p.gameNumber, p.index, p.matchLength, p.opponentKey, Severity.ERROR,
                 opponent = done.player != Player.HUMAN, minError = s.newErrorsMin,
@@ -1664,7 +1667,7 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
             analysisDropped(matchId)
             com.boldblot.backgammonplyground.ui.review.deleteMatchEverywhere(app, matchId, errors)
             pendingNext = null
-            repo.clearCurrent()
+            clearCurrent()
             _state.update { GameUiState(loading = false, settings = it.settings) }
             updateAnalysisLeft()
             then()
@@ -1833,6 +1836,42 @@ class GameViewModel(val app: PlyGroundApp) : ViewModel() {
 
         const val OFF_TARGET = -1
         const val BAR_TARGET = BAR
+    }
+
+    // Last, after every property: what it starts can run right here, before the constructor is done.
+    init {
+        viewModelScope.launch {
+            app.settings.settings.collect { s ->
+                val checker = s.playCheckerCode
+                controller.settings = AnalysisSettings(
+                    plies = checker, cubePlies = s.playCubeCode, cpuPlies = if (s.cpuAnalysis) checker else null,
+                    deferred = s.quietPlay && s.analysisTiming == AnalysisTiming.BACKGROUND,
+                    none = s.quietPlay && s.analysisTiming == AnalysisTiming.NONE,
+                    autoPlies = s.autoFinishDepth.plies, autoChecker = s.autoCheckerCode, autoCube = s.autoCubeCode,
+                    quickCubePlies = if (s.quietPlay || s.quickCubeCheck == QuickCubeCheck.OFF) 0 else Depth(s.quickCubeCheck.plies).code,
+                )
+                val meterOn = s.meter != MeterMode.OFF && _state.value.settings.meter == MeterMode.OFF
+                _state.update { it.copy(settings = s) }
+                // The meter switched on (in Settings during a match): show it now, not after the next move.
+                if (meterOn) _state.value.match?.let { updateMeter(it) }
+            }
+        }
+        viewModelScope.launch {
+            if (practice != null) {
+                startPractice(practice)
+                return@launch
+            }
+            val current = repo.loadCurrent()
+            repo.dropUnfinishedPractice(current?.id)
+            val inStats = current?.let { repo.match(it.id)?.inStats } ?: true
+            _state.update { it.copy(loading = false, inStats = inStats) }
+            if (current != null) resume(current)
+            // Decisions left for the background analysis when the app was closed.
+            enqueue(repo.gamesWithPending())
+            // Games imported without luck (before 0.10.12, or closed before it was worked out).
+            repo.gamesMissingLuck().forEach { luckGames.putIfAbsent(it, true) }
+            startBackgroundAnalysis()
+        }
     }
 }
 

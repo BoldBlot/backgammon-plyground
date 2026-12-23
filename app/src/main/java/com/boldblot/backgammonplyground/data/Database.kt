@@ -349,6 +349,10 @@ interface MatchDao {
     @Query("UPDATE blunders SET marked = 1, error = :error, record = :record WHERE id = :id")
     suspend fun setMarkedBlunder(id: Long, error: Float, record: String)
 
+    /** The matches that are practice games: one game that started from a position (its record says from where). */
+    @Query("SELECT g.matchId FROM games g JOIN matches m ON m.id = g.matchId WHERE m.inStats = 0 AND m.imported = 0 AND m.games = 1 AND instr(g.record, '\"start\":') > 0")
+    suspend fun practiceMatches(): List<Long>
+
     @Query("SELECT COUNT(*) FROM blunders WHERE marked = :marked")
     suspend fun blunderCount(marked: Boolean = false): Int
 

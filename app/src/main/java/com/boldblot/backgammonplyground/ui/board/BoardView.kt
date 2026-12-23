@@ -634,20 +634,15 @@ private fun DrawScope.drawPips(r: Rect, v: Int, color: Color) {
 fun boardColorsFor(s: com.boldblot.backgammonplyground.data.Settings): BoardColors =
     BoardThemes.palette(s).colors(s.checkerSide, s.checkerStyle)
 
-/** Fixed arrow colours (readable on every board theme). */
+/** Arrow colours (readable on every board theme). */
 object ArrowColors {
-    val best = Color(0xFF2ECC71)
-    val inaccuracy = Color(0xFFFFE066)
-    val error = Color(0xFFFFA43A)
-    val blunder = Color(0xFFFF4D4D)
+    /** The best play, in the colours of mistakes chosen in Settings → Display. */
+    val best: Color get() = forSeverity(com.boldblot.backgammonplyground.core.Severity.NONE)
+    /** A right answer in the quiz: green with every choice of colours. */
+    val right = Color(0xFF2ECC71)
     val neutral = Color(0xFF6EC1FF)
 
-    fun forSeverity(s: com.boldblot.backgammonplyground.core.Severity): Color = when (s) {
-        com.boldblot.backgammonplyground.core.Severity.NONE -> best
-        com.boldblot.backgammonplyground.core.Severity.INACCURACY -> inaccuracy
-        com.boldblot.backgammonplyground.core.Severity.ERROR -> error
-        com.boldblot.backgammonplyground.core.Severity.BLUNDER -> blunder
-    }
+    fun forSeverity(s: com.boldblot.backgammonplyground.core.Severity): Color = com.boldblot.backgammonplyground.ui.theme.Quality.board(s)
 }
 
 /** An arrow from [from] to [to], in [player]'s own orientation (0..23, [BAR] or [OFF]). */

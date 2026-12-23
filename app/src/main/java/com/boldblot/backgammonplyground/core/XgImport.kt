@@ -361,7 +361,7 @@ object XgImport {
         decisions = original.decisions.mapIndexed { i, d ->
             if (!d.pending) d else now.decisions.getOrNull(i)?.takeIf { it.kind == d.kind && !it.pending && (it.checker != null || it.cubeEval != null) } ?: d
         },
-        marked = now.marked,
+        marked = now.marked, notes = now.notes,
     )
 
     private fun analyzed(decisions: List<DecisionRecord>, turns: List<Turn>, you: Int): List<DecisionRecord> {

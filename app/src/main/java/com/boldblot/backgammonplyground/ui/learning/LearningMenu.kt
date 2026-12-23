@@ -1,5 +1,6 @@
 package com.boldblot.backgammonplyground.ui.learning
 
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
@@ -19,7 +20,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.filled.GpsFixed
 
 /** The learning tools a screen offers; [map], [practice] and [hits] null while it has no position for them. */
-class LearningTools(val table: () -> Unit, val map: (() -> Unit)?, val practice: (() -> Unit)?, val hits: (() -> Unit)?)
+class LearningTools(
+    val table: () -> Unit, val map: (() -> Unit)?, val practice: (() -> Unit)?, val hits: (() -> Unit)?,
+    /** Race counts; null while the two sides can still hit each other. */
+    val race: (() -> Unit)? = null,
+)
 
 @Composable
 fun LearningToolsMenu(expanded: Boolean, onDismiss: () -> Unit, tools: LearningTools) {
@@ -39,6 +44,10 @@ fun LearningToolsMenu(expanded: Boolean, onDismiss: () -> Unit, tools: LearningT
         DropdownMenuItem(
             text = { Text("Mark the rolls that hit") }, leadingIcon = { Icon(Icons.Default.GpsFixed, null) },
             enabled = tools.hits != null, onClick = { onDismiss(); tools.hits?.invoke() },
+        )
+        DropdownMenuItem(
+            text = { Text("Race counts") }, leadingIcon = { Icon(Icons.Default.BarChart, null) },
+            enabled = tools.race != null, onClick = { onDismiss(); tools.race?.invoke() },
         )
     }
 }

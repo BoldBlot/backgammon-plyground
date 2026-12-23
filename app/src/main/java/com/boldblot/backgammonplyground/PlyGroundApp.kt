@@ -25,7 +25,25 @@ class PlyGroundApp : Application() {
 
     val engine: EngineService by lazy { EngineService(this) }
     val database: AppDatabase by lazy { AppDatabase.create(this) }
-    val repository: Repository by lazy { Repository(database) }
+    val repository: Repository by lazy { Repository(database).also { r -> r.hidden = { deletions.hidden } } }
+    /** Decisions picked in reviews for a deeper analysis, done in the background. */
+    val queue: com.boldblot.backgammonplyground.data.DecisionQueue by lazy {
+        com.boldblot.backgammonplyground.data.DecisionQueue(appScope) { q ->
+            val match = repository.match(q.game.matchId)
+            val old = repository.savedGame(q.game.matchId, q.game.number)?.second?.decisions?.getOrNull(q.index)
+            if (match == null || old == null) return@DecisionQueue null
+            val search: com.boldblot.backgammonplyground.engine.SearchEngine.() -> com.boldblot.backgammonplyground.core.DecisionRecord = {
+                com.boldblot.backgammonplyground.core.Reanalysis(this, q.checker.code, q.cube.code).decision(old, match.length, match.jacoby)
+            }
+            val label = com.boldblot.backgammonplyground.engine.EngineLabel("Analysis queue: game ${q.game.number}, decision ${q.index + 1}", owned = true)
+            val new = kotlinx.coroutines.withContext(label) { if (engine.twoSlots) engine.runBackground(search) else engine.run(q.engine, null, search) }
+            new.takeIf { repository.saveDecision(q.game, q.index, old, new) }
+        }
+    }
+    /** Matches deleted in the library, which can be undone for a few seconds. */
+    val deletions: com.boldblot.backgammonplyground.data.MatchDeletions by lazy {
+        com.boldblot.backgammonplyground.data.MatchDeletions(appScope) { id, errors -> com.boldblot.backgammonplyground.ui.review.deleteMatchEverywhere(this, id, errors) }
+    }
     val positions: PositionsRepository by lazy { PositionsRepository(database) }
     val sets: com.boldblot.backgammonplyground.data.PositionSetsRepository by lazy { com.boldblot.backgammonplyground.data.PositionSetsRepository(database) }
     /** The background analysis of sets' positions. */
@@ -53,6 +71,11 @@ class PlyGroundApp : Application() {
     var deepDive: com.boldblot.backgammonplyground.ui.deepdive.DeepDiveRequest? = null
     /** The requests opened since the app started, by [com.boldblot.backgammonplyground.ui.deepdive.DeepDiveRequest.id]: one per screen. */
     val deepDives = mutableMapOf<Long, com.boldblot.backgammonplyground.ui.deepdive.DeepDiveRequest>()
+
+    /** A position (XGID) to play on from, waiting for its dialog ("Play from here"). */
+    val pendingPractice = MutableStateFlow<String?>(null)
+    /** The practice games started since the app opened, by number: one per screen. */
+    val practices = mutableMapOf<Long, com.boldblot.backgammonplyground.core.PracticeStart>()
 
     override fun onCreate() {
         super.onCreate()

@@ -961,8 +961,8 @@ private fun LandscapeSideRail(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 actions.onDelete?.let { del ->
-                    val dangerInk = if (showMatch && !dark) Quality.color(Severity.BLUNDER, dark = true) else Quality.color(Severity.BLUNDER, dark)
-                    val dangerBg = Quality.color(Severity.BLUNDER, dark = true).copy(alpha = 0.24f)
+                    val dangerInk = if (showMatch && !dark) Quality.bad(dark = true) else Quality.bad(dark)
+                    val dangerBg = Quality.bad(dark = true).copy(alpha = 0.24f)
                     RailActionChip("Delete", dangerBg, dangerInk, enabled = true, onClick = del)
                 }
                 actions.onReview?.let { rev ->

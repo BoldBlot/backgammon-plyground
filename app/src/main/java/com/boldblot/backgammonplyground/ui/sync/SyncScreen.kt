@@ -132,6 +132,8 @@ fun SyncScreen(app: PlyGroundApp, onBack: () -> Unit) {
             onLog = AppLog::i,
         )
         step = try {
+            // Matches still waiting for an undo are deleted now, so that the other device hears of it.
+            app.deletions.finishAll()
             PhoneConnect(to, SyncSession(SyncStore(app.database.sync()), host), AppLog::i).use { c ->
                 connection.set(c)
                 Step.Done(

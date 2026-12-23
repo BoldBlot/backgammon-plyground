@@ -131,4 +131,49 @@ class QuizStatsTest {
         assertEquals(2, reportOn.total.right)
         assertEquals(1, reportOn.total.wrong)
     }
+
+    // ---- the labels at the end of a quiz ----
+
+    private val labels = mapOf(1L to setOf("RACE", "CUBE"), 2L to setOf("CONTACT", "CUBE"), 3L to setOf("RACE", "IMPROVED"))
+
+    @Test fun a_quiz_moves_its_labels_shares() {
+        // Before: race 1 of 2, contact 1 of 1. The quiz: race right, contact missed.
+        val all = listOf(a(0, 1, R), a(0, 3, W), a(0, 2, R), a(5, 1, R), a(5, 2, W))
+        val r = QuizStats.labelReport(all, since = t0 + 5 * day, labels = labels)
+        val by = r.changes.associateBy { it.label }
+        assertEquals(setOf("RACE", "CONTACT", "CUBE"), by.keys)
+        assertEquals(QuizTally(1, 1), by.getValue("RACE").quiz)
+        assertEquals(2.0 / 3 - 0.5, by.getValue("RACE").change!!, 1e-9)
+        assertEquals(-0.5, by.getValue("CONTACT").change!!, 1e-9)
+        // Cube: 2 of 2 before, 3 of 4 after.
+        assertEquals(-0.25, by.getValue("CUBE").change!!, 1e-9)
+    }
+
+    @Test fun a_label_answered_for_the_first_time_has_no_change() {
+        val r = QuizStats.labelReport(listOf(a(5, 1, R)), since = t0 + 5 * day, labels = labels)
+        assertNull(r.changes.first { it.label == "RACE" }.change)
+    }
+
+    @Test fun labels_not_in_the_quiz_and_hidden_ones_are_left_out() {
+        val all = listOf(a(0, 2, R), a(5, 1, R))
+        val r = QuizStats.labelReport(all, since = t0 + 5 * day, labels = labels, shown = { it != "CUBE" })
+        assertEquals(listOf("RACE"), r.changes.map { it.label })
+    }
+
+    @Test fun strong_and_weak_labels_stand_on_either_side_of_the_whole() {
+        val all = (0..3).map { a(it, 1, R) } + (0..3).map { a(it, 2, W) }
+        val r = QuizStats.labelReport(all, since = t0 + 3 * day, labels = labels)
+        assertEquals(0.5, r.overall.rate!!, 1e-9)
+        assertEquals(listOf("CONTACT"), r.weak.map { it.first })
+        assertEquals(listOf("RACE"), r.strong.map { it.first })
+    }
+
+    @Test fun a_quiz_not_kept_shows_its_own_labels_and_changes_nothing() {
+        val all = (0..3).map { a(it, 1, R) }
+        val r = QuizStats.labelReport(all, since = Long.MAX_VALUE, labels = labels, apart = listOf(a(9, 0, W)), apartLabels = mapOf(0L to setOf("CONTACT")))
+        assertEquals(listOf("CONTACT"), r.changes.map { it.label })
+        assertEquals(1, r.changes.single().quiz.wrong)
+        assertNull(r.changes.single().change)
+        assertEquals(4, r.overall.answered)
+    }
 }

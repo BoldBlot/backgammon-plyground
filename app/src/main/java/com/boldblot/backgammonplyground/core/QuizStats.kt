@@ -29,6 +29,15 @@ data class QuizFolderStat(val name: String, val tally: QuizTally, val id: Long? 
 /** A label: the positions in My positions that carry it ([inLibrary]) and how the quiz answers to those went ([tally]). */
 data class QuizLabelStat(val label: String, val tally: QuizTally, val inLibrary: Int)
 
+/** What a quiz did to a label's share of right answers: [quiz] are its answers in that quiz, [before] and [after] those over all quizzes. */
+data class LabelChange(val label: String, val quiz: QuizTally, val before: QuizTally, val after: QuizTally) {
+    /** How much the share right moved (0.03: three points better); null when it had no answers before. */
+    val change: Double? get() = before.rate?.let { b -> after.rate?.let { it - b } }
+}
+
+/** The end of a quiz: its labels, and over all quizzes the labels answered worst and best against the share right of [overall]. */
+data class QuizLabelReport(val changes: List<LabelChange>, val overall: QuizTally, val weak: List<Pair<String, QuizTally>>, val strong: List<Pair<String, QuizTally>>)
+
 data class QuizMissed(val positionId: Long, val missed: Int, val answered: Int)
 
 data class QuizStatsReport(
@@ -131,11 +140,9 @@ object QuizStats {
             .filter { it.missed > 0 }
             .sortedWith(compareByDescending<QuizMissed> { it.missed }.thenBy { it.answered })
             .take(MISSED_SHOWN)
-        // Quiz trend, grade and FSRS state labels and one-position ID tags say nothing about what is hard.
-        fun shown(k: String) = !Labels.isQuizDerived(k) && !Labels.isId(k)
         val byPosition = labels.toMap()
-        val inLibrary = labels.flatMap { (_, ls) -> ls.filter(::shown) }.groupingBy { it }.eachCount()
-        val labelStats = a.flatMap { ans -> byPosition[ans.positionId].orEmpty().filter(::shown).map { it to ans } }
+        val inLibrary = labels.flatMap { (_, ls) -> ls.filter(::telling) }.groupingBy { it }.eachCount()
+        val labelStats = a.flatMap { ans -> byPosition[ans.positionId].orEmpty().filter(::telling).map { it to ans } }
             .groupBy({ it.first }, { it.second })
             .map { (label, v) -> QuizLabelStat(label, tally(v), inLibrary[label] ?: 0) }
             .filter { it.tally.answered >= MIN_FOLDER }
@@ -146,6 +153,39 @@ object QuizStats {
             match = tally(a.filter { it.match }), money = tally(a.filter { !it.match }),
             averageError = a.filterNot { it.timedOut }.takeIf { it.isNotEmpty() }?.map { it.error.toDouble() }?.average(),
             days = days, streak = streak, bestStreak = best, folders = folderStats, missed = missed, labels = labelStats,
+        )
+    }
+
+    /** Quiz trend, grade and FSRS state labels and one-position ID tags say nothing about what is hard. */
+    private fun telling(label: String) = !Labels.isQuizDerived(label) && !Labels.isId(label)
+
+    /**
+     * The labels at the end of a quiz whose answers are those of [all] from [since] on; [labels] are the positions' labels, of which only
+     * the [shown] count. A quiz that isn't among the answers kept comes [apart], with labels of its own ([apartLabels]): it changes nothing.
+     */
+    fun labelReport(
+        all: List<QuizAnswer>, since: Long, labels: Map<Long, Set<String>>, shown: (String) -> Boolean = { true },
+        apart: List<QuizAnswer> = emptyList(), apartLabels: Map<Long, Set<String>> = emptyMap(), most: Int = 5,
+    ): QuizLabelReport {
+        fun byLabel(answers: List<QuizAnswer>, of: Map<Long, Set<String>>) = answers
+            .flatMap { a -> of[a.positionId].orEmpty().filter { telling(it) && shown(it) }.map { it to a } }.groupBy({ it.first }, { it.second })
+        val known = all.filter { it.positionId in labels }
+        val after = byLabel(known, labels)
+        val quiz = if (apart.isEmpty()) after.mapValues { (_, v) -> v.filter { it.at >= since } }.filterValues { it.isNotEmpty() } else byLabel(apart, apartLabels)
+        val changes = quiz.map { (label, v) ->
+            if (apart.isNotEmpty()) LabelChange(label, tally(v), QuizTally(), tally(v))
+            else after.getValue(label).let { a -> LabelChange(label, tally(v), tally(a.filter { it.at < since }), tally(a)) }
+        }.sortedWith(compareByDescending<LabelChange> { it.quiz.answered }.thenBy { Labels.title(it.label) })
+        val overall = tally(known)
+        // In whole per cent, as shown: a label at the average is neither.
+        fun whole(t: QuizTally) = Math.round((t.rate ?: 0.0) * 100)
+        val rate = whole(overall)
+        val stats = after.map { (label, v) -> label to tally(v) }.filter { it.second.answered >= MIN_FOLDER }
+        fun rateOf(s: Pair<String, QuizTally>) = s.second.rate ?: 0.0
+        return QuizLabelReport(
+            changes, overall,
+            weak = stats.filter { whole(it.second) < rate }.sortedWith(compareBy<Pair<String, QuizTally>> { rateOf(it) }.thenByDescending { it.second.answered }).take(most),
+            strong = stats.filter { whole(it.second) > rate }.sortedWith(compareByDescending<Pair<String, QuizTally>> { rateOf(it) }.thenByDescending { it.second.answered }).take(most),
         )
     }
 

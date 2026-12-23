@@ -208,6 +208,8 @@ fun ListRow(
     actions: (@Composable RowScope.() -> Unit)? = null,
     /** Under the board and the lines, the row's full width (a position's tags). */
     footer: (@Composable () -> Unit)? = null,
+    /** The folders it is in, with how to open one: under the board, or in landscape at the end of the title's line. */
+    folders: Pair<List<Pair<Long, String>>, (Long) -> Unit>? = null,
     lines: @Composable ColumnScope.() -> Unit,
 ) {
     val showActions = actions != null && selected == null
@@ -216,9 +218,16 @@ fun ListRow(
         Box(Modifier.fillMaxWidth()) {
             Row(Modifier.padding(8.dp)) {
                 if (selected != null) Checkbox(checked = selected, onCheckedChange = null, modifier = Modifier.align(Alignment.CenterVertically).padding(end = 6.dp))
-                board(listBoardModifier())
+                if (folders == null || isLandscape()) board(listBoardModifier())
+                else Column(Modifier.width(120.dp)) {
+                    board(listBoardModifier())
+                    FolderLine(folders.first, folders.second, Modifier.padding(top = 4.dp))
+                }
                 Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (folders != null && isLandscape()) TitleLine(
+                        { Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }, { pill?.invoke() },
+                        { FolderLine(folders.first, folders.second, end = true) },
+                    ) else Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         pill?.invoke()
                     }

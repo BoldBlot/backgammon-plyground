@@ -10,6 +10,8 @@ enum class LibrarySort(val label: String) {
     MY_PR_BEST("My PR: best first"), MY_PR_WORST("My PR: worst first"),
     OPP_PR_BEST("Opponent's PR: best first"), OPP_PR_WORST("Opponent's PR: worst first"),
     RATING("Rating after the match"), RATING_CHANGE("Rating change"),
+    /** By the day played; an imported match without one goes by its import. */
+    PLAYED("Last played first"),
 }
 
 /** How a match ended, for the library's filter. */
@@ -111,6 +113,21 @@ object LibraryView {
         else -> null
     }
 
+    /**
+     * Each match's dates as its row says them: the day played, and for an imported match the day of the import. The time is added where two of
+     * the user's own matches of one day would look the same. [day] and [minute] write a date without and with the time.
+     */
+    fun dates(all: List<MatchEntity>, day: (Long) -> String, minute: (Long) -> String): Map<Long, String> {
+        val busy = all.filter { !it.imported }.groupingBy { day(it.startedAt) }.eachCount()
+        return all.associate { m ->
+            m.id to when {
+                !m.imported -> "played " + if ((busy[day(m.startedAt)] ?: 0) > 1) minute(m.startedAt) else day(m.startedAt)
+                m.playedAt != null -> "played ${day(m.playedAt)} · imported ${day(m.startedAt)}"
+                else -> "imported ${day(m.startedAt)}"
+            }
+        }
+    }
+
     /** [all] (newest first, as stored) that pass [filter], in [sort]'s order. */
     fun list(all: List<MatchEntity>, filter: LibraryFilter, sort: LibrarySort, now: Long = System.currentTimeMillis()): List<MatchEntity> {
         val kept = all.filter { filter.passes(it, now) }
@@ -123,6 +140,7 @@ object LibraryView {
         return when (sort) {
             LibrarySort.NEWEST -> kept.sortedByDescending { it.startedAt }
             LibrarySort.OLDEST -> kept.sortedBy { it.startedAt }
+            LibrarySort.PLAYED -> kept.sortedByDescending { it.playedOrStarted }
             LibrarySort.MY_PR_BEST -> by(false) { pr(it.humanPerformance) }
             LibrarySort.MY_PR_WORST -> by(true) { pr(it.humanPerformance) }
             LibrarySort.OPP_PR_BEST -> by(false) { pr(it.cpuPerformance) }

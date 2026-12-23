@@ -51,6 +51,12 @@ fun ReanalyzeDialog(
     /** The whole match (from the game quiz's menu): no game to pick, the computer's decisions on offer. */
     wholeMatch: Boolean = false,
     title: String = "Analyze again",
+    confirm: String = "Analyze",
+    /** Said under the depths. */
+    note: String? = null,
+    /** One decision: only the depth that applies is asked for, checker play or cube. */
+    showChecker: Boolean = true,
+    showCube: Boolean = true,
     onStart: (ReanalyzeRequest) -> Unit,
 ) {
     var r by remember { mutableStateOf(ReanalyzeRequest(settings.analysisEngine, settings.checkerDepth(match), settings.cubeDepth(match), wholeMatch = wholeMatch, cpu = cpuDefault)) }
@@ -58,7 +64,7 @@ fun ReanalyzeDialog(
         title = title,
         onDismiss = onDismiss,
         secondary = DialogAction("Cancel", onClick = onDismiss),
-        primary = DialogAction("Analyze", onClick = { onStart(r) }),
+        primary = DialogAction(confirm, onClick = { onStart(r) }),
     ) { isLandscape ->
         val options: @Composable () -> Unit = {
             if (gameNumber != null || wholeMatch) {
@@ -84,8 +90,9 @@ fun ReanalyzeDialog(
         AnalysisLevelPicker(
             engine = r.engine, onEngine = { r = r.copy(engine = it) },
             checker = r.checker, cube = r.cube, onChange = { c, cube -> r = r.copy(checker = c, cube = cube) }, match = match,
-            landscape = isLandscape, extra = if (isLandscape) options else null,
+            landscape = isLandscape, extra = if (isLandscape) options else null, showChecker = showChecker, showCube = showCube,
         )
+        if (note != null) Text(note, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!isLandscape) options()
     }
 }

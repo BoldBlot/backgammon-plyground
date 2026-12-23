@@ -118,7 +118,7 @@ fun SeverityBadge(severity: Severity, error: Float?, modifier: Modifier = Modifi
 private fun dark(): Boolean = isSystemInDarkTheme()
 
 /** The pale fill of a severity (the dark theme's colours), for pills and tinted rows. */
-fun severityFill(s: Severity): Color = Quality.color(s, dark = true)
+fun severityFill(s: Severity): Color = Quality.colours.let { if (it === com.boldblot.backgammonplyground.ui.theme.SeverityColours.PLYGROUND) it.of(s).dark else it.of(s).board }
 
 /**
  * A number or label in a pill tinted with [severity]'s colour (the analysis lists, the move list,
@@ -140,7 +140,7 @@ fun ErrorPill(
     ) {
         Text(
             text,
-            color = if (dark) severityColor(severity) else Color(0xFF141414),
+            color = if (dark) com.boldblot.backgammonplyground.ui.theme.pillInk(severity, 0.30f) else com.boldblot.backgammonplyground.ui.theme.lightPillInk(severity, 0.55f),
             style = style.copy(
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(

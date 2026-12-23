@@ -510,8 +510,8 @@ fun GameErrorsChart(
         return
     }
     val dark = isSystemInDarkTheme()
-    val posColor = Quality.color(Severity.NONE, dark)
-    val negColor = Quality.color(Severity.BLUNDER, dark)
+    val posColor = Quality.good(dark)
+    val negColor = Quality.bad(dark)
 
     val youErrs = DoubleArray(moves.size)
     val cpuErrs = DoubleArray(moves.size)

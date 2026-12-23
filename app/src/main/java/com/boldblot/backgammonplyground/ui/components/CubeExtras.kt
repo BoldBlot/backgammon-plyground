@@ -154,30 +154,7 @@ fun CubeExtras(
             confirmButton = { TextButton(onClick = { onInfoShown(false) }) { Text("OK") } },
         )
     }
-    if (races && verdicts != null) {
-        AlertDialog(
-            onDismissRequest = { races = false },
-            title = { Text("Race counts") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("For $who, on roll.", style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(6.dp))
-                    TableRow("", *verdicts.map { it.name }.toTypedArray(), bold = true)
-                    TableRow("Counts", *verdicts.map { "${it.roller} : ${it.opponent}" }.toTypedArray())
-                    TableRow("Double", *verdicts.map { yes(it.double) }.toTypedArray())
-                    TableRow("Redouble", *verdicts.map { yes(it.redouble) }.toTypedArray())
-                    TableRow("Opponent takes", *verdicts.map { yes(it.take) }.toTypedArray())
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "Keith, Thorp and Trice's rules of thumb for races without contact, for money play. " +
-                            "Counts are each side's after the rule's adjustments, the player on roll first.",
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            },
-            confirmButton = { TextButton(onClick = { races = false }) { Text("OK") } },
-        )
-    }
+    if (races) RaceDialog(situation.board, situation.ctx.onRoll, who, listOf(who, other)) { races = false }
 }
 
 /** One player's half of XG's Cube Information: Take, Double, Cash and Too good point, dead and live, then the ratios. */
@@ -209,7 +186,7 @@ private fun Chip(label: String, icon: ImageVector, onClick: () -> Unit) {
     AssistChip(onClick = onClick, label = { Text(label) }, leadingIcon = { Icon(icon, null, Modifier.size(AssistChipDefaults.IconSize)) })
 }
 
-private fun yes(b: Boolean) = if (b) "Yes" else "No"
+internal fun yes(b: Boolean) = if (b) "Yes" else "No"
 
 private fun percent(v: Double?, none: String = "–") = if (v == null) none else String.format(Locale.US, "%.1f%%", 100 * v)
 
@@ -219,7 +196,7 @@ private fun price(v: Double) = String.format(Locale.US, "%.2f", v)
 
 /** A label and equal columns after it. */
 @Composable
-private fun TableRow(label: String, vararg cells: String, bold: Boolean = false) {
+internal fun TableRow(label: String, vararg cells: String, bold: Boolean = false) {
     Row(Modifier.fillMaxWidth()) {
         val weight = if (bold) FontWeight.SemiBold else FontWeight.Normal
         Text(label, Modifier.weight(1.4f), style = MaterialTheme.typography.bodySmall, fontWeight = weight)

@@ -494,3 +494,9 @@ suspend fun deepenMove(
     )
     return out
 }
+
+/** The folders each position is in (id and name), in the folders' own [order]. */
+internal fun foldersByPosition(links: List<com.boldblot.backgammonplyground.data.FolderLink>, order: List<Long>): Map<Long, List<Pair<Long, String>>> {
+    val place = order.withIndex().associate { (i, id) -> id to i }
+    return links.groupBy { it.positionId }.mapValues { (_, l) -> l.sortedBy { place[it.categoryId] ?: Int.MAX_VALUE }.map { it.categoryId to it.name } }
+}
